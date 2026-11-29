@@ -34,6 +34,7 @@ export default function PayslipDrawer({ target, latestId, onClose, onSaved }: Pr
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState<string[]>([])
+  const [pdfNote, setPdfNote] = useState<{ ok: boolean; text: string } | null>(null) // PDF 자동 읽기 결과
 
   const fill = (d: Detail | null, isNew: boolean) => {
     setOld(isNew ? null : d)
@@ -44,6 +45,24 @@ export default function PayslipDrawer({ target, latestId, onClose, onSaved }: Pr
     setFile(null)
     setClear(false)
     setErrors([])
+    setPdfNote(null)
+  }
+
+  // 명세서 PDF를 서버가 읽어(저장 안 함) 급여월·기본급·항목을 채운다. 사람이 맞춰 보고 저장한다
+  const readPdf = async (f: File) => {
+    const body = new FormData()
+    body.append('file', f)
+    try {
+      const d = await api<{ month: string | null; base_pay: string | null; lines: Detail['lines'] }>('/api/personal/payslip/read/', { method: 'POST', body })
+      if (d.month && !old) setMonth(d.month)
+      if (d.base_pay) setBase(Number(d.base_pay))
+      if (d.lines.length) setRows(withTail(d.lines.map((l) => ({ _key: newKey(), id: null, ...l })), COLS))
+      setCopied('')
+      setPdfNote({ ok: true, text: `PDF에서 ${d.base_pay ? '기본급과 ' : ''}항목 ${d.lines.length}개를 읽었습니다. 명세서와 금액을 맞춰 보고 저장하세요.` })
+    } catch (e) {
+      const msgs = e instanceof ApiError ? Object.values(e.fields).flat() : []
+      setPdfNote({ ok: false, text: `${msgs[0] ?? 'PDF를 읽지 못했습니다.'} 파일은 첨부로만 저장됩니다.` })
+    }
   }
 
   useEffect(() => {
@@ -129,6 +148,21 @@ export default function PayslipDrawer({ target, latestId, onClose, onSaved }: Pr
               action={<Button size="small" onClick={() => fill(null, true)}>빈 양식</Button>} />
           )}
           {errors.length > 0 && <Alert type="error" role="alert" style={{ marginBottom: 12 }} message={errors.join(' ')} />}
+          {pdfNote && <Alert type={pdfNote.ok ? 'success' : 'warning'} style={{ marginBottom: 12 }} message={pdfNote.text} />}
+          <Space direction="vertical" style={{ marginBottom: 12 }}>
+            {old?.file_url && !file && (
+              <Space>
+                <a href={old.file_url}>{old.file_name}</a>
+                <Checkbox checked={clear} onChange={(e) => setClear(e.target.checked)}>파일 지우기</Checkbox>
+              </Space>
+            )}
+            <Upload maxCount={1}
+              beforeUpload={(f) => { setFile(f); if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') readPdf(f); return false }}
+              onRemove={() => { setFile(null); setPdfNote(null) }}>
+              <Button>{old?.file_url ? '명세서 파일 바꾸기' : '명세서 파일 첨부'}</Button>
+            </Upload>
+            <span className="help">PDF 명세서를 올리면 급여월·기본급·수당·공제를 읽어 아래 칸을 채웁니다(스캔 이미지·암호 PDF는 읽지 못합니다).</span>
+          </Space>
           <Space wrap style={{ marginBottom: 12 }}>
             <label>급여월 <Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} style={{ width: 160 }} /></label>
             <label>기본급 <InputNumber<number> value={base} onChange={(v) => setBase(v)} min={0} style={{ width: 180 }}
@@ -139,17 +173,6 @@ export default function PayslipDrawer({ target, latestId, onClose, onSaved }: Pr
           <p style={{ marginTop: 12 }}>
             지급 합계 {won(plus)} · 공제 합계 {won(minus)} · <b>실수령 {won(plus - minus)}원</b>
           </p>
-          <Space direction="vertical" style={{ marginTop: 8 }}>
-            {old?.file_url && !file && (
-              <Space>
-                <a href={old.file_url}>{old.file_name}</a>
-                <Checkbox checked={clear} onChange={(e) => setClear(e.target.checked)}>파일 지우기</Checkbox>
-              </Space>
-            )}
-            <Upload maxCount={1} beforeUpload={(f) => { setFile(f); return false }} onRemove={() => setFile(null)}>
-              <Button>{old?.file_url ? '명세서 파일 바꾸기' : '명세서 파일 첨부'}</Button>
-            </Upload>
-          </Space>
         </>
       )}
     </Drawer>

@@ -16,6 +16,7 @@ urlpatterns = [
     path('api/personal/leave/<int:pk>/', personal_api.LeaveUseView.as_view()),
     path('api/personal/payslip/', personal_api.PayslipView.as_view()),
     path('api/personal/payslip/<int:pk>/', personal_api.PayslipView.as_view()),
+    path('api/personal/payslip/read/', personal_api.PayslipReadView.as_view()),
     path('api/', include('core.api.urls')),
     path('app/', core_views.spa),
     path('app/audit', core_views.spa, name='app_audit'),

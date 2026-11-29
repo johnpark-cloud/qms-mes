@@ -13,6 +13,7 @@ from rest_framework.views import APIView
 
 from .leave import balance
 from .models import LeaveProfile, LeaveUse, PayLine, Payslip
+from .pdftext import PdfError, read_payslip
 
 
 def _num(d):
@@ -123,3 +124,22 @@ class PayslipView(APIView):
     def delete(self, request, pk):
         self._slip(request, pk).delete()
         return Response(status=204)
+
+
+class PayslipReadView(APIView):
+    """급여명세 PDF를 읽어 급여월·기본급·수당·공제를 돌려준다. 아무것도 저장하지 않는다(저장은 화면에서 확인 뒤 PayslipView)."""
+    schema = None
+    MAX_SIZE = 10 * 1024 * 1024
+
+    def post(self, request):
+        f = request.FILES.get('file')
+        if not f:
+            raise ValidationError({'file': ['PDF 파일을 골라 주세요.']})
+        if f.size > self.MAX_SIZE:
+            raise ValidationError({'file': ['10MB가 넘는 파일은 읽지 않습니다.']})
+        try:
+            return Response(read_payslip(f.read()))
+        except PdfError as e:
+            raise ValidationError({'file': [str(e)]})
+        except Exception:  # 형식이 깨진 PDF: 서버 오류 대신 직접 입력하라고 알린다
+            raise ValidationError({'file': ['이 PDF는 읽지 못했습니다. 항목을 직접 입력해 주세요.']})

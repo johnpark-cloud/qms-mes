@@ -472,6 +472,18 @@ try:
             ok, why = False, str(e)[:80]
         check('급여명세: 붙여넣기 등록', ok, why)
 
+        try:  # 급여명세 PDF를 올리면 급여월·기본급·수당·공제가 채워진다(저장은 하지 않는다)
+            page.goto('/app/me')
+            page.get_by_role('button', name='급여명세 등록').click()
+            drawer = page.locator('.ant-drawer')
+            drawer.locator('input[type=file]').set_input_files(os.path.join(PROJ, 'personal', 'testdata', 'payslip_rows.pdf'))
+            drawer.get_by_text('항목 6개를 읽었습니다').wait_for(timeout=5000)
+            drawer.get_by_text('실수령 2,993,910원').wait_for(timeout=5000)
+            ok, why = drawer.get_by_label('급여월').input_value() == '2026-03', drawer.get_by_label('급여월').input_value()
+        except Exception as e:
+            ok, why = False, str(e)[:80]
+        check('급여명세: PDF 올리면 자동 채움', ok, why)
+
         try:
             page.goto(f'/app/inspections/{insp_id}/print')
             page.locator('.doc-page').wait_for(timeout=5000)
