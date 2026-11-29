@@ -885,11 +885,11 @@ class DocumentForm(models.Model):
     target = models.CharField('연결 기록', max_length=40, choices=TARGETS, blank=True,
                               help_text='이 양식을 시스템의 어느 기록으로 쓰는지. 비우면 양식 기록만 둔다.')
     sort = models.PositiveIntegerField('정렬', default=0)
-    # 연결 기록이 없는 양식의 입력 칸(P6b): [{'name', 'kind', 'required'?, 'choices'?}] → 양식 기록(FormRecord) 대장
+    # 연결 기록이 없는 양식의 입력 칸(P6b): [{'name', 'kind', 'required'?, 'choices'?, 'columns'?}] → 양식 기록(FormRecord) 대장
     fields = models.JSONField('입력 항목', default=list, blank=True)
     history = HistoricalRecords()
 
-    KINDS = [('text', '글'), ('long', '긴 글'), ('number', '숫자'), ('date', '날짜'), ('choice', '선택')]
+    KINDS = [('text', '글'), ('long', '긴 글'), ('number', '숫자'), ('date', '날짜'), ('choice', '선택'), ('table', '표')]
 
     class Meta:
         verbose_name = verbose_name_plural = '양식'
@@ -914,6 +914,10 @@ class DocumentForm(models.Model):
                 raise ValidationError({'fields': f'「{name}」의 종류를 고르세요.'})
             if d['kind'] == 'choice' and not d.get('choices'):
                 raise ValidationError({'fields': f'「{name}」은 선택 항목이라 선택지가 필요합니다.'})
+            cols = d.get('columns')
+            if d['kind'] == 'table' and (not isinstance(cols, list) or not cols or len(set(map(str, cols))) != len(cols)
+                                         or not all(str(c).strip() for c in cols)):
+                raise ValidationError({'fields': f'「{name}」은 표 항목이라 겹치지 않는 열 이름이 필요합니다.'})
 
 
 class FormRecord(Approvable):
@@ -937,6 +941,13 @@ class FormRecord(Approvable):
             raise ValidationError({'values': '내용 형식이 잘못되었습니다.'})
         errors = []
         for d in self.form.fields:
+            if d['kind'] == 'table':  # 값은 [{열 이름: 글자}]
+                rows = self.values.get(d['name']) or []
+                if not isinstance(rows, list) or not all(isinstance(r, dict) and set(r) <= set(d['columns']) for r in rows):
+                    errors.append(f'「{d["name"]}」 표의 형식이 잘못되었습니다.')
+                elif d.get('required') and not rows:
+                    errors.append(f'「{d["name"]}」 표에 한 줄 이상 적으세요.')
+                continue
             name, v = d['name'], str(self.values.get(d['name'], '') or '').strip()
             if not v:
                 if d.get('required'):
@@ -956,6 +967,21 @@ class FormRecord(Approvable):
                 errors.append(f'「{name}」은 선택지 중에서 고르세요.')
         if errors:
             raise ValidationError({'values': errors})
+
+    # 양식지(/app/r/qms/formrecord/<id>/print): 양식 이름이 제목, 항목은 「항목|내용」 표, 표 항목은 따로 표 하나씩
+    def print_head(self):
+        f = self.form
+        return [['양식 번호', f.code], ['개정', f.revision], ['결재서', f'{f.document.number} {f.document.title}'],
+                ['작성일', self.written_on.isoformat()], ['작성자', self.author.get_full_name() or self.author.username]]
+
+    def print_table(self):
+        return (self.form.name, ['항목', '내용'],
+                [[d['name'], self.values.get(d['name'], '')] for d in self.form.fields if d['kind'] != 'table'])
+
+    def print_more(self):
+        return [{'title': d['name'], 'columns': d['columns'],
+                 'rows': [[str(r.get(c, '')) for c in d['columns']] for r in self.values.get(d['name']) or []]}
+                for d in self.form.fields if d['kind'] == 'table']
 
 
 class DocumentRevision(Approvable):

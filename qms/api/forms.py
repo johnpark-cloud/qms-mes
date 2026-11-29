@@ -1,5 +1,7 @@
 """양식 기록(P6b): 시스템 기록이 없는 양식을 항목 정의(DocumentForm.fields)대로 대장에서 쓰고 고친다.
 규칙(항목 검사·승인 뒤 잠금)은 모델 clean/save가 막고, 여기서는 권한만 본다. 승인은 기록 화면(/app/r/qms/formrecord/<id>)."""
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils.dateparse import parse_date
 from rest_framework.response import Response
@@ -62,9 +64,26 @@ class FormRecordCreateView(APIView):
 
     def post(self, request, pk):
         require_perm(request.user, 'qms.add_formrecord')
-        rec = FormRecord(form=get_object_or_404(DocumentForm, pk=pk), author=request.user)
-        _save(rec, request.data)
-        return Response(_record(rec), status=201)
+        form = get_object_or_404(DocumentForm, pk=pk)
+        if 'rows' not in request.data:
+            rec = FormRecord(form=form, author=request.user)
+            _save(rec, request.data)
+            return Response(_record(rec), status=201)
+        # 엑셀 붙여넣기: 여러 줄을 한꺼번에, 한 줄이라도 틀리면 아무것도 저장하지 않는다. 「작성일」 열은 작성일로.
+        rows = request.data['rows']
+        if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
+            raise ValidationError({'rows': ['붙여넣을 줄이 없습니다.']})
+        saved = []
+        with transaction.atomic():
+            for i, row in enumerate(rows, 1):
+                rec = FormRecord(form=form, author=request.user)
+                values = {k: v for k, v in row.items() if k != '작성일'}
+                try:
+                    _save(rec, {'values': values, 'written_on': row.get('작성일')})
+                except ValidationError as e:
+                    raise ValidationError({'rows': [f'{i}번째 줄: {m}' for m in e.messages]})
+                saved.append(_record(rec))
+        return Response({'records': saved}, status=201)
 
 
 class FormRecordView(APIView):

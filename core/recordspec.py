@@ -644,7 +644,7 @@ def value_of(obj, name):
     if isinstance(v, decimal.Decimal):  # 2000.000 → 2,000 (0 꼬리를 떼고 천 단위 쉼표)
         return f'{v.normalize():,f}', None
     if isinstance(v, dict):  # 열 매핑 같은 JSON: 한 줄에 한 쌍
-        return '\n'.join(f'{k}: {x}' for k, x in v.items()), None
+        return '\n'.join(f'{k}: 표 {len(x)}줄' if isinstance(x, list) else f'{k}: {x}' for k, x in v.items()), None
     return str(v), None
 
 

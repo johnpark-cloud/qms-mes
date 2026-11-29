@@ -80,6 +80,43 @@ class FormRecordTest(TestCase):
         self.assertEqual(c.post(self.url + 'records/', {'values': {'교육명': 'x'}}, format='json').status_code, 403)
         self.assertEqual(c.put(self.url + 'fields/', {'fields': []}, format='json').status_code, 403)
 
+    def test_table_field(self):  # 점검표처럼 한 기록 안에 여러 줄
+        self.form.fields = FIELDS + [{'name': '점검', 'kind': 'table', 'columns': ['항목', '결과'], 'required': True}]
+        self.form.full_clean()
+        self.form.save()
+        ok = FormRecord(form=self.form, author=self.boss, values={'교육명': 'x', '점검': [{'항목': '소화기', '결과': '양호'}]})
+        ok.full_clean()
+        for bad in ([], 'x', [{'없는 열': '1'}], ['a']):
+            with self.assertRaises(ValidationError, msg=bad):
+                FormRecord(form=self.form, author=self.boss, values={'교육명': 'x', '점검': bad}).full_clean()
+        self.form.fields = [{'name': '점검', 'kind': 'table'}]
+        with self.assertRaises(ValidationError):  # 표는 열 이름이 필요하다
+            self.form.full_clean()
+
+    def test_paste_many_records_all_or_nothing(self):
+        rows = [{'교육명': '신입 교육', '인원': '3', '작성일': '2026-11-02'}, {'교육명': '안전 교육', '인원': '5'}]
+        r = self.c.post(self.url + 'records/', {'rows': rows}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(sorted(FormRecord.objects.values_list('values__교육명', flat=True)), ['신입 교육', '안전 교육'])
+        self.assertEqual(str(FormRecord.objects.get(values__교육명='신입 교육').written_on), '2026-11-02')
+        r = self.c.post(self.url + 'records/', {'rows': [{'교육명': 'a'}, {'인원': '열'}]}, format='json')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('2번째 줄', r.content.decode())
+        self.assertEqual(FormRecord.objects.count(), 2)
+
+    def test_print_looks_like_the_form(self):
+        self.form.fields = FIELDS + [{'name': '점검', 'kind': 'table', 'columns': ['항목', '결과']}]
+        self.form.save()
+        rec = FormRecord.objects.create(form=self.form, author=self.boss,
+                                        values={'교육명': '신입 교육', '인원': '12', '점검': [{'항목': '소화기', '결과': '양호'}]})
+        d = self.c.get(f'/api/records/qms.formrecord/{rec.pk}/document/').json()
+        self.assertEqual(d['title'], '교육훈련 실시 기록')
+        self.assertIn(['양식 번호', 'CSE-HR-01-01'], d['head'])
+        self.assertEqual(d['tables'][0]['rows'][:2], [['교육명', '신입 교육'], ['인원', '12']])
+        self.assertEqual(d['tables'][1], {'title': '점검', 'columns': ['항목', '결과'], 'rows': [['소화기', '양호']]})
+        self.assertIn('점검: 표 1줄', next(f['value'] for f in self.c.get(f'/api/records/qms.formrecord/{rec.pk}/').json()['fields']
+                                         if f['key'] == 'values'))
+
     def test_approver_can_sign_via_record_page(self):
         rec = FormRecord.objects.create(form=self.form, author=self.boss, values={'교육명': 'x'})
         Group.objects.get_or_create(name=APPROVER_GROUP)

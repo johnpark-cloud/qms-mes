@@ -899,6 +899,22 @@ try:
             ok, page_err = False, str(e)[:120]
         check('양식 기록: 양식 칩 → 대장 → 새 기록 저장', ok, page.url if ok else page_err)
 
+        # 양식 기록 엑셀 붙여넣기(여러 건 한꺼번에) → 기록 열어 양식지 인쇄
+        try:
+            page.get_by_role('button', name='엑셀에서 붙여넣기').click()
+            page.locator('.ant-modal textarea').fill('의뢰 내용\t수량\nE2E 붙여1\t1\nE2E 붙여2\t2')
+            page.locator('.ant-modal').get_by_role('button', name='저장').click()
+            page.locator('.ant-table-row', has_text='E2E 붙여2').wait_for(timeout=8000)
+            page.locator('.ant-table-row', has_text='E2E 붙여1').click()
+            page.locator('.ant-drawer-extra').get_by_role('link', name='인쇄').click()
+            page.wait_for_url(re.compile(r'/app/r/qms/formrecord/\d+/print$'), timeout=8000)
+            page.locator('.doc-title', has_text='수입검사 의뢰서').wait_for(timeout=5000)
+            page.locator('.doc-page', has_text='E2E 붙여1').wait_for(timeout=5000)
+            ok, page_err = True, ''
+        except Exception as e:
+            ok, page_err = False, str(e)[:120]
+        check('양식 기록: 엑셀 붙여넣기 2건 → 양식지 인쇄', ok, page.url if ok else page_err)
+
         # 기록 화면 새로 만들기: 목록 「새로 만들기」 → 입력 → 저장 → 새 기록 화면
         try:
             page.goto('/app/r/core/department')
