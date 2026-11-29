@@ -25,7 +25,6 @@ DETAIL_ROWS = 6  # 넓게 볼 때 타일 아래 목록 줄 수
 class Widget:
     key: str
     title: str
-    template: str
     context: Callable  # (request, due_items 결과, size) -> 추가 문맥
     allowed: Callable  # (user) -> bool
 
@@ -157,47 +156,46 @@ def yield_context(request, d, size):
             'lowest': min(known, key=lambda y: y['yield'], default=None)}
 
 
-TILE = 'qms/widgets/tile.html'
 PENDING = ('pending_specs', 'pending_docs', 'pending_plans', 'pending_changes', 'pending_ppaps')  # due_items의 승인 대기 묶음
 NC_LIST = 'admin:core_nonconformance_changelist'
 WIDGETS = {w.key: w for w in [
-    Widget('held_lots', '보류 LOT', TILE, tile(lambda d: d['held_lots'], '출하·투입 차단 중', 'admin:core_hold_changelist', 'negative',
+    Widget('held_lots', '보류 LOT', tile(lambda d: d['held_lots'], '출하·투입 차단 중', 'admin:core_hold_changelist', 'negative',
                                             held_rows), everyone),
-    Widget('nc_incomplete', '부적합 보완 필요', TILE, tile(lambda d: len(d['nc_incomplete']), '필수 항목 미입력', '#nc-incomplete',
+    Widget('nc_incomplete', '부적합 보완 필요', tile(lambda d: len(d['nc_incomplete']), '필수 항목 미입력', '#nc-incomplete',
                                                      rows=nc_rows('nc_incomplete', lambda n: ', '.join(n.missing_fields())),
                                                      more=NC_LIST), everyone),
-    Widget('nc_open', '열린 부적합', TILE, tile(lambda d: len(d['open_ncs']), 'MRB 처분 대기', '#ncs',
+    Widget('nc_open', '열린 부적합', tile(lambda d: len(d['open_ncs']), 'MRB 처분 대기', '#ncs',
                                            rows=nc_rows('open_ncs', lambda n: f'{timezone.localtime(n.detected_at):%m-%d}'),
                                            more=NC_LIST), everyone),
-    Widget('nc_mail_pending', '메일 발송 대기', TILE, tile(
+    Widget('nc_mail_pending', '메일 발송 대기', tile(
         lambda d: len(d['nc_mail_pending']), '승인 후 미발송', '#nc-mail', more=NC_LIST,
         rows=lambda request, d: [row(str(n), f'/app/nc-mail/{n.pk}', f'{timezone.localtime(n.approved_at):%m-%d} 승인')
                                  for n in d['nc_mail_pending']]), everyone),
-    Widget('edit_requests', '삭제·수정 요청', TILE, tile(
+    Widget('edit_requests', '삭제·수정 요청', tile(
         lambda d: len(d['edit_requests']), '관리자 처리 대기', '#edit-requests',
         rows=lambda request, d: [row(str(r), f'/app/requests/{r.pk}', str(r.requested_by))
                                  for r in d['edit_requests']]), lambda u: u.is_superuser),
-    Widget('approvals', '승인 대기', TILE, tile(lambda d: sum(len(d[k]) for k in PENDING), '품질팀장 서명', '#approvals',
+    Widget('approvals', '승인 대기', tile(lambda d: sum(len(d[k]) for k in PENDING), '품질팀장 서명', '#approvals',
                                            rows=approval_rows), is_approver),
-    Widget('memos_unsorted', '미분류 메모', TILE, tile(lambda d: d['memos_unsorted'], '수신함에서 분류', 'memo_inbox', rows=memo_rows),
+    Widget('memos_unsorted', '미분류 메모', tile(lambda d: d['memos_unsorted'], '수신함에서 분류', 'memo_inbox', rows=memo_rows),
            everyone),
-    Widget('capa', 'CAPA', TILE, tile(lambda d: len(d['capas']), '지연·임박·확인 대기', 'admin:qms_capa_changelist',
+    Widget('capa', 'CAPA', tile(lambda d: len(d['capas']), '지연·임박·확인 대기', 'admin:qms_capa_changelist',
                                        lambda d: 'negative' if d['capas_late'] else 'critical',
                                        lambda request, d: [row(str(c), change('qms_capa', c), c.status, capa_tone(c.status))
                                                            for c in d['capas']]), everyone),
-    Widget('gauges', '계측기 교정', TILE, tile(
+    Widget('gauges', '계측기 교정', tile(
         lambda d: len(d['gauges']), '14일 이내·초과', 'admin:qms_gauge_changelist',
         rows=lambda request, d: [row(str(g), change('qms_gauge', g), f'{g.next_due:%Y-%m-%d}',
                                      'negative' if g.next_due < d['today'] else 'critical')
                                  for g in sorted(d['gauges'], key=lambda g: g.next_due)]), everyone),
-    Widget('todo_lists', '할 일 목록', 'qms/widgets/todo_lists.html', todo_context,
+    Widget('todo_lists', '할 일 목록', todo_context,
            lambda u: u.has_perm('core.view_nonconformance')),
-    Widget('spc_alarms', 'SPC 경보', 'qms/widgets/spc_alarms.html', lambda request, d, size: {}, everyone),
-    Widget('audits', '심사', 'qms/widgets/audits.html', lambda request, d, size: {}, everyone),
-    Widget('kpi_ppm', '고객 PPM', TILE, kpi_tile('ppm', '{:,.0f}', '이번 달 · 클레임 수량 기준'), kpi_allowed('quality')),
-    Widget('kpi_fpy', '초도 합격률', TILE, kpi_tile('fpy', '{:.1f}%', '이번 달 · 첫 판정 합격'), kpi_allowed('quality')),
-    Widget('kpi_yield', '공정 수율', 'qms/widgets/kpi_yield.html', yield_context, kpi_allowed('yield')),
-    Widget('leave', '연차 잔여', TILE, leave_context, everyone),
+    Widget('spc_alarms', 'SPC 경보', lambda request, d, size: {}, everyone),
+    Widget('audits', '심사', lambda request, d, size: {}, everyone),
+    Widget('kpi_ppm', '고객 PPM', kpi_tile('ppm', '{:,.0f}', '이번 달 · 클레임 수량 기준'), kpi_allowed('quality')),
+    Widget('kpi_fpy', '초도 합격률', kpi_tile('fpy', '{:.1f}%', '이번 달 · 첫 판정 합격'), kpi_allowed('quality')),
+    Widget('kpi_yield', '공정 수율', yield_context, kpi_allowed('yield')),
+    Widget('leave', '연차 잔여', leave_context, everyone),
 ]}
 
 # 모듈에 속한 위젯은 그 모듈이 꺼지면 고를 수도 보일 수도 없다(MOD-10). 나머지는 기본 플랫폼

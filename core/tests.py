@@ -94,19 +94,14 @@ class InterlockTest(TestCase):
         self.assertIsNotNone(nc.closed_at)
         self.assertTrue(self.cell_a.on_hold)
 
-    def test_trace_page(self):
-        Nonconformance.objects.create(lot=self.raw, description='이물')
-        self.client.force_login(User.objects.create_superuser('admin'))
-        html = self.client.get('/trace/', {'lot': 'CELL-A'}).content.decode()
-        self.assertIn('RAW-1', html)
-        self.assertIn('CELL-B', html)
-        self.assertIn('보류 중', html)
-
     def test_cycle_and_gap(self):
         with self.assertRaises(ValidationError):
             LotLink.objects.create(parent=self.cell_b, child=self.raw)
         self.assertTrue(self.orphan.lineage_gap)
         self.assertFalse(self.raw.lineage_gap)
+
+
+SIDE = '/admin/password_change/'  # 관리 첫 화면(/admin/)은 사이드바를 그리지 않는다. 모든 직원이 여는 관리 화면
 
 
 class ShellTest(TestCase):
@@ -127,18 +122,19 @@ class ShellTest(TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with override_settings(DATA_DIR=Path(tmp)):
                 self.assertEqual(self.client.get('/brand/logo').status_code, 404)
-                self.assertIn('QMS+MES', self.client.get('/todo/').content.decode())
+                self.assertIn('QMS+MES', self.client.get('/admin/').content.decode())
                 (Path(tmp) / 'brand').mkdir()
                 (Path(tmp) / 'brand' / 'logo.png').write_bytes(b'\x89PNG\r\n\x1a\n')
                 resp = self.client.get('/brand/logo')
                 self.assertEqual(resp.status_code, 200)
                 resp.getvalue()  # Windows는 열린 파일을 지울 수 없다. 끝까지 읽어 닫는다(close()를 직접 부르면 PostgreSQL 테스트 DB 연결이 끊긴다)
-                self.assertIn('src="/brand/logo"', self.client.get('/todo/').content.decode())
+                self.assertIn('src="/brand/logo"', self.client.get('/admin/').content.decode())
 
     def test_logged_in_pages_not_stored(self):
         # 저장 후 뒤로가기 때 예전 화면이 보이지 않도록 브라우저 저장 금지
         self.client.force_login(User.objects.create_superuser('admin'))
-        self.assertIn('no-store', self.client.get('/todo/')['Cache-Control'])
+        self.assertIn('no-store', self.client.get('/admin/')['Cache-Control'])
+        self.assertIn('no-store', self.client.get('/app/todo')['Cache-Control'])
         self.assertIn('no-store', self.client.get('/admin/core/item/')['Cache-Control'])
 
     def test_sidebar_filters_by_permission(self):
@@ -147,20 +143,19 @@ class ShellTest(TestCase):
         insp = User.objects.create_user('insp', is_staff=True)
         insp.groups.add(Group.objects.get(name='검사원'))
         self.client.force_login(insp)
-        html = side(self.client.get('/todo/').content.decode())
+        html = side(self.client.get(SIDE).content.decode())
         self.assertIn('검사 입력', html)
         self.assertNotIn('관리자 화면', html)  # 관리 화면 첫 화면은 시스템 관리자 메뉴(REC-11)
-        self.assertIn('aria-current="page"', html)  # /todo/ = 내 할 일
         self.assertNotIn('품질 KPI', html)  # 검사원은 KPI·공급자 화면 권한이 없다 (누르면 403)
         self.assertNotIn('공급자', html)
-        self.assertNotIn('엑셀 일괄 등록', self.client.get('/todo/').content.decode())
+        self.assertNotIn('엑셀 일괄 등록', self.client.get('/admin/').content.decode())
         plain = User.objects.create_user('plain', is_staff=True)
         self.client.force_login(plain)
-        html = side(self.client.get('/todo/').content.decode())
+        html = side(self.client.get(SIDE).content.decode())
         self.assertNotIn('검사 입력', html)
         self.assertNotIn('LOT 이력', html)
         self.client.force_login(User.objects.create_superuser('root'))
-        self.assertIn('검사 입력', side(self.client.get('/todo/').content.decode()))
+        self.assertIn('검사 입력', side(self.client.get(SIDE).content.decode()))
         # 걸러 연 관리 목록도 현재 메뉴로 표시된다
         html = side(self.client.get('/admin/qms/inspection/?spec__inspection_type__exact=INCOMING').content.decode())
         self.assertIn('aria-current="page">검사 실적', html)  # 수입·공정·출하는 검사 실적 한 메뉴(구분 필터)
@@ -206,9 +201,8 @@ class EditRequestTest(TestCase):
     def _request(self, kind, obj, password='pw'):
         from .models import EditRequest
         self.client.force_login(self.eng)
-        url = f'/request/{kind}/{obj._meta.app_label}/{obj._meta.model_name}/{obj.pk}/'
-        self.assertEqual(self.client.get(url).status_code, 200)
-        self.client.post(url, {'reason': '잘못 등록', 'password': password})
+        self.client.post(f'/api/records/{obj._meta.app_label}.{obj._meta.model_name}/{obj.pk}/request/',
+                         {'kind': kind, 'reason': '잘못 등록', 'password': password}, content_type='application/json')
         return EditRequest.objects.order_by('-pk').first()
 
     def test_wrong_password_creates_nothing(self):
@@ -247,7 +241,7 @@ class EditRequestTest(TestCase):
         Inspection.objects.create(lot=self.lot, spec=self.spec, nonconformance=nc)
         req = EditRequest.objects.create(kind='DELETE', target=nc, object_repr=str(nc), reason='r', requested_by=self.eng)
         self.client.force_login(self.root)
-        self.assertContains(self.client.get(f'/request/{req.pk}/decide/'), '먼저 지워야 할 기록')
+        self.assertIn('검사:', ' '.join(self.client.get(f'/api/edit-requests/{req.pk}/').json()['blockers']))  # 먼저 지워야 할 기록 목록
         with self.assertRaisesMessage(ValidationError, '먼저 지워야 할 기록'):
             req.decide(self.root, True)
         req.refresh_from_db()
@@ -259,7 +253,7 @@ class EditRequestTest(TestCase):
         req = self._request('EDIT', self.spec)
         self.assertEqual(req.status, EditRequest.PENDING)
         self.client.force_login(self.root)
-        self.client.post(f'/request/{req.pk}/decide/', {'approve': '1'})
+        self.client.post(f'/api/edit-requests/{req.pk}/decide/', {'approve': True}, content_type='application/json')
         req.refresh_from_db()
         self.assertEqual(req.status, EditRequest.APPROVED)
         self.client.force_login(self.eng)
@@ -531,20 +525,6 @@ class NcQuickTest(TestCase):
         self.user.groups.add(Group.objects.get(name='검사원'))
         self.client.force_login(self.user)
 
-    def _post(self, lot=' L1 \n', photos=(), **extra):
-        return self.client.post('/nc/new/', {'lot': lot, 'origin': 'INCOMING', 'description': '찍힘', 'defect_qty': 2,
-                                             'photos': list(photos), **extra})
-
-    def test_quick_creates_nc_and_hold(self):
-        from django.core.files.uploadedfile import SimpleUploadedFile
-        r = self._post(photos=[SimpleUploadedFile('a.heic', b'0' * 100)])
-        self.assertRedirects(r, '/trace/?lot=L1', fetch_redirect_response=False)
-        nc = Nonconformance.objects.get()
-        self.assertEqual(nc.detected_by, self.user)
-        self.assertEqual(nc.holds.count(), 1)
-        self.assertEqual(nc.photos.count(), 1)
-        self.assertEqual(self._post(lot='l1').status_code, 302)  # 대소문자 차이
-
     def test_auto_number_collision_takes_next(self):
         """동시 등록으로 자동 번호가 겹치면 다음 번호로 저장하고, 보류도 한 번만 건다. 직접 적은 번호는 오류 그대로."""
         from django.db import IntegrityError
@@ -556,31 +536,6 @@ class NcQuickTest(TestCase):
         Nonconformance.objects.create(lot=self.lot, description='수기', number='NC-수기-1')
         with self.assertRaises(IntegrityError):
             Nonconformance.objects.create(lot=self.lot, description='수기', number='NC-수기-1')
-
-    def test_redirect_encodes_lot(self):
-        Lot.objects.create(number='A+1&2#3', item=self.lot.item)
-        r = self._post(lot='A+1&2#3')
-        self.assertEqual(r['Location'], '/trace/?lot=A%2B1%262%233')
-
-    def test_bad_photo_rolls_back(self):
-        from django.core.files.uploadedfile import SimpleUploadedFile
-        r = self._post(photos=[SimpleUploadedFile('a.jpg', b'0'), SimpleUploadedFile('x.exe', b'0')])
-        self.assertEqual(r.status_code, 200)
-        self.assertContains(r, '사진 파일만')
-        self.assertEqual(Nonconformance.objects.count(), 0)
-
-    def test_unknown_lot(self):
-        r = self._post(lot='NOPE')
-        self.assertContains(r, '등록되지 않은 LOT')
-        self.assertEqual(Nonconformance.objects.count(), 0)
-
-    def test_needs_permission(self):
-        u = User.objects.create_user('nop', password='pw', is_staff=True)
-        self.client.force_login(u)
-        self.assertEqual(self.client.get('/nc/new/').status_code, 403)
-
-    def test_prefill(self):
-        self.assertContains(self.client.get('/nc/new/?lot=L1'), 'value="L1"')
 
     def test_api_creates_nc_and_hold(self):
         """새 화면(/app/nc-new)도 옛 화면과 같은 검사·저장: 보류 자동, 사진, 대소문자·공백 무시."""
@@ -625,7 +580,7 @@ class NcMailTest(TestCase):
         self.nc = Nonconformance.objects.create(lot=lot, description='찍힘')
         for n in ('a.jpg', 'b.png'):
             NonconformancePhoto.objects.create(nonconformance=self.nc, file=SimpleUploadedFile(n, b'0' * 50))
-        self.url = f'/nc/{self.nc.pk}/mail/'
+        self.url = f'/api/core/nc-mail/{self.nc.pk}/'
         self.client.force_login(User.objects.create_user('u', password='pw', is_staff=True, is_superuser=True))
         self.approve = lambda: Nonconformance.objects.filter(pk=self.nc.pk).update(approved_at=timezone.now())
 
@@ -643,24 +598,16 @@ class NcMailTest(TestCase):
         self.nc.refresh_from_db()
         self.assertEqual((self.nc.approved_at, self.nc.mailed_at), (closed, closed))
 
-    def test_unapproved_404(self):
-        self.assertEqual(self.client.get(self.url).status_code, 404)
+    def test_unapproved_zip_404(self):
         self.assertEqual(self.client.get(f'/nc/{self.nc.pk}/photos.zip').status_code, 404)
-
-    def test_mark_sent(self):
-        self.approve()
-        self.assertContains(self.client.get(self.url), '본문 복사')
-        self.client.post(self.url, {'action': 'mark_sent'})
-        self.nc.refresh_from_db()
-        self.assertIsNotNone(self.nc.mailed_at)
 
     def test_send_with_attachments(self):
         from django.core import mail
         from django.test import override_settings
         self.approve()
         with override_settings(SMTP_ENABLED=True, MAILERS={'default': {'BACKEND': 'django.core.mail.backends.locmem.EmailBackend'}}):
-            r = self.client.post(self.url, {'action': 'send', 'to': 'a@x.com, b@y.com'})
-            self.assertEqual(r.status_code, 302)
+            r = self.client.post(self.url, {'action': 'send', 'to': 'a@x.com, b@y.com'}, content_type='application/json')
+            self.assertEqual(r.status_code, 200, r.content)
             self.assertEqual(len(mail.outbox), 1)
             self.assertEqual(len(mail.outbox[0].attachments), 2)
             self.assertEqual(mail.outbox[0].to, ['a@x.com', 'b@y.com'])
@@ -668,34 +615,12 @@ class NcMailTest(TestCase):
             self.nc.refresh_from_db()
             self.assertIsNotNone(self.nc.mailed_at)
 
-    def test_send_invalid_address(self):
-        from django.core import mail
-        from django.test import override_settings
-        self.approve()
-        with override_settings(SMTP_ENABLED=True):
-            r = self.client.post(self.url, {'action': 'send', 'to': 'bad'})
-        self.assertContains(r, '메일 주소')
-        self.assertEqual(len(mail.outbox), 0)
-        self.nc.refresh_from_db()
-        self.assertIsNone(self.nc.mailed_at)
-
     def test_zip(self):
         import io, zipfile
         self.approve()
         r = self.client.get(f'/nc/{self.nc.pk}/photos.zip')
         names = zipfile.ZipFile(io.BytesIO(b''.join(r.streaming_content) if r.streaming else r.content)).namelist()
         self.assertEqual(names, [f'{self.nc.number}_1.jpg', f'{self.nc.number}_2.png'])
-
-    def test_view_only_cannot_post(self):
-        from django.contrib.auth.models import Permission
-        self.approve()
-        u = User.objects.create_user('v', password='pw', is_staff=True)
-        u.user_permissions.add(Permission.objects.get(codename='view_nonconformance'))
-        self.client.force_login(u)
-        self.assertEqual(self.client.get(self.url).status_code, 200)
-        self.assertEqual(self.client.post(self.url, {'action': 'mark_sent'}).status_code, 403)
-        self.nc.refresh_from_db()
-        self.assertIsNone(self.nc.mailed_at)
 
     def test_zip_skips_missing_file(self):
         import io, os, zipfile
@@ -711,8 +636,9 @@ class NcMailTest(TestCase):
         from django.test import override_settings
         self.approve()
         with override_settings(SMTP_ENABLED=True), mock.patch('django.core.mail.EmailMessage.send', side_effect=SMTPException('x')):
-            r = self.client.post(self.url, {'action': 'send', 'to': 'a@x.com'})
-        self.assertContains(r, '메일을 보내지 못했습니다')
+            r = self.client.post(self.url, {'action': 'send', 'to': 'a@x.com'}, content_type='application/json')
+        self.assertEqual(r.status_code, 400, r.content)
+        self.assertIn('메일을 보내지 못했습니다', r.content.decode())
         self.nc.refresh_from_db()
         self.assertIsNone(self.nc.mailed_at)
 
@@ -730,14 +656,12 @@ class SearchTest(TestCase):
     def test_exact_lot_first(self):
         self.assertEqual(self.search(self.su, ' a-2310 ')[0]['url'], '/app/trace?lot=A-2310')
 
-    def test_go_redirect(self):
+    def test_old_search_address_opens_first_result(self):
         r = self.client.get('/search/?q=A-2310%0A&go=1')
         self.assertRedirects(r, '/app/trace?lot=A-2310', fetch_redirect_response=False)
-
-    def test_go_without_exact_lot_does_not_jump(self):
-        r = self.client.get('/search/?q=A-231&go=1')
-        self.assertEqual(r.status_code, 200)
-        self.assertContains(r, 'A-2310')
+        r = self.client.get('/search/?q=A-231')  # 정확히 같은 LOT이 없으면 첫 결과
+        self.assertEqual(r.status_code, 302)
+        self.assertTrue(r['Location'].startswith('/app/'))
 
     def test_action_match(self):
         self.assertIn('부적합 등록', [r['label'] for r in self.search(self.su, '부적')])
@@ -759,7 +683,7 @@ class SearchTest(TestCase):
         from django.utils.http import urlencode
         r = self.client.get('/search/?' + urlencode({'q': 'A+1&2#3', 'go': 1}))
         self.assertEqual(r['Location'], url)
-        self.assertContains(self.client.get('/trace/?' + urlparse(url).query), 'A+1&amp;2#3')  # 옛 LOT 이력 화면도 같은 주소 조건을 읽는다
+        self.assertEqual(self.client.get('/trace/?' + urlparse(url).query)['Location'], url)  # 옛 LOT 이력 주소도 같은 조건으로 넘어간다
 
     def test_partner_and_new_screen_actions(self):
         from .models import Partner
@@ -769,10 +693,8 @@ class SearchTest(TestCase):
         self.assertFalse(any(r['sub'] == '거래처' for r in self.search(User.objects.create_user('x', is_staff=True), '가나')))
         self.assertEqual(next(r['url'] for r in self.search(self.su, 'LOT 이력') if r['sub'] == '동작'), '/app/trace')
 
-    def test_go_no_result_renders_page(self):
-        r = self.client.get('/search/?q=ZZZZ&go=1')
-        self.assertContains(r, '검색 결과가 없습니다')
-        self.assertContains(r, 'qms-sidebar')
+    def test_no_result_goes_to_todo(self):
+        self.assertRedirects(self.client.get('/search/?q=ZZZZ&go=1'), '/app/todo', fetch_redirect_response=False)
 
 
 class NavTest(TestCase):
@@ -797,6 +719,34 @@ class NavTest(TestCase):
             self.assertEqual(app_href(old), new)
 
 
+class OldAddressRedirectTest(TestCase):
+    """옛 서버 화면 주소는 새 화면(/app/)으로 넘어간다. 쿼리는 그대로, 로그인 사용자만, 권한 검사는 API가 한다."""
+
+    def setUp(self):
+        self.client.force_login(User.objects.create_user('plain', is_staff=True))
+
+    def test_pages(self):
+        for old, new in (('/todo/', '/app/todo'), ('/overview/', '/app/overview'), ('/kpi/?m=1', '/app/kpi?m=1'),
+                         ('/suppliers/', '/app/suppliers'), ('/audit-pack/?item=3', '/app/audit-pack?item=3'),
+                         ('/trace/?lot=A%2B1', '/app/trace?lot=A%2B1'), ('/memo/inbox/', '/app/memos'), ('/memo/new/', '/app/memos'),
+                         ('/memo/5/edit/', '/app/memos'), ('/nc/new/?lot=L1', '/app/nc-new?lot=L1'), ('/inspect/', '/app/inspect'),
+                         ('/inspect/lot/?lot=L1', '/app/inspect?lot=L1'), ('/inspect/receive/', '/app/inspect'),
+                         ('/inspect/3/4/', '/app/inspect/3/4'), ('/import/', '/app/import'), ('/spc/7/', '/app/spc/7'),
+                         ('/request/9/decide/', '/app/requests/9'), ('/nc/8/mail/', '/app/nc-mail/8'),
+                         ('/approve/qms/controlplan/4/', '/app/plans/4'), ('/request/DELETE/qms/changerequest/5/', '/app/r/qms/changerequest/5')):
+            self.assertRedirects(self.client.get(old), new, fetch_redirect_response=False, msg_prefix=old)
+
+    def test_removed_post_only_addresses(self):
+        for url in ('/dashboard/save/', '/inspect/3/4/submit/', '/inspect/check/'):
+            self.assertEqual(self.client.post(url).status_code, 404, url)
+
+    def test_login_required(self):
+        self.client.logout()
+        r = self.client.get('/todo/')
+        self.assertEqual(r.status_code, 302)
+        self.assertIn('/admin/login/', r['Location'])
+
+
 class AuditFixTest(TestCase):
     def setUp(self):
         self.raw = Lot.objects.create(number='RAW-1', item=Item.objects.create(code='R1', name='양극재', item_type=Item.RAW))
@@ -810,16 +760,20 @@ class AuditFixTest(TestCase):
 
     def test_import_needs_add_and_change(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
+        from rest_framework.test import APIClient
         from .models import ImportProfile
         from .tests_import_log import temp_imports
         temp_imports(self)
         profile = ImportProfile.objects.create(name='품번', target='item', mapping={'code': '코드', 'name': '이름', 'item_type': '구분'})
-        post = lambda: {'profile': profile.pk, 'file': SimpleUploadedFile('i.csv', '코드,이름,구분\nC1,덮어씀,완제품\n'.encode())}
-        self.client.force_login(self._user('검사원'))
-        self.assertEqual(self.client.post('/import/', post()).status_code, 403)
+        post = lambda c: c.post('/api/core/import/', {'profile': profile.pk, 'commit': '1',
+                                                      'file': SimpleUploadedFile('i.csv', '코드,이름,구분\nC1,덮어씀,완제품\n'.encode())},
+                                format='multipart')
+        c = APIClient()
+        c.force_login(self._user('검사원'))
+        self.assertEqual(post(c).status_code, 403)
         self.assertEqual(Item.objects.get(code='C1').name, '셀')
-        self.client.force_login(self._user('품질엔지니어'))
-        self.assertEqual(self.client.post('/import/', post()).status_code, 200)
+        c.force_login(self._user('품질엔지니어'))
+        self.assertEqual(post(c).status_code, 200)
         self.assertEqual(Item.objects.get(code='C1').name, '덮어씀')
 
     def test_import_blank_cells_and_broken_files(self):
@@ -855,7 +809,7 @@ class AuditFixTest(TestCase):
         Nonconformance.objects.filter(pk=nc.pk).update(approved_at=timezone.now())
         self.client.force_login(self.su)
         before = nc.history.count()
-        self.client.post(f'/nc/{nc.pk}/mail/', {'action': 'mark_sent'})
+        self.client.post(f'/api/core/nc-mail/{nc.pk}/', {'action': 'mark_sent'}, content_type='application/json')
         self.assertEqual(nc.history.count(), before + 1)
         self.assertIsNotNone(nc.history.first().mailed_at)
 
@@ -864,7 +818,7 @@ class AuditFixTest(TestCase):
         for url in (f'/print/auth/user/{self.su.pk}/', '/print/contenttypes/contenttype/1/'):
             self.assertEqual(self.client.get(url).status_code, 404, url)
 
-    def test_trace_queries_do_not_grow_per_lot(self):
+    def test_trace_api_queries_do_not_grow_per_lot(self):
         from django.db import connection
         from django.test.utils import CaptureQueriesContext
         prev = self.raw
@@ -881,27 +835,14 @@ class AuditFixTest(TestCase):
 
         def page():
             with CaptureQueriesContext(connection) as q:
-                html = self.client.get('/trace/', {'lot': 'RAW-1'}).content.decode()
-            return html, len(q)
-        html, n3 = page()
-        self.assertIn('A사', html)
-        self.assertEqual(html.count('status--negative">보류'), 2)  # CELL-1, CELL-2
+                r = self.client.get('/api/core/trace/', {'lot': 'RAW-1'})
+            self.assertEqual(r.status_code, 200)
+            return r.json(), len(q)
+        d, n3 = page()
+        self.assertEqual(sum(1 for x in d['descendants'] if x['on_hold']), 2)  # CELL-1, CELL-2
         LotLink.objects.create(parent=lots[0], child=lots[3])  # 보류 안 된 CELL-0에서 갈라진 하위 LOT
-        html, n4 = page()
+        d, n4 = page()
         self.assertLessEqual(n4 - n3, 1)  # 계보 한 단계 탐색분만 는다
-
-
-class TracePermTest(TestCase):
-    def test_trace_needs_view_lot(self):
-        item = Item.objects.create(code='T1', name='품목', item_type=Item.RAW)
-        Lot.objects.create(number='T-1', item=item)
-        nobody = User.objects.create_user('nobody', password='pw', is_staff=True)
-        self.client.force_login(nobody)
-        self.assertEqual(self.client.get('/trace/?lot=T-1').status_code, 403)
-        inspector = User.objects.create_user('insp', password='pw', is_staff=True)
-        inspector.groups.add(Group.objects.get(name='검사원'))
-        self.client.force_login(inspector)
-        self.assertEqual(self.client.get('/trace/?lot=T-1').status_code, 200)
 
 
 @skipUnless(connection.vendor == 'postgresql', 'PostgreSQL에서만 실행')

@@ -12,7 +12,7 @@ from core.recordspec import SPECS
 APP_PAGES = {'/admin/core/item/': '/app/items', '/admin/core/process/': '/app/processes', '/admin/qms/inspectionspec/': '/app/specs',
              '/admin/qms/controlplan/': '/app/plans', '/admin/qms/customerrule/': '/app/customer-rules',
              '/admin/qms/inspection/': '/app/inspections', '/me/': '/app/me',
-             # 옛 서버 화면 → 같은 일을 하는 새 화면 (옛 주소도 계속 열린다)
+             # 옛 서버 화면 → 같은 일을 하는 새 화면 (옛 주소는 새 화면으로 넘어간다)
              '/todo/': '/app/todo', '/overview/': '/app/overview', '/inspect/': '/app/inspect', '/ledger/': '/app/ledger', '/documents/': '/app/documents', '/import/': '/app/import',
              '/trace/': '/app/trace', '/memo/inbox/': '/app/memos', '/nc/new/': '/app/nc-new',
              '/kpi/': '/app/kpi', '/suppliers/': '/app/suppliers', '/audit-pack/': '/app/audit-pack',

@@ -34,7 +34,7 @@ export interface Edit {
 export interface Group { label: string; keys: string[] }
 interface Detail {
   ct: string; id: number; title: string; kind: string; status: string | null
-  fields: Field[]; children: Child[]; side: string[]; admin_url: string | null; list_url: string; groups: Group[]
+  fields: Field[]; children: Child[]; side: string[]; list_url: string; groups: Group[]
   sections: { label: string; keys: string[] }[] // 구역 카드(core/recordspec.py sections_of)
   version: number; locked: boolean; edit: Edit[]; can_change: boolean; can_approve: boolean
   can_dispose: boolean; dispose: Edit[] | null; can_close: boolean; can_ack?: boolean; links: { label: string; url: string }[]
@@ -413,7 +413,6 @@ export default function RecordView() {
         }
         menu={[
           ...d.links.map((l) => ({ key: l.url, label: <a href={l.url}>{l.label}</a> })),
-          ...(d.admin_url ? [{ key: 'admin', label: <a href={d.admin_url}>관리 화면에서 열기</a> }] : []),
         ]}
         props={[]}
         next={next}

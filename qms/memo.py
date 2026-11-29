@@ -1,7 +1,6 @@
-"""현장 메모: 오늘 심사 찾기, 미분류 메모의 대상 찾기, 입력 폼과 기록별 메모 목록."""
+"""현장 메모: 오늘 심사 찾기, 미분류 메모의 대상 찾기, 입력 폼."""
 from django import forms
 from django.apps import apps
-from django.contrib.contenttypes.models import ContentType
 
 from core.views import MultiPhotoField
 
@@ -18,7 +17,7 @@ TARGETS = {
     '품번': ('core.item', 'code'),
 }
 
-# 메모를 붙일 수 있는 기록: 연결 대상 + 메모 상자가 보이는 상세 화면
+# 메모를 붙일 수 있는 기록: 연결 대상 + 메모가 보이는 상세 화면
 ATTACHABLE = {label for label, _ in TARGETS.values()} | {'qms.inspection', 'qms.internalaudit', 'qms.auditfinding'}
 
 
@@ -57,11 +56,3 @@ class MemoForm(forms.ModelForm):
         fields = ['body', 'speaker_kind', 'speaker_name', 'audit']
         widgets = {'body': forms.Textarea(attrs={'rows': 3})}
 
-
-def box_context(obj, user):
-    """기록 상세 화면의 메모 상자: 붙은 메모(시간순)와 '메모' 버튼."""
-    ct = ContentType.objects.get_for_model(obj)
-    memos = (Memo.objects.filter(content_type=ct, object_id=obj.pk)
-             .select_related('author', 'audit').prefetch_related('photos'))
-    return {'obj': obj, 'ct': f'{ct.app_label}.{ct.model}', 'memos': memos, 'user': user,
-            'can_add': user.has_perm('qms.add_memo')}

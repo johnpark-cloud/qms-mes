@@ -96,12 +96,14 @@ class GateTest(TestCase):
     def as_admin(self):
         self.client.force_login(self.admin)
 
-    def test_html_screen_404_for_user_get_only_for_admin(self):
+    def test_kpi_api_404_for_user_get_only_for_admin(self):
         switch_off('qms_kpi')
         self.as_user()
-        self.assertEqual(self.client.get('/kpi/').status_code, 404)
+        self.assertEqual(self.client.get('/api/qms/kpi/').status_code, 404)
+        self.assertEqual(self.client.get('/kpi/').status_code, 404)  # 옛 주소도 모듈 게이트가 먼저 막는다
         self.as_admin()
-        self.assertEqual(self.client.get('/kpi/').status_code, 200)
+        self.assertEqual(self.client.get('/api/qms/kpi/').status_code, 200)
+        self.assertEqual(self.client.get('/kpi/').status_code, 302)
 
     def test_api_returns_module_inactive(self):
         switch_off('qms_change', 'qms_inspection')
@@ -157,7 +159,7 @@ class GateTest(TestCase):
         self.assertNotIn('/app/r/qms/capa', hrefs())
         self.assertNotIn('/app/r/qms/internalaudit', hrefs())
         self.assertIn('/app/r/core/lot', hrefs())
-        sidebar = self.client.get('/todo/').content.decode().partition('id="qms-sidebar"')[2].partition('</nav>')[0]
+        sidebar = self.client.get('/admin/password_change/').content.decode().partition('id="qms-sidebar"')[2].partition('</nav>')[0]
         self.assertIn('/app/r/core/lot', sidebar)
         self.assertNotIn('/app/r/qms/capa', sidebar)
 
@@ -314,9 +316,9 @@ class ConsumerTest(TestCase):
     def test_audit_pack_hides_off_sections(self):
         self.client.force_login(self.admin)
         force_off('qms_audit', 'qms_capa')
-        r = self.client.get(f'/audit-pack/?item={self.item.pk}')
+        r = self.client.get(f'/api/qms/audit-pack/?item={self.item.pk}')
         self.assertEqual(r.status_code, 200)  # 시스템 관리자는 조회
-        self.assertIsNone(r.context['capas'])
+        self.assertIsNone(r.json()['capas'])
 
     def test_claim_settings_menu(self):
         from .nav import visible_nav

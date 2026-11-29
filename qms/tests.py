@@ -22,6 +22,7 @@ from core import numbering
 from core.export import DRAFT_MARK, document_xlsx, table_xlsx
 from core.importer import run_import
 from core.models import APPROVER_GROUP, CodeValue, ImportProfile, Item, Lot, LotLink, Nonconformance, NumberRule, Shipment, WorkOrder
+from core.nav import app_href
 
 from core.rules import confirm_revision_log, request_revision_log
 
@@ -270,12 +271,12 @@ class QmsTest(TestCase):
         cr = ChangeRequest.objects.create(number='4M-1', item=self.raw_item, category='MATERIAL', description='원료 공급자 변경',
                                           effective_at=timezone.now() - datetime.timedelta(hours=1))
         self.client.force_login(self.lead)
-        self.client.post(f'/approve/qms/changerequest/{cr.pk}/', {'password': 'pw-lead-123'})
+        self.client.post(f'/api/records/qms.changerequest/{cr.pk}/approve/', {'password': 'pw-lead-123'}, content_type='application/json')
         cr.refresh_from_db()
         self.assertFalse(cr.is_approved)  # 고객 승인번호 없음
         cr.customer_approval_ref = 'CA-9'
         cr.save()
-        self.client.post(f'/approve/qms/changerequest/{cr.pk}/', {'password': 'pw-lead-123'})
+        self.client.post(f'/api/records/qms.changerequest/{cr.pk}/approve/', {'password': 'pw-lead-123'}, content_type='application/json')
         cr.refresh_from_db()
         self.assertTrue(cr.is_approved)
         with self.assertRaises(ValidationError):
@@ -566,15 +567,6 @@ class QmsTest(TestCase):
         self.assertTrue((inbox / 'done' / 'c_ok.csv').exists())
         self.assertEqual(Inspection.objects.count(), 1)  # 실패한 파일은 아무것도 남기지 않는다
 
-    def test_inspect_rejects_non_finite(self):
-        self.client.force_login(self.lead)
-        for raw in ('NaN', 'Infinity', 'sNaN'):
-            r = self.client.post(f'/inspect/check/{self.thk.pk}/', {f'c{self.thk.pk}': raw})
-            self.assertEqual((r.status_code, r.content), (200, b''))
-            r = self.client.post(f'/inspect/{self.raw.pk}/{self.spec.pk}/submit/', {f'c{self.thk.pk}': raw, f'c{self.look.pk}': 'OK'})
-            self.assertContains(r, '값을 입력하세요')
-        self.assertFalse(Inspection.objects.exists())
-
     def test_backup_command(self):
         dest = tempfile.mkdtemp()
         old = Path(dest) / 'qms-20000101-000000'
@@ -646,8 +638,8 @@ class QmsTest(TestCase):
         self.assertEqual((b['inspections'], b['fail_rate'], b['ppm'], b['scars'], b['scar_on_time']),
                          (2, 50.0, 10 / 1000 * 1e6, 1, 0.0))
         self.client.force_login(self.lead)
-        self.assertContains(self.client.get('/kpi/?months=3'), '치수')
-        self.assertContains(self.client.get('/suppliers/'), 'B소재')
+        self.assertContains(self.client.get('/api/qms/kpi/?months=3'), '치수')
+        self.assertContains(self.client.get('/api/qms/suppliers/'), 'B소재')
 
     def test_similar_past_cases(self):
         old = CustomerClaim.objects.create(number='CL-OLD', customer='A사', lot=self.cell, description='셀 용량 미달 불량',
@@ -724,13 +716,13 @@ class QmsTest(TestCase):
         self.assertEqual(ppap.elements.get(number=15).requirement, 'R')
         self.assertEqual(ppap.elements.get(number=17).name, '고객 특정 요구사항')  # IATF 4.3.2 CSR 용어
         self.client.force_login(self.lead)
-        url = f'/approve/qms/ppapsubmission/{ppap.pk}/'
-        self.assertContains(self.client.post(url, {'password': 'pw-lead-123'}), '증적이 없습니다')
+        url = f'/api/records/qms.ppapsubmission/{ppap.pk}/approve/'
+        self.assertContains(self.client.post(url, {'password': 'pw-lead-123'}, content_type='application/json'), '증적이 없습니다', status_code=400)
         doc = Document.objects.create(number='D-1', title='PPAP 묶음')
         for e in ppap.missing_elements():
             e.document = doc
             e.save()
-        self.client.post(url, {'password': 'pw-lead-123'})
+        self.client.post(url, {'password': 'pw-lead-123'}, content_type='application/json')
         ppap.refresh_from_db()
         self.assertTrue(ppap.is_approved)
         ppap.submitted_at = timezone.localdate()
@@ -793,54 +785,6 @@ class QmsTest(TestCase):
         for code in ('change_gaugecalibration', 'change_document', 'change_documentrevision', 'add_documentrevision'):
             self.assertNotIn(code, perms)
 
-    # 검사원 입력 화면
-    def test_inspector_screen_flow(self):
-        clerk = User.objects.create_user('clerk', password='pw-clerk-123', is_staff=True)
-        clerk.groups.add(Group.objects.get(name='검사원'))
-        self.client.force_login(clerk)
-        self.assertContains(self.client.get('/inspect/lot/?lot=RAW-1'), f'/inspect/{self.raw.pk}/{self.spec.pk}/')
-        self.assertContains(self.client.get('/inspect/lot/?lot=NOPE'), '새 입고 등록')
-        self.assertContains(self.client.post(f'/inspect/check/{self.thk.pk}/', {f'c{self.thk.pk}': '11'}), '규격 이탈')
-        url = f'/inspect/{self.raw.pk}/{self.spec.pk}/submit/'
-        r = self.client.post(url, {f'c{self.thk.pk}': '10.0'})  # 외관 누락 → 아무것도 저장 안 됨
-        self.assertContains(r, '값을 입력하세요')
-        self.assertFalse(Inspection.objects.exists())
-        r = self.client.post(url, {f'c{self.thk.pk}': '11.0', f'c{self.look.pk}': 'OK'})
-        self.assertContains(r, '하위 계보 보류')
-        insp = Inspection.objects.get()
-        self.assertEqual((insp.result, insp.inspector), (Inspection.FAIL, clerk))
-        self.assertTrue(self.cell.on_hold)
-        outsider = User.objects.create_user('viewer', password='x', is_staff=True)
-        self.client.force_login(outsider)
-        self.assertEqual(self.client.get('/inspect/').status_code, 403)
-
-    def test_inspector_receive_and_defect(self):
-        clerk = User.objects.create_user('clerk', password='pw-clerk-123', is_staff=True)
-        clerk.groups.add(Group.objects.get(name='검사원'))
-        self.client.force_login(clerk)
-        r = self.client.get('/inspect/lot/?lot=NEW-1')  # 없는 LOT → 입고 등록 양식 (검사기준 있는 품목만)
-        self.assertContains(r, '새 입고 등록')
-        self.assertContains(r, f'value="{self.raw.item.pk}"')
-        self.assertContains(self.client.post('/inspect/receive/', {'number': 'NEW-1', 'item': self.raw.item.pk, 'qty': '0'}),
-                            '0보다 큰')
-        self.assertFalse(Lot.objects.filter(number='NEW-1').exists())
-        r = self.client.post('/inspect/receive/', {'number': 'NEW-1', 'item': self.raw.item.pk, 'qty': '50', 'supplier': '성일철강'})
-        lot = Lot.objects.get(number='NEW-1')
-        self.assertEqual((lot.qty, lot.supplier), (50, '성일철강'))
-        self.assertContains(r, f'/inspect/{lot.pk}/{self.spec.pk}/')
-        self.assertContains(r, '수입검사 관리대장')
-        self.assertContains(self.client.get('/inspect/lot/?lot=NEW-2'), 'supplier-list')
-        r = self.client.post(f'/inspect/{lot.pk}/{self.spec.pk}/submit/', {
-            f'c{self.thk.pk}': '11.0', f'c{self.look.pk}': 'OK', 'defect_type': '치수', 'defect_qty': '3'})
-        nc = Inspection.objects.get(lot=lot).nonconformance
-        self.assertEqual((nc.defect_type, nc.defect_qty, nc.inspected_qty, nc.detected_by), ('치수', 3, 50, clerk))
-        self.assertContains(r, '성적서 인쇄')
-        title, _, rows = nc.inspection.print_table()
-        self.assertEqual(title, '수입검사 성적서')
-        self.assertIn('성일철강', str(rows))
-        self.client.force_login(User.objects.create_user('noperm', is_staff=True))
-        self.assertEqual(self.client.post('/inspect/receive/', {'number': 'X'}).status_code, 403)
-
     def test_kpi_suppliers_spc_permissions(self):
         from .widgets import WIDGETS
         plain = User.objects.create_user('plain', is_staff=True)
@@ -850,7 +794,7 @@ class QmsTest(TestCase):
         eng.groups.add(Group.objects.get(name='품질엔지니어'))
         for user, codes in ((plain, (403, 403, 403)), (clerk, (403, 403, 200)), (eng, (200, 200, 200))):
             self.client.force_login(user)
-            got = tuple(self.client.get(u).status_code for u in ('/kpi/', '/suppliers/', f'/spc/{self.thk.pk}/'))
+            got = tuple(self.client.get(u).status_code for u in ('/api/qms/kpi/', '/api/qms/suppliers/', f'/api/qms/spc/{self.thk.pk}/'))
             self.assertEqual(got, codes, user)
         self.assertEqual([WIDGETS['todo_lists'].allowed(u) for u in (plain, clerk, eng)], [False, True, True])
 
@@ -869,26 +813,25 @@ class QmsTest(TestCase):
             for user, want in ((eng, [True] * 3), (clerk, [False] * 3), (prod, [False, False, True]), (self.lead, [True] * 3)):
                 self.assertEqual([WIDGETS[k].allowed(user) for k in keys], want, user)
             self.client.force_login(prod)
-            r = self.client.get('/kpi/')
-            self.assertContains(r, '공정별 수율')
-            self.assertNotContains(r, '월별 추이')
-            self.assertNotContains(r, '부적합 유형 파레토')
+            d = self.client.get('/api/qms/kpi/').json()  # 생산 부서: 수율만, 월별 추이·파레토는 빈 값
+            self.assertEqual((d['show']['yield'], d['show']['quality']), (True, False))
+            self.assertEqual((d['rows'], d['pareto']), ([], []))
             self.client.force_login(self.lead)  # 품질팀장은 모든 부서 KPI
-            r = self.client.get('/kpi/')
-            self.assertContains(r, '월별 추이')
-            self.assertContains(r, '공정별 수율')
+            d = self.client.get('/api/qms/kpi/').json()
+            self.assertEqual((d['show']['yield'], d['show']['quality']), (True, True))
+            self.assertTrue(d['rows'])
         self.client.force_login(prod)  # 생산 부서가 설정에 없으면 볼 KPI가 없다
-        self.assertContains(self.client.get('/kpi/'), '소속 부서에 해당하는 KPI가 없습니다.')
+        self.assertEqual(set(self.client.get('/api/qms/kpi/').json()['show'].values()), {False})
 
     # 화면 · 승인 서명
     def test_approve_requires_password(self):
         draft = InspectionSpec.objects.create(item=self.cell_item, inspection_type=InspectionSpec.OUTGOING)
         self.client.force_login(self.lead)
-        url = f'/approve/qms/inspectionspec/{draft.pk}/'
-        self.client.post(url, {'password': 'wrong'})
+        url = f'/api/qms/specs/{draft.pk}/approve/'
+        self.assertEqual(self.client.post(url, {'password': 'wrong'}, content_type='application/json').status_code, 400)
         draft.refresh_from_db()
         self.assertFalse(draft.is_approved)
-        self.client.post(url, {'password': 'pw-lead-123'})
+        self.client.post(url, {'password': 'pw-lead-123'}, content_type='application/json')
         draft.refresh_from_db()
         self.assertEqual(draft.approved_by, self.lead)
 
@@ -905,10 +848,9 @@ class QmsTest(TestCase):
         claim = CustomerClaim.objects.create(number='CL-2', customer='A사', lot=self.cell, description='x',
                                              received_at=timezone.now() - datetime.timedelta(days=3))
         self.client.force_login(User.objects.create_superuser('admin', password='x'))
-        html = self.client.get('/todo/').content.decode()
+        html = self.client.get('/api/qms/todo/').content.decode()
         self.assertIn('CL-2', html)
-        self.assertIn('초과', html)
-        self.assertEqual(self.client.get(f'/spc/{self.thk.pk}/').status_code, 200)
+        self.assertEqual(self.client.get(f'/api/qms/spc/{self.thk.pk}/').status_code, 200)
         self.assertIn('CL-2', self.client.get(f'/api/records/qms.customerclaim/{claim.pk}/document/').content.decode())
         # 빨간 상태 배지가 그려지는 화면들 (format_html 인자 누락 회귀 방지)
         ppap = PpapSubmission.objects.create(item=self.cell_item, customer='A사', reason='신규')
@@ -920,7 +862,8 @@ class QmsTest(TestCase):
         AuditFinding.objects.create(audit=audit, grade='MAJOR', description='x')
         for url in (f'/admin/qms/ppapsubmission/{ppap.pk}/change/', '/admin/qms/audititem/', '/admin/qms/changerequest/',
                     '/admin/qms/internalaudit/', f'/admin/qms/internalaudit/{audit.pk}/change/', '/admin/qms/capa/add/',
-                    '/admin/core/workorder/add/', '/kpi/', '/suppliers/', '/inspect/', '/trace/?lot=CELL-1'):
+                    '/admin/core/workorder/add/', '/api/qms/kpi/', '/api/qms/suppliers/', '/api/qms/inspect/queue/',
+                    '/api/core/trace/?lot=CELL-1'):
             self.assertEqual(self.client.get(url).status_code, 200, url)
         scar = Scar.objects.create(number='S-1', supplier='B사', lot=self.raw, request='x', response_due=timezone.localdate())
         gauge = Gauge.objects.create(number='G-1', name='캘리퍼스', last_calibrated=timezone.localdate())
@@ -929,10 +872,10 @@ class QmsTest(TestCase):
                     '/admin/qms/internalaudit/add/', '/admin/qms/gauge/add/', f'/admin/qms/gauge/{gauge.pk}/change/',
                     '/admin/qms/customerclaim/add/', f'/admin/core/workorder/{wo.pk}/change/'):
             self.assertEqual(self.client.get(url).status_code, 200, url)
-        self.assertRedirects(self.client.get('/admin/qms/inspection/add/'), '/inspect/')
+        self.assertRedirects(self.client.get('/admin/qms/inspection/add/'), '/inspect/', fetch_redirect_response=False)
         for url in ('/admin/qms/inspection/add/?full=1', f'/admin/qms/customerclaim/{claim.pk}/change/',
                     f'/admin/qms/inspectionspec/{self.spec.pk}/change/', '/admin/core/nonconformance/add/',
-                    '/admin/qms/auditchecklist/add/', '/admin/qms/document/add/', '/import/', '/admin/'):
+                    '/admin/qms/auditchecklist/add/', '/admin/qms/document/add/', '/admin/'):
             self.assertEqual(self.client.get(url).status_code, 200, url)
 
 
@@ -969,11 +912,6 @@ class TimelineTest(TestCase):
         self.assertEqual(lot_actions(self.raw, self.admin), [('검사 입력', '/app/inspect?lot=RAW-1'), ('부적합 등록', '/app/nc-new?lot=RAW-1')])
         self.assertEqual(lot_actions(self.raw, User.objects.create_user('nobody', is_staff=True)), [])
 
-    def test_trace_page(self):
-        self.client.force_login(self.admin)
-        r = self.client.get('/trace/', {'lot': 'RAW-1'})
-        self.assertContains(r, 'class="timeline"')
-
     def test_summary_badges_and_inherited_hold_action(self):
         from core.timeline import lot_actions
         self.client.force_login(self.admin)
@@ -981,14 +919,12 @@ class TimelineTest(TestCase):
         self.raw.qty = Decimal('7')
         self.raw.save()
         self.inspect('10.0')
-        r = self.client.get('/trace/', {'lot': 'RAW-1'})
-        self.assertContains(r, '협력A')
-        self.assertContains(r, '수량 7')
-        self.assertNotContains(r, '출하완료')
+        r = self.client.get('/api/core/trace/', {'lot': 'RAW-1'}).json()['lot']
+        self.assertEqual((r['supplier'], r['qty'], r['shipments']), ('협력A', '7', []))
         Shipment.objects.create(lot=self.raw, customer='A사', qty=1)
-        self.assertContains(self.client.get('/trace/', {'lot': 'RAW-1'}), '출하완료')
+        self.assertEqual(len(self.client.get('/api/core/trace/', {'lot': 'RAW-1'}).json()['lot']['shipments']), 1)
         nc = Nonconformance.objects.create(lot=self.raw, description='x')  # 하위 CELL-1도 보류
-        self.assertContains(self.client.get('/trace/', {'lot': 'CELL-1'}), '보류 중')
+        self.assertTrue(self.client.get('/api/core/trace/', {'lot': 'CELL-1'}).json()['lot']['on_hold'])
         acts = lot_actions(self.cell, self.admin)
         self.assertEqual(acts[0][0], '처분 입력')
         self.assertEqual(f'/app/r/core/nonconformance/{nc.pk}', acts[0][1])  # 새 기록 화면의 「처분」
@@ -1015,30 +951,31 @@ class MemoTest(TestCase):
 
     def test_attached_to_record(self):
         from .models import Memo
-        r = self.client.get(f'/memo/new/?ct=core.nonconformance&id={self.nc.pk}', HTTP_HX_REQUEST='true')
-        self.assertContains(r, 'hx-post=')
-        self.assertNotContains(r, '<html')
         photo = SimpleUploadedFile('a.jpg', b'x', content_type='image/jpeg')
-        r = self.client.post(f'/memo/new/?ct=core.nonconformance&id={self.nc.pk}',
-                             {'body': '포장 라벨 확인 요청', 'speaker_kind': 'AUDITOR', 'photos': [photo]},
-                             HTTP_HX_REQUEST='true')
-        self.assertContains(r, '포장 라벨 확인 요청')
+        r = self.client.post(f'/api/qms/memos/?ct=core.nonconformance&id={self.nc.pk}',
+                             {'body': '포장 라벨 확인 요청', 'speaker_kind': 'AUDITOR', 'photos': [photo]})
+        self.assertEqual(r.status_code, 201)
         memo = Memo.objects.get()
         self.assertEqual(memo.target, self.nc)
         self.assertEqual(memo.author, self.admin)
         self.assertEqual(memo.photos.count(), 1)
-        self.assertContains(self.client.get(f'/admin/core/nonconformance/{self.nc.pk}/change/'), '포장 라벨 확인 요청')
-        self.assertContains(self.client.get('/trace/', {'lot': 'L1'}), 'id="memo-box"')
+        listed = self.client.get(f'/api/qms/memos/?ct=core.nonconformance&id={self.nc.pk}').json()['results']
+        self.assertEqual([m['body'] for m in listed], ['포장 라벨 확인 요청'])
 
     def test_auto_audit(self):
         from .memo import todays_audit
+        from .models import Memo
         today = timezone.localdate()
-        self.assertIsNone(self.client.get('/memo/new/').context['form']['audit'].value())
+
+        def audit_of_new_memo():
+            self.client.post('/api/qms/memos/', {'body': 'x', 'speaker_kind': 'OTHER'})
+            return Memo.objects.latest('pk').audit
+        self.assertIsNone(audit_of_new_memo())
         planned = InternalAudit.objects.create(name='계획', planned_date=today, auditor='김')
         done = InternalAudit.objects.create(name='실시', planned_date=today - datetime.timedelta(days=3),
                                             performed_at=today, auditor='이', kind='CUSTOMER')
         self.assertEqual(todays_audit(today), done)
-        self.assertEqual(self.client.get('/memo/new/').context['form']['audit'].value(), done.pk)
+        self.assertEqual(audit_of_new_memo(), done)
         done.performed_at = today - datetime.timedelta(days=1)
         done.save()
         self.assertEqual(todays_audit(today), planned)
@@ -1046,16 +983,18 @@ class MemoTest(TestCase):
 
     def test_inbox_assign(self):
         from .models import Memo
-        r = self.client.post('/memo/new/', {'body': '창고 온도', 'speaker_kind': 'INSPECTOR'})
-        self.assertRedirects(r, '/memo/inbox/')
+        r = self.client.post('/api/qms/memos/', {'body': '창고 온도', 'speaker_kind': 'INSPECTOR'})
+        self.assertEqual(r.status_code, 201)
         memo = Memo.objects.get()
         self.assertIsNone(memo.target)
-        self.assertContains(self.client.get('/memo/inbox/'), '창고 온도')
-        r = self.client.post('/memo/inbox/', {'memo': memo.pk, 'kind': 'LOT', 'number': 'NOPE'}, follow=True)
-        self.assertContains(r, '찾을 수 없습니다')
+        self.assertEqual([m['body'] for m in self.client.get('/api/qms/memos/').json()['results']], ['창고 온도'])
+        link = f'/api/qms/memos/{memo.pk}/link/'
+        r = self.client.post(link, {'kind': 'LOT', 'number': 'NOPE'}, content_type='application/json')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('찾을 수 없습니다', r.json()['detail'])
         memo.refresh_from_db()
         self.assertIsNone(memo.target)
-        self.client.post('/memo/inbox/', {'memo': memo.pk, 'kind': 'LOT', 'number': ' L1 \n'})
+        self.client.post(link, {'kind': 'LOT', 'number': ' L1 \n'}, content_type='application/json')
         memo.refresh_from_db()
         self.assertEqual(memo.target, self.lot)
 
@@ -1074,12 +1013,12 @@ class MemoTest(TestCase):
         other = User.objects.create_user('other', is_staff=True)
         other.groups.add(Group.objects.get(name='품질엔지니어'))
         self.client.force_login(other)
-        self.assertEqual(self.client.post(f'/memo/{memo.pk}/edit/', {'body': '바꿈', 'speaker_kind': 'OTHER'}).status_code, 403)
+        self.assertEqual(self.client.post(f'/api/qms/memos/{memo.pk}/', {'body': '바꿈', 'speaker_kind': 'OTHER'}).status_code, 403)
         self.assertEqual(self.client.post(f'/admin/qms/memo/{memo.pk}/change/', {'body': '바꿈', 'speaker_kind': 'OTHER'}).status_code, 403)
         memo.refresh_from_db()
         self.assertEqual(memo.body, '원문')
         self.client.force_login(self.admin)
-        self.client.post(f'/memo/{memo.pk}/edit/', {'body': '바꿈', 'speaker_kind': 'OTHER'})
+        self.client.post(f'/api/qms/memos/{memo.pk}/', {'body': '바꿈', 'speaker_kind': 'OTHER'})
         memo.refresh_from_db()
         self.assertEqual(memo.body, '바꿈')
 
@@ -1096,33 +1035,32 @@ class MemoTest(TestCase):
 
     def test_inbox_bad_id_and_permissions(self):
         from .models import Memo
-        self.assertEqual(self.client.post('/memo/inbox/', {'memo': 'abc', 'kind': 'LOT', 'number': 'L1'}).status_code, 404)
+
+        def post(pk, **kw):
+            return self.client.post(f'/api/qms/memos/{pk}/link/', kw, content_type='application/json')
+        self.assertEqual(post(99999, kind='LOT', number='L1').status_code, 404)
         capa = Capa.objects.create(title='t', source='OTHER', action='a', owner=self.admin, due_date=timezone.localdate())
         inspector = User.objects.create_user('insp', is_staff=True)
         inspector.groups.add(Group.objects.get(name='검사원'))
         own = Memo.objects.create(body='검사원 메모', author=inspector)
         self.client.force_login(inspector)
-        r = self.client.post('/memo/inbox/', {'memo': own.pk, 'kind': 'CAPA', 'number': capa.number}, follow=True)
-        self.assertContains(r, '찾을 수 없습니다')
+        r = post(own.pk, kind='CAPA', number=capa.number)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('찾을 수 없습니다', r.json()['detail'])
         own.refresh_from_db()
         self.assertIsNone(own.target)
         others = Memo.objects.create(body='남의 메모', author=self.admin)
-        self.assertEqual(self.client.post('/memo/inbox/', {'memo': others.pk, 'kind': 'LOT', 'number': 'L1'}).status_code, 403)
+        self.assertEqual(post(others.pk, kind='LOT', number='L1').status_code, 403)
         eng = User.objects.create_user('eng', is_staff=True)
         eng.groups.add(Group.objects.get(name='품질엔지니어'))
         self.client.force_login(eng)
-        self.client.post('/memo/inbox/', {'memo': others.pk, 'kind': 'LOT', 'number': 'L1'})
+        post(others.pk, kind='LOT', number='L1')
         others.refresh_from_db()
         self.assertEqual(others.target, self.lot)
 
-    def test_ct_allow_list_and_no_js_redirect(self):
-        self.assertEqual(self.client.get(f'/memo/new/?ct=core.hold&id={self.lot.holds.get().pk}').status_code, 404)
-        self.assertEqual(self.client.get(f'/memo/new/?ct=auth.user&id={self.admin.pk}').status_code, 404)
-        data = {'body': 'x', 'speaker_kind': 'OTHER'}
-        r = self.client.post(f'/memo/new/?ct=core.nonconformance&id={self.nc.pk}', data)
-        self.assertRedirects(r, f'/app/r/core/nonconformance/{self.nc.pk}', fetch_redirect_response=False)
-        r = self.client.post(f'/memo/new/?ct=core.lot&id={self.lot.pk}', data)
-        self.assertRedirects(r, f'/app/r/core/lot/{self.lot.pk}', fetch_redirect_response=False)
+    def test_ct_allow_list(self):
+        self.assertEqual(self.client.get(f'/api/qms/memos/?ct=core.hold&id={self.lot.holds.get().pk}').status_code, 404)
+        self.assertEqual(self.client.get(f'/api/qms/memos/?ct=auth.user&id={self.admin.pk}').status_code, 404)
 
 
 class AuditPackTest(TestCase):
@@ -1146,14 +1084,13 @@ class AuditPackTest(TestCase):
         self.url = f'?item={self.i1.pk}'
 
     def test_pack_contents(self):
-        r = self.client.get('/audit-pack/' + self.url)
-        self.assertContains(r, self.ncs['in'].number)
-        self.assertNotContains(r, self.ncs['out'].number)
-        self.assertNotContains(r, self.ncs['other'].number)
-        r = self.client.get('/audit-pack/' + self.url + '&from=2026-13-40&to=x')
-        self.assertContains(r, '날짜 형식이 올바르지 않습니다')
-        r = self.client.get('/audit-pack/' + self.url + '&from=2026-10-27&to=2026-10-01')
-        self.assertContains(r, '시작일이 종료일보다 늦습니다')
+        d = self.client.get('/api/qms/audit-pack/' + self.url).json()
+        numbers = [n['number'] for n in d['ncs']]
+        self.assertEqual(numbers, [self.ncs['in'].number])  # 기간 밖·다른 품목은 빠진다
+        d = self.client.get('/api/qms/audit-pack/' + self.url + '&from=2026-13-40&to=x').json()
+        self.assertIn('날짜 형식이 올바르지 않습니다', str(d['errors']))
+        d = self.client.get('/api/qms/audit-pack/' + self.url + '&from=2026-10-27&to=2026-10-01').json()
+        self.assertIn('시작일이 종료일보다 늦습니다', str(d['errors']))
 
     def test_pack_zip(self):
         import zipfile
@@ -1164,7 +1101,8 @@ class AuditPackTest(TestCase):
 
     def test_pack_needs_permission(self):
         self.client.force_login(User.objects.create_user('nobody', is_staff=True))
-        self.assertEqual(self.client.get('/audit-pack/' + self.url).status_code, 403)
+        self.assertEqual(self.client.get('/api/qms/audit-pack/' + self.url).status_code, 403)
+        self.assertEqual(self.client.get('/audit-pack/zip/' + self.url).status_code, 403)
 
 
 class DashboardTest(TestCase):
@@ -1175,7 +1113,7 @@ class DashboardTest(TestCase):
         self.client.force_login(self.inspector)
 
     def save(self, items):
-        return self.client.post('/dashboard/save/', json.dumps(items), content_type='application/json')
+        return self.client.post('/api/qms/dashboard/', json.dumps(items), content_type='application/json')
 
     def keys(self, user):
         from .widgets import layout_for
@@ -1195,23 +1133,8 @@ class DashboardTest(TestCase):
         char = SimpleNamespace(pk=1, name='두께', spec=SimpleNamespace(item=SimpleNamespace(code='P-1')))
         alarm = {'char': char, 'lot': 'LOT-X', 'alarms': ['규칙1-UNIQUE']}
         with mock.patch('qms.due.recent_spc_alarms', return_value=[alarm]):
-            html = self.client.get('/todo/').content.decode()
+            html = self.client.get('/api/qms/todo/').content.decode()
         self.assertEqual(html.count('규칙1-UNIQUE'), 1)
-
-    def test_every_widget_renders(self):
-        from .widgets import WIDGETS
-        self.client.force_login(self.admin)
-        self.assertEqual(self.save([{'key': k, 'size': 'normal'} for k in WIDGETS]).status_code, 200)
-        r = self.client.get('/todo/')
-        self.assertNotContains(r, '불러오기 실패')
-        for w in WIDGETS.values():
-            self.assertContains(r, w.title)
-        keys = list(WIDGETS)
-        for part in (keys[:8], keys[8:]):  # 넓게(2×2)는 한 화면에 최대 10개
-            self.assertEqual(self.save([{'key': k, 'size': 'wide'} for k in part]).status_code, 200)
-            r = self.client.get('/todo/')
-            self.assertNotContains(r, '불러오기 실패')
-            self.assertContains(r, 'widget--wide', count=len(part))
 
     def test_save_and_load(self):
         from .widgets import layout_for
@@ -1225,8 +1148,6 @@ class DashboardTest(TestCase):
         items = [{'key': 'held_lots', 'size': 'normal', 'x': 3, 'y': 0}, {'key': 'gauges', 'size': 'wide', 'x': 1, 'y': 4}]
         self.assertEqual(self.save(items).status_code, 200)
         self.assertEqual(layout_for(self.inspector), items)
-        r = self.client.get('/todo/')
-        self.assertContains(r, 'style="--col:2;--row:5"')
         for bad in (-1, 4, '1', 1.0, True, None):
             self.assertEqual(self.save([{'key': 'gauges', 'size': 'normal', 'x': bad, 'y': 0}]).status_code, 400, bad)
         self.assertEqual(self.save([{'key': 'gauges', 'size': 'normal', 'x': 0, 'y': 10}]).status_code, 400)
@@ -1247,27 +1168,13 @@ class DashboardTest(TestCase):
         out = place(full[:9] + [{'key': 'n', 'size': 'normal', 'x': 2, 'y': 8}, {'key': 'x', 'size': 'wide'}])
         self.assertEqual([(w['size'], w['x'], w['y']) for w in out if w['key'] == 'x'], [('normal', 3, 8)])
 
-    def test_wide_shows_detail(self):
-        lot = Lot.objects.create(item=Item.objects.create(code='P-W', name='품목'), number='LOT-WIDE', qty=1)
-        Nonconformance.objects.create(lot=lot, description='표면 긁힘')
-        self.save([{'key': 'nc_open', 'size': 'normal'}, {'key': 'todo_lists', 'size': 'normal'}])
-        normal = self.client.get('/todo/').content.decode()
-        self.save([{'key': 'nc_open', 'size': 'wide'}, {'key': 'todo_lists', 'size': 'wide'}])
-        wide = self.client.get('/todo/').content.decode()
-        self.assertNotIn('전체 보기', normal)  # 보통: 숫자만
-        self.assertIn('class="tile__list"', wide)
-        self.assertIn('전체 보기', wide)
-        self.assertIn('<tr id="ncs"><td>열린 부적합</td><td class="num">1</td></tr>', normal)  # 할 일 목록 보통: 건수 요약
-        self.assertNotIn('표면 긁힘', normal)
-        self.assertIn('표면 긁힘', wide)  # 넓게: 항목별 표
-
     def test_rejects_bad_payload(self):
         for items in ([{'key': 'nope', 'size': 'normal'}], [{'key': 'edit_requests', 'size': 'normal'}],
                       [{'key': 'approvals', 'size': 'normal'}],
                       [{'key': 'gauges', 'size': 'huge'}],
                       [{'key': 'gauges', 'size': 'normal'}, {'key': 'gauges', 'size': 'wide'}]):
             self.assertEqual(self.save(items).status_code, 400, items)
-        r = self.client.post('/dashboard/save/', 'not json', content_type='application/json')
+        r = self.client.post('/api/qms/dashboard/', 'not json', content_type='application/json')
         self.assertEqual(r.status_code, 400)
         self.assertFalse(DashboardLayout.objects.exists())
 
@@ -1279,18 +1186,6 @@ class DashboardTest(TestCase):
         row.save()
         self.assertEqual(layout_for(self.inspector), DEFAULT_LAYOUTS['inspector'])
 
-    def test_failing_widget_isolated(self):
-        from .widgets import WIDGETS
-        self.save([{'key': 'gauges', 'size': 'normal'}, {'key': 'held_lots', 'size': 'normal'}])
-
-        def boom(request, d, size):
-            raise RuntimeError('x')
-        with mock.patch.object(WIDGETS['gauges'], 'context', boom), self.assertLogs('qms', 'ERROR'):
-            r = self.client.get('/todo/')
-        self.assertEqual(r.status_code, 200)
-        self.assertContains(r, '불러오기 실패')
-        self.assertContains(r, '보류 LOT')
-
     def test_reset(self):
         self.save([{'key': 'gauges', 'size': 'normal'}])
         self.assertEqual(self.save([]).status_code, 200)
@@ -1300,7 +1195,8 @@ class DashboardTest(TestCase):
         from personal.models import LeaveProfile
         LeaveProfile.objects.create(owner=self.admin, hired_on=datetime.date(2020, 1, 1))
         self.save([{'key': 'leave', 'size': 'normal'}])
-        self.assertContains(self.client.get('/todo/'), '연차 정보 없음')
+        leave = self.client.get('/api/qms/todo/').json()['widgets'][0]['data']
+        self.assertEqual(leave['sub'], '연차 정보 없음')  # 남의 연차 정보는 보이지 않는다
 
 
 class OverviewTest(TestCase):
@@ -1320,34 +1216,32 @@ class OverviewTest(TestCase):
         html = self.client.get(url).content.decode()
         return html.split('id="related-title"')[1].split('</section>')[0] if 'id="related-title"' in html else ''
 
-    def test_login_required(self):
-        self.assertEqual(self.client.get('/overview/').status_code, 302)
+    def cards(self, user):
+        self.client.force_login(user)
+        return [c for sec in self.client.get('/api/qms/overview/').json()['sections'] for c in sec['cards']]
 
     def test_cards_and_links_open(self):
         WorkOrder.objects.create(number='WO-1', item=self.item, planned_qty=10, status=WorkOrder.RUNNING,
                                  due_date=timezone.localdate())
         Nonconformance.objects.create(lot=self.lot, description='찍힘')
-        self.client.force_login(self.admin)
-        self.assertIn('href="/overview/"', self.client.get('/todo/').content.decode())  # 홈 묶음 메뉴
-        html = self.client.get('/overview/').content.decode()
+        cards = self.cards(self.admin)
+        titles = [c['title'] for c in cards]
         for title in ('진행 중 작업지시', '계획 대비 실적', '생산 수율', '검사 불합격', '보류 LOT', '열린 부적합',
                       '진행 중 CAPA', '계측기 교정', 'SPC 경보', '공급자 품질'):
-            self.assertIn(title, html)
-        self.assertIn('WO-1', html)
-        links = self.admin_links(html)
-        self.assertIn('/admin/core/hold/?released_at__isnull=True', links)
-        for url in links:  # 걸러진 목록이 관리 화면에서 막히면(?e=1) 302가 된다
+            self.assertIn(title, titles)
+        self.assertIn('WO-1', str(cards))
+        links = [h.replace('&amp;', '&') for c in cards for h in (c.get('href'), c.get('more')) if h]
+        self.assertIn(app_href('/admin/core/hold/?released_at__isnull=True'), links)  # 새 화면 주소로 바뀐다
+        for url in (u for u in links if u.startswith('/admin/')):  # 새 화면이 없는 관리 목록이 막히면(?e=1) 302가 된다
             self.assertEqual(self.client.get(url).status_code, 200, url)
 
     def test_empty_db_and_permissions(self):
-        self.client.force_login(self.inspector)
-        html = self.client.get('/overview/').content.decode()
-        self.assertIn('검사 불합격', html)
-        self.assertIn('열린 부적합', html)
+        titles = [c['title'] for c in self.cards(self.inspector)]
+        self.assertIn('검사 불합격', titles)
+        self.assertIn('열린 부적합', titles)
         for title in ('보류 LOT', '진행 중 CAPA', '공급자 품질'):  # 검사원은 보류·CAPA·SCAR 조회 권한이 없다
-            self.assertNotIn(title, html)
-        self.client.force_login(User.objects.create_user('plain', is_staff=True))
-        self.assertIn('볼 수 있는 현황이 없습니다', self.client.get('/overview/').content.decode())
+            self.assertNotIn(title, titles)
+        self.assertEqual(self.cards(User.objects.create_user('plain', is_staff=True)), [])
 
     def test_related_panel(self):
         nc = Nonconformance.objects.create(lot=self.lot, description='찍힘')

@@ -36,7 +36,7 @@ docs/        구조·업무 규칙·테스트 문서, superpowers/ 설계·계�
 | `models.py` | `Approvable`(승인 필드·잠금 기반 클래스), 품번 `Item`·공정 `Process`·BOM `BomLine`·라우팅 `RoutingStep`, 작업지시 `WorkOrder`·실적 `WorkResult`, LOT `Lot`·계보 `LotLink`, 부적합 `Nonconformance`·사진 `NonconformancePhoto`, 보류 `Hold`, 출하 `Shipment`, 설비 `Equipment`·보전 이력 `PmRecord`, 삭제·수정 요청 `EditRequest`, 엑셀 가져오기 설정 `ImportProfile`·확정한 들여오기 기록 `ImportLog`(원본 파일은 `QMS_IMPORT_DIR`, 기본 `data/imports/`), 개정 이력 `RevisionLog`(신청 → 승인자 확정, 확정 후 수정·삭제 불가), 기준정보 `MasterModel` 기반의 부서 `Department`(조직도: 상위 부서·부서장)·인사 정보 `Member`(사용자 1:1, 부서·사번·직위·직책·연락처; 화면은 `core/api/users.py` `/api/core/org/`, 부서 저장은 같은 주소 `save_dept`)·거래처 `Partner`(코드 자동 부여 `next_code`, 구분, 담당자 여러 명 `contacts` JSON, 인증서 `PartnerCertificate`; 옛 `qc_*` 칸은 남아 있으나 쓰지 않음), 사용자 정의 필드 `FieldDef`(값은 각 기준정보의 `extra` JSON), 기록 첨부 `Attachment`(ContentType + id, 파일은 `data/attachments/`). `Lot`·`Shipment`의 `partner`가 거래처를 가리킨다. 프로젝트 `Project`(고객사 거래처 아래 차종·프로그램·기간·상태, 코드 PJ 자동)와 `Item.project`로 품목을 프로젝트에 묶는다(검사기준서·관리계획서 목록은 `item__project`로 거른다) |
 | `admin.py` | `BaseAdmin`(삭제는 시스템 관리자만, 승인 잠금, 요청 링크, 상세 화면 관련 기록 `related_panel`), 부적합 폼(MRB 처분 시 비밀번호·보완 필수 칸 검사) |
 | `records.py` | 삭제(`delete_record`), 잠금(`is_locked`), 잠금 해제 확인(`can_edit_locked`) 규칙 |
-| `views.py` | LOT 추적, 통합 검색, 부적합 간편 등록, 승인 서명, 삭제·수정 요청, 출력, 부적합 메일·사진 ZIP, 엑셀 가져오기 |
+| `views.py` | 옛 주소 → 새 화면 넘김, 부적합 간편 등록 양식·저장(`QuickNcForm`·`save_quick_nc`), 출력, 부적합 메일 보내기·사진 ZIP, 엑셀 양식 출력 함수. 승인 서명·삭제·수정 요청·LOT 이력·가져오기는 API(`core/api`)가 처리한다 |
 | `timeline.py`, `search.py`, `nav.py`, `context_processors.py` | LOT 타임라인·출하 이력(`shipment_trace`: 여정 단계·검사 근거·투입 LOT 수입검사·부적합·4M, API `/api/records/core.shipment/<id>/trace/`), 검색, 사이드바 메뉴(권한별, 업무 영역 7묶음). 전체 메뉴(`/admin/`)도 `core/admin.py` `grouped_app_list`가 같은 묶음으로 정렬한다 |
 | `middleware.py` | 로그인 사용자 HTML 화면에 `no-store` 헤더(뒤로가기 때 최신 내용) |
 | `importer.py` | 엑셀/CSV 일괄 등록. 대상은 `recordspec.SPECS` create에서 만들고 저장은 `rules.save_new`·`save_edit`(기록 화면과 같은 길) |
@@ -49,7 +49,7 @@ docs/        구조·업무 규칙·테스트 문서, superpowers/ 설계·계�
 | `api/` | DRF 기반 JSON API: 로그인·`/api/auth/me/`, 오류 응답 형식(`exceptions.py`), 모델 권한(`permissions.py`). 업무 규칙은 `core/rules.py`·모델 `save()`를 그대로 쓴다 |
 | `api/master.py` | 품번·BOM·라우팅 `/api/core/items/`(목록·`?export=xlsx`·생성·`<id>/` 조회·저장), 공정 `/api/core/processes/` 표 조회·저장, 번호 자동 부여 `/api/core/numbering/item-options/`(규칙·토큰별 선택지)·`/api/core/numbering/item-preview/`(다음 번호 미리보기), 엑셀 일괄 등록 `/api/core/import/profiles/`·`/api/core/import/`(`commit=0` 미리보기, `1` 확정). 저장 규칙은 `core/rules.py`(`save_item`·`save_table`)를 쓴다 |
 | `management/commands/` | `backup`, `restore`, `link_masters`(기존 글자 칸 → 거래처·부서·사용자 연결, 기본은 미리보기) |
-| `static/qms/` | `fiori.css`(디자인 토큰, `DESIGN.md`), `shell.js`, `dashboard.js`, `nc_form.js`, `copy_mail.js` |
+| `static/qms/` | `fiori.css`(디자인 토큰, `DESIGN.md`), `shell.js`, `nc_form.js`, `number_rule.js` |
 
 ### qms (`qms/`)
 
@@ -57,7 +57,7 @@ docs/        구조·업무 규칙·테스트 문서, superpowers/ 설계·계�
 | --- | --- |
 | `models.py` | 검사기준 `InspectionSpec`·항목 `Characteristic`, 검사 `Inspection`·측정값 `Measurement`, 계측기 `Gauge`, 검사원 자격 `Qualification`, 관리계획서 `ControlPlan`·`ControlPlanLine`, 4M 변경 `ChangeRequest`, 고객 규칙 `CustomerRule`·클레임(8D) `CustomerClaim`, `Scar`, 문서 `Document`(주관 부서 `department`)·양식 `DocumentForm`(결재서별 입력·출력 양식, 연결 기록 `target`, 입력 항목 정의 `fields` JSON)·양식 기록 `FormRecord`(Approvable, 값 `values` JSON을 양식 항목대로 검사)·`DocumentRevision`·열람 확인 `DocumentRead`, 심사 증적 `AuditChecklist`·`AuditItem`·`Evidence`, `Capa`, 내부심사 `InternalAudit`·`AuditFinding`, PPAP `PpapSubmission`·`PpapElement`, 경영검토 `ManagementReview`·`ManagementReviewAction`, 엑셀 양식 `ExcelTemplate`, 현장 메모 `Memo`·`MemoPhoto`, 대시보드 배치 `DashboardLayout` |
 | `apps.py` | `ensure_roles`: migrate 후 역할 그룹(품질엔지니어·품질팀장·검사원)과 권한 재설정 |
-| `views.py` | 내 할 일·대시보드, 공장 종합현황, KPI, 공급자 성적표, 검사 입력, SPC, 현장 메모, 심사 자료 출력, 엑셀 양식 출력 |
+| `views.py` | 옛 주소 → 새 화면 넘김, 심사 자료 계산·ZIP·권한(`_pack_data`·`_pack_allowed`·`audit_pack_zip`), 엑셀 양식 출력. 나머지 화면의 자료는 API(`qms/api`)가 `qms/widgets.py`·`overview.py`·`kpi.py`·`spc.py`로 만든다 |
 | `rules.py` | 검사 판정·입고 업무 규칙(기존 `views.py`에서 옮김). 화면과 API가 함께 쓴다 |
 | `api/` | 공장 종합현황 `GET /api/qms/overview/`, 내 할 일 `GET /api/qms/todo/`, 위젯 배치 저장 `POST /api/qms/dashboard/` |
 | `api/memos.py` | 현장 메모 `/api/qms/memos/`(`?ct=앱.모델&id=` 기록에 붙은 메모, 없으면 미분류 메모·추가), `<id>/`(작성자가 고치기), `<id>/link/`(미분류 메모를 종류+번호로 기록에 붙이기). 연결 대상과 권한은 `qms/memo.py`(`TARGETS`·`ATTACHABLE`)를 쓴다 |
@@ -104,9 +104,9 @@ React 19·TypeScript·Vite·Ant Design 새 화면. 개발 PC에서 `npm run buil
 
 ## 요청 흐름과 화면
 
-- 모든 화면이 `templates/admin/base_site.html`(회색 상단 바 + `qms_sidebar.html` 사이드바)을 상속한다. 예외는 인쇄용 화면(`print.html`, `audit_pack.html`)과 htmx 조각 템플릿이다.
+- 서버 템플릿 화면은 관리 화면(`/admin/`, `templates/admin/base_site.html`의 회색 상단 바 + `qms_sidebar.html` 사이드바)과 인쇄용 `print.html`, 메일 본문 `_nc_mail_body.html`뿐이다. 업무 화면은 모두 React(`/app/`)로 옮겼다.
 - 새 React 화면은 `/app/`, JSON API는 `/api/`(`core/api`·`qms/api`)에 있다. 기존 화면과 같은 로그인 세션·권한을 쓴다.
-- URL은 `config/urls.py` 한 곳에 있다. `/admin/`은 기준정보·전체 기록이고, `/todo/`·`/overview/`·`/inspect/`·`/trace/`·`/nc/new/`·`/kpi/`·`/suppliers/`·`/audit-pack/`·`/memo/*`·`/me/`·`/search/`가 전용 화면이다. `/`는 `/app/todo`로 보내고, 부적합 간편 등록 새 화면 `/app/nc-new`는 `/api/core/nc-quick/`로 옛 화면과 같은 양식·저장 함수(`core/views.py` `save_quick_nc`)를 쓴다. 옛 화면 주소 → 새 화면 주소 짝은 `core/nav.py` `APP_PAGES` 한 곳에 둔다(사이드바·me API·검색이 `app_href`로 바꾼다). LOT 이력 링크는 `core/relations.py` `trace_url`이 만든다.
+- URL은 `config/urls.py` 한 곳에 있다. `/admin/`은 기준정보·전체 기록이고, 옛 서버 화면 주소(`/todo/`·`/overview/`·`/inspect/`·`/trace/`·`/nc/new/`·`/kpi/`·`/suppliers/`·`/audit-pack/`·`/memo/*`·`/me/`·`/search/` 등)는 로그인한 사용자를 새 화면(`/app/...`)으로 넘기기만 한다(쿼리 문자열 유지, 권한은 API가 검사한다). 첨부 내려받기·급여명세 파일·인쇄·`/audit-pack/zip/`·`/nc/<번호>/photos.zip`은 파일을 돌려주는 주소라 서버에 남았다. `/`는 `/app/todo`로 보내고, 부적합 간편 등록 새 화면 `/app/nc-new`는 `/api/core/nc-quick/`로 `core/views.py`의 양식·저장 함수(`QuickNcForm`·`save_quick_nc`)를 쓴다. 옛 화면 주소 → 새 화면 주소 짝은 `core/nav.py` `APP_PAGES` 한 곳에 둔다(사이드바·me API·검색이 `app_href`로 바꾼다). LOT 이력 링크는 `core/relations.py` `trace_url`이 만든다.
 - 첨부 파일(`/media/`)은 `staff_member_required`로 로그인한 스태프만 받을 수 있다.
 
 ## 데이터와 설정

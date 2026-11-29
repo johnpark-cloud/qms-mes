@@ -578,21 +578,17 @@ class InspectApiTest(TestCase):
             self.assertEqual(nobody.post(base + path, {}, format='json').status_code, 403, path)
         self.assertEqual(APIClient().get(base + 'queue/').status_code, 403)
 
-    def test_api_matches_old_view(self):
+    def test_submit_fail_snapshot(self):
+        """불합격 제출: 판정·측정값(계측기 포함)·부적합 자동 등록 값이 한꺼번에 맞는다."""
         q3 = Lot.objects.create(number='Q-3', item=self.item, supplier='성일철강', qty=50)
-        self.c().post(f'/inspect/{self.q1.pk}/{self.spec.pk}/submit/', {
-            f'c{self.thk.pk}': '11.0', f'c{self.look.pk}': 'OK', 'gauge': self.gauge.pk, 'defect_type': '치수', 'defect_qty': '3'})
         self.assertEqual(self.submit(q3, {str(self.thk.pk): '11.0', str(self.look.pk): 'OK'},
                                      defect_type='치수', defect_qty='3').status_code, 201)
-
-        def snap(lot):
-            i = Inspection.objects.get(lot=lot)
-            nc = i.nonconformance
-            return (i.result, list(i.measurements.order_by('characteristic_id')
-                                   .values_list('characteristic_id', 'value', 'ok', 'gauge_id')),
-                    (nc.defect_type, nc.defect_qty, nc.inspected_qty, nc.detected_by_id, nc.origin))
-        self.assertEqual(snap(self.q1), snap(q3))
-        self.assertEqual(snap(q3)[0], Inspection.FAIL)
+        i = Inspection.objects.get(lot=q3)
+        nc = i.nonconformance
+        self.assertEqual(i.result, Inspection.FAIL)
+        self.assertEqual(list(i.measurements.order_by('characteristic_id').values_list('characteristic_id', 'value', 'ok', 'gauge_id')),
+                         [(self.thk.pk, Decimal('11.0'), None, self.gauge.pk), (self.look.pk, None, True, None)])  # ok는 계수형만
+        self.assertEqual((nc.defect_type, nc.defect_qty, nc.detected_by_id, nc.origin), ('치수', 3, self.user.pk, 'INCOMING'))
 
 
 class InspectionApiTest(TestCase):

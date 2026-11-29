@@ -6,28 +6,19 @@ from smtplib import SMTPException
 from django import forms
 from django.apps import apps
 from django.conf import settings
-from django.contrib import admin, messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.mail import EmailMessage
 from django.core.validators import validate_email
 from django.http import FileResponse, Http404, HttpResponse
 from django.db import transaction
-from django.db.models import prefetch_related_objects
 from django.shortcuts import get_object_or_404, redirect, render
-from django.template.loader import render_to_string
-from django.urls import reverse
 from django.utils import timezone
-from django.utils.http import urlencode
 from simple_history.utils import bulk_update_with_history
 
-from . import recordspec, rules
-from .importer import run_import, target_of
-from .timeline import lot_actions, lot_timeline
-from .models import (Approvable, Attachment, EditRequest, Hold, ImportLog, ImportProfile, Lot, Nonconformance, NonconformancePhoto, is_approver,
-                     validate_photo)
-from .records import blockers, is_locked
-from .relations import record_url
+from . import recordspec
+from .models import Attachment, Lot, Nonconformance, NonconformancePhoto, validate_photo
+from .nav import app_href
 from .search import search as run_search
 
 
@@ -54,33 +45,8 @@ def spa(request, rest=''):
     return HttpResponse(index.read_bytes(), content_type='text/html; charset=utf-8')
 
 
-@staff_member_required
-def trace(request):
-    if not request.user.has_perm('core.view_lot'):
-        raise PermissionDenied
-    number = request.GET.get('lot', '').strip()
-    lot = Lot.objects.filter(number=number).select_related('item').first() if number else None
-    ctx = {'number': number, 'lot': lot, 'title': 'LOT 이력'}
-    if lot:
-        ancestors, descendants = lot.ancestors(), lot.descendants()
-        # 계보 표가 LOT마다 조회하지 않도록 출하·투입 계보·보류를 한꺼번에 읽는다
-        prefetch_related_objects(ancestors + descendants, 'shipments', 'parent_links')
-        held = set(Hold.objects.filter(lot__in=ancestors + descendants, released_at__isnull=True).values_list('lot_id', flat=True))
-        ctx.update(ancestors=ancestors, descendants=descendants, held=held,
-                   shipped=lot.shipments.exists(), timeline=lot_timeline(lot), actions=lot_actions(lot, request.user))
-    return render(request, 'core/trace.html', ctx)
 
 
-@staff_member_required
-def search(request):
-    q = request.GET.get('q', '').strip()
-    results = run_search(request.user, q)
-    if request.GET.get('go') and results and results[0]['exact']:  # 바코드 Enter는 정확한 LOT일 때만 이동
-        return redirect(results[0]['url'])
-    ctx = {'results': results, 'q': q}
-    if request.headers.get('HX-Request'):
-        return render(request, 'core/search_results.html', ctx)
-    return render(request, 'core/search_page.html', {**ctx, 'title': '검색'})
 
 
 class MultiPhotoInput(forms.ClearableFileInput):
@@ -126,22 +92,6 @@ def save_quick_nc(user, d):
     return nc
 
 
-@staff_member_required
-def nc_quick(request):
-    """현장 간편 등록: 필수 5칸만 받고 나머지는 부적합 화면에서 보완한다. 저장하면 보류가 자동 생성된다."""
-    if not request.user.has_perm('core.add_nonconformance'):
-        raise PermissionDenied
-    form = QuickNcForm(request.POST or None, request.FILES or None, initial={'lot': request.GET.get('lot', '').strip()})
-    if request.method == 'POST' and form.is_valid():
-        d = form.cleaned_data
-        try:
-            nc = save_quick_nc(request.user, d)
-        except ValidationError as e:
-            form.add_error(None, e)
-        else:
-            messages.success(request, f'{nc.number} 등록됨 — LOT {d["lot"].number} 보류. 나머지 항목은 부적합 화면에서 보완하세요.')
-            return redirect(f'{reverse("trace")}?{urlencode({"lot": d["lot"].number})}')
-    return render(request, 'core/nc_quick.html', {'form': form, 'title': '부적합 등록'})
 
 
 def _get_record(app_label, model_name, pk):
@@ -163,104 +113,14 @@ def _field_rows(obj):
     return rows
 
 
-@staff_member_required
-def edit_request(request, kind, app_label, model_name, pk):
-    """삭제·수정 요청: 사유와 본인 비밀번호. 시스템 관리자는 요청과 동시에 승인·실행된다."""
-    _, obj = _get_record(app_label, model_name, pk)
-    rules.check_edit_request(obj, kind, request.user)
-    back = record_url(obj) or reverse(f'admin:{app_label}_{model_name}_change', args=[pk])
-    error = None
-    if request.method == 'POST':
-        try:
-            req, decide_error = rules.submit_edit_request(obj, request.user, kind, request.POST.get('reason', ''),
-                                                          request.POST.get('password', ''))
-        except ValidationError as e:
-            error = ' '.join(e.messages)
-        else:
-            if not request.user.is_superuser:
-                messages.success(request, '요청했습니다. 시스템 관리자가 승인하면 처리됩니다.')
-                return redirect(back)
-            if decide_error:  # 승인 화면에서 안내
-                messages.error(request, decide_error)
-                return redirect('edit_request_decide', req.pk)
-            if kind == EditRequest.DELETE:
-                messages.success(request, f'{req.object_repr} 삭제 완료')
-                return redirect(f'admin:{app_label}_{model_name}_changelist')
-            return redirect(back)
-    title = '삭제 요청' if kind == EditRequest.DELETE else '수정 요청'
-    return render(request, 'core/edit_request.html',
-                  {'obj': obj, 'req': None, 'kind': kind, 'error': error, 'back': back, 'title': title})
 
 
-@staff_member_required
-def edit_request_decide(request, pk):
-    if not request.user.is_superuser:
-        raise PermissionDenied('시스템 관리자만 처리할 수 있습니다.')
-    req = get_object_or_404(EditRequest, pk=pk)
-    obj, error = req.target, None
-    back = (obj and record_url(obj)) or reverse(f'admin:{req.content_type.app_label}_{req.content_type.model}_change', args=[req.object_id])
-    if request.method == 'POST' and req.status == EditRequest.PENDING:
-        try:
-            req.decide(request.user, 'approve' in request.POST, request.POST.get('reject_reason', '').strip())
-        except ValidationError as e:
-            error = ' '.join(e.messages)
-        else:
-            messages.success(request, f'{req} → {req.get_status_display()}')
-            return redirect('todo')
-    ctx = {'req': req, 'obj': obj, 'error': error, 'back': back, 'title': f'{req.get_kind_display()} 요청 처리',
-           'rows': _field_rows(obj) if obj else [],
-           'blockers': [f'{o._meta.verbose_name}: {o}' for o in blockers(obj)]
-           if obj and req.kind == EditRequest.DELETE and req.status == EditRequest.PENDING else []}
-    return render(request, 'core/edit_request.html', ctx)
 
 
-@staff_member_required
-def approve(request, app_label, model_name, pk):
-    """승인 서명: 승인자가 비밀번호를 다시 입력해야 승인된다."""
-    model, obj = _get_record(app_label, model_name, pk)
-    if not issubclass(model, Approvable):
-        raise Http404
-    if not is_approver(request.user):
-        raise PermissionDenied('품질팀장만 승인할 수 있습니다.')
-    back = record_url(obj) or reverse(f'admin:{app_label}_{model_name}_change', args=[pk])
-    if obj.is_approved:
-        messages.info(request, '이미 승인된 기록입니다.')
-        return redirect(back)
-    error = None
-    if request.method == 'POST':
-        try:
-            rules.approve(obj, request.user, request.POST.get('password', ''))
-        except ValidationError as e:
-            error = ' '.join(e.messages)
-        else:
-            messages.success(request, f'{obj} 승인 완료')
-            return redirect(back)
-    return render(request, 'core/approve.html', {'obj': obj, 'error': error, 'back': back, 'title': '승인 서명'})
 
 
-class ImportForm(forms.Form):
-    profile = forms.ModelChoiceField(ImportProfile.objects.all(), label='가져오기 설정')
-    file = forms.FileField(label='엑셀(.xlsx) 또는 CSV 파일')
 
 
-@staff_member_required
-def import_view(request):
-    form = ImportForm(request.POST or None, request.FILES or None)
-    result = None
-    if request.method == 'POST' and form.is_valid():
-        profile = form.cleaned_data['profile']
-        target = target_of(profile)
-        if target is None:
-            raise PermissionDenied('이 가져오기 설정의 대상은 더 이상 들여올 수 없습니다.')
-        opts = target.model._meta  # 가져오기는 기존 행을 덮어쓰므로 추가·변경 권한이 모두 필요하다
-        if not all(request.user.has_perm(f'{opts.app_label}.{a}_{opts.model_name}') for a in ('add', 'change')):
-            raise PermissionDenied(f'{opts.verbose_name} 추가·변경 권한이 없습니다.')
-        with transaction.atomic():
-            count, errors = run_import(profile, form.cleaned_data['file'], request.user)
-            if not errors:
-                ImportLog.keep(target.model, target.label, form.cleaned_data['file'], request.user, count, profile.name)
-        result = {'count': count, 'errors': errors}
-    return render(request, 'core/import.html', {'form': form, 'result': result, 'title': '엑셀 일괄 등록'})
 
 
 @staff_member_required
@@ -316,33 +176,6 @@ def send_nc_mail(nc, subject, body, to_text):
     return to
 
 
-@staff_member_required
-def nc_mail(request, pk):
-    """승인된 부적합 보고 메일: 본문 복사(웹메일 붙여넣기)가 기본, SMTP가 있으면 바로 보내기도 된다."""
-    nc = _approved_nc(pk)
-    if not request.user.has_perm('core.view_nonconformance'):
-        raise PermissionDenied
-    if request.method == 'POST' and not request.user.has_perm('core.change_nonconformance'):
-        raise PermissionDenied
-    title, header, rows = nc.print_table()
-    subject = f'[부적합 보고] {nc.number} {nc.lot}'
-    ctx = {'nc': nc, 'subject': subject, 'table_header': header, 'table': rows, 'title': '메일 보내기',
-           'photos': nc.photos.all(), 'smtp': settings.SMTP_ENABLED}
-    action = request.POST.get('action')
-    if request.method == 'POST' and action == 'mark_sent':
-        _mark_mailed(nc)
-        messages.success(request, '보냈음으로 표시했습니다.')
-        return redirect(request.path)
-    if request.method == 'POST' and action == 'send' and settings.SMTP_ENABLED:
-        ctx['to'] = request.POST.get('to', '')
-        try:
-            to = send_nc_mail(nc, subject, render_to_string('core/_nc_mail_body.html', ctx), ctx['to'])
-        except ValidationError as e:
-            ctx['error'] = e.messages[0]
-            return render(request, 'core/nc_mail.html', ctx)
-        messages.success(request, f'{", ".join(to)}로 보냈습니다.')
-        return redirect(request.path)
-    return render(request, 'core/nc_mail.html', ctx)
 
 
 @staff_member_required
@@ -379,3 +212,28 @@ def attachment_download(request, pk):
         return FileResponse(att.file.open('rb'), as_attachment=True, filename=os.path.basename(att.file.name))
     except OSError:
         raise Http404('파일이 없습니다.')
+
+
+# ---------- 옛 서버 화면 주소 → 새 화면(React /app/...) ----------
+
+def go(target):
+    """옛 주소를 새 화면으로 넘긴다(북마크용). 쿼리는 그대로 붙인다. 로그인한 직원만, 권한은 새 화면의 API가 검사한다."""
+    @staff_member_required
+    def view(request, **kwargs):
+        url = target(**kwargs) if callable(target) else target
+        query = request.META.get('QUERY_STRING', '')
+        return redirect(f'{url}{"&" if "?" in url else "?"}{query}' if query else url)
+    return view
+
+
+def record_page(app_label, model_name, pk, **_):
+    """기록 상세의 새 주소. 새 화면이 없는 기록은 관리 화면 상세로 둔다."""
+    return app_href(f'/admin/{app_label}/{model_name}/{pk}/change/')
+
+
+@staff_member_required
+def search(request):
+    """검색: 첫 결과로 넘기고, 결과가 없으면 내 할 일로 보낸다(검색 자체는 새 화면 /api/core/search/)."""
+    results = run_search(request.user, request.GET.get('q', '').strip())
+    url = next((r['url'] for r in results if r['url']), '')
+    return redirect(app_href(url) if url else '/app/todo')

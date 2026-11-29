@@ -333,16 +333,16 @@ class RecordsWriteApiTest(TestCase):
         r = self.patch('qms.documentrevision', self.rev.pk, {'revision': '9'})  # 문서·개정 고유 조건
         self.assertEqual(r.status_code, 400, r.content)
 
-    def test_edit_fk_datetime_and_admin_link_superuser_only(self):
+    def test_edit_fk_datetime_and_no_admin_link(self):
         from core.models import Item, Lot, Nonconformance, Partner
         from qms.models import CustomerClaim
         p = Partner.objects.create(code='P1', name='H사', is_customer=True)
         lot = Lot.objects.create(number='L-1', item=Item.objects.create(code='R1', name='x', item_type=Item.RAW))
         claim = CustomerClaim.objects.create(number='CL-1', customer='H사', lot=lot, description='치수')
-        self.assertIsNone(self.detail('qms.gauge', self.g.pk)['admin_url'])  # 관리 화면 링크는 시스템 관리자만
+        self.assertNotIn('admin_url', self.detail('qms.gauge', self.g.pk))  # 관리 화면 링크는 주지 않는다
         self.client.force_login(self.root)
         d = self.detail('qms.customerclaim', claim.pk)
-        self.assertEqual(d['admin_url'], f'/admin/qms/customerclaim/{claim.pk}/change/')
+        self.assertNotIn('admin_url', d)
         e = {x['key']: x for x in d['edit']}
         self.assertEqual(e['partner']['type'], 'choice')
         self.assertIn(str(p.pk), [c['value'] for c in e['partner']['choices']])
@@ -929,7 +929,7 @@ class RecordsMesMasterApiTest(TestCase):
         links = hrefs()
         self.assertIn('부적합(NCR)', links)
         self.assertEqual([k for k, v in links.items() if v.startswith('/admin/')], [])
-        side = self.client.get('/todo/').content.decode().partition('id="qms-sidebar"')[2].partition('</nav>')[0]
+        side = self.client.get('/admin/password_change/').content.decode().partition('id="qms-sidebar"')[2].partition('</nav>')[0]
         self.assertIn('href="/app/r/core/nonconformance"', side)
         self.assertNotIn('href="/admin/', side)
 

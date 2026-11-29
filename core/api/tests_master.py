@@ -369,14 +369,10 @@ class ImportApiTest(TestCase):
         self.assertEqual(d['rows'][0], {'line': 2, 'values': {'code': 'A1', 'name': '가', 'item_type': '원자재'}})
         self.assertEqual(Item.objects.count(), 0)
 
-    def test_commit_same_as_old_view(self):
-        got = lambda: sorted(Item.objects.values_list('code', 'name', 'item_type'))
-        self.client.post('/import/', {'profile': self.profile.pk, 'file': self.file()})
-        old = got()
-        Item.objects.all().delete()
+    def test_commit_writes_rows(self):
         self.assertEqual(self.post('1').json(), {'count': 2, 'errors': []})
-        self.assertEqual(got(), old)
-        self.assertEqual(len(old), 2)
+        self.assertEqual(sorted(Item.objects.values_list('code', 'name', 'item_type')),
+                         [('A1', '가', Item.RAW), ('A2', '나', Item.FINISHED)])
 
     def test_error_rolls_back(self):
         d = self.post('1', '코드,이름,구분\nA1,가,원자재\nA2,나,없는구분\n').json()

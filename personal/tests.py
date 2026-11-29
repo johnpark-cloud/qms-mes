@@ -8,7 +8,7 @@ from django.contrib.auth.models import User
 from django.conf import settings
 from django.core.files.storage import FileSystemStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import TestCase
 
 from .leave import accrued_days, balance
 from .models import LeaveProfile, LeaveUse, PayLine, Payslip
@@ -113,9 +113,10 @@ class OwnerOnlyTests(TestCase):
         self.assertTrue(LeaveUse.objects.filter(pk=self.use.pk).exists())
 
     def test_generic_urls_and_file_closed(self):
-        for url in (f'/print/personal/payslip/{self.slip.pk}/', f'/request/DELETE/personal/payslip/{self.slip.pk}/',
-                    f'/approve/personal/payslip/{self.slip.pk}/', f'/me/payslip/{self.slip.pk}/file/'):
+        for url in (f'/print/personal/payslip/{self.slip.pk}/', f'/me/payslip/{self.slip.pk}/file/'):
             self.assertEqual(self.client.get(url).status_code, 404, url)
+        for url in (f'/request/DELETE/personal/payslip/{self.slip.pk}/', f'/approve/personal/payslip/{self.slip.pk}/'):
+            self.assertEqual(self.client.get(url, follow=True).status_code, 404, url)  # 옛 주소는 넘어가도 끝이 막혀 있다
         n = self.slip.file.name
         for p in (n, '/' + n, './' + n, 'x/../' + n, n.replace('personal', 'Personal', 1)):
             for u in (self.a, self.b):

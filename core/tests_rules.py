@@ -367,8 +367,9 @@ class AdminRulesEquivalenceTest(TestCase):
             specs.append(spec)
         view_spec, rules_spec = specs
         before = view_spec.history.count(), rules_spec.history.count()
-        resp = self.client.post(f'/approve/qms/inspectionspec/{view_spec.pk}/', {'password': password})
-        view_text = resp.content.decode() if resp.status_code == 200 else ''
+        resp = self.client.post(f'/api/qms/specs/{view_spec.pk}/approve/', {'password': password},
+                                content_type='application/json')
+        view_text = resp.content.decode() if resp.status_code != 200 else ''  # 새 화면(API)도 같은 서명 규칙
         try:
             approve(rules_spec, self.boss, password)
             rules_text = ''

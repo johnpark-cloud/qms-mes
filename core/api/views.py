@@ -175,7 +175,7 @@ class NcQuickView(APIView):
 
 
 class TraceView(APIView):
-    """LOT 이력: 상태, 시간순 흐름, 상위·하위 계보. 옛 화면(core.views.trace)과 같은 함수를 쓴다."""
+    """LOT 이력: 상태, 시간순 흐름, 상위·하위 계보. lot_timeline·lot_actions는 core/timeline.py 것을 쓴다."""
     schema = None
 
     def get(self, request):

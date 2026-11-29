@@ -53,7 +53,7 @@ http://127.0.0.1:8000/ → **내 할 일** 화면이 열립니다.
 
 ### 새 화면 `/app/` (React, 시범)
 
-`/app/`은 React로 만든 새 화면입니다. 지금은 **내 할 일**(`/app/todo`), **공장 종합현황**(`/app/overview`), **검사기준서**(`/app/specs`), **검사 입력**(`/app/inspect`), **검사 목록·성적서**(`/app/inspections`), **기준정보**(품번·공정·관리계획서·고객사별 8D 기한·엑셀 일괄 등록), **LOT 이력**(`/app/trace`), **미분류 메모**(`/app/memos`), **감사 추적**(`/app/audit`)을 옮겨 두었고, 기존 `/todo/`·`/overview/`와 관리 화면은 그대로 있습니다. 첫 주소(`/`)는 새 내 할 일(`/app/todo`)로 열리고, 메뉴·검색·관련 기록에 있는 옛 화면 링크(내 할 일·종합현황·검사 입력·엑셀 일괄 등록·LOT 이력·미분류 메모)도 새 화면으로 갑니다. 옛 화면은 위쪽 「기존 화면」 링크나 주소를 직접 넣으면 열립니다. 로그인은 기존과 같은 계정을 쓰며, 카드나 줄을 누르면 기존 화면으로 이동합니다. 설계와 단계는 `docs/architecture-migration-plan.md`에 있습니다.
+`/app/`은 React로 만든 새 화면입니다. 지금은 **내 할 일**(`/app/todo`), **공장 종합현황**(`/app/overview`), **검사기준서**(`/app/specs`), **검사 입력**(`/app/inspect`), **검사 목록·성적서**(`/app/inspections`), **기준정보**(품번·공정·관리계획서·고객사별 8D 기한·엑셀 일괄 등록), **LOT 이력**(`/app/trace`), **미분류 메모**(`/app/memos`), **감사 추적**(`/app/audit`)을 옮겨 두었고, 옛 서버 화면 주소(`/todo/`·`/overview/`·`/trace/`·`/inspect/` 등)는 같은 새 화면으로 넘어가고, 관리 화면(`/admin/`)은 그대로 있습니다. 첫 주소(`/`)는 새 내 할 일(`/app/todo`)로 열리고, 메뉴·검색·관련 기록에 있는 옛 화면 링크(내 할 일·종합현황·검사 입력·엑셀 일괄 등록·LOT 이력·미분류 메모)도 새 화면으로 갑니다. 옛 화면은 위쪽 「기존 화면」 링크나 주소를 직접 넣으면 열립니다. 로그인은 기존과 같은 계정을 쓰며, 카드나 줄을 누르면 기존 화면으로 이동합니다. 설계와 단계는 `docs/architecture-migration-plan.md`에 있습니다.
 
 운영 PC에서는 아무것도 더 할 일이 없습니다. 빌드된 파일(`frontend/dist/`)이 저장소에 들어 있어서 `서버시작.bat`이나 `scripts\serve.ps1`로 켜면 그대로 열립니다. **운영 PC에서는 Node.js도 빌드도 필요 없습니다.**
 
@@ -381,7 +381,7 @@ RAW-1,수입검사,외관,OK
 
 ```powershell
 .\.venv\Scripts\python manage.py test             # 단위 테스트 (core·qms·personal)
-.\.venv\Scripts\python scripts\e2e_check.py      # 실제 서버를 띄워 화면 흐름 76개 점검 (임시 DB 사용)
+.\.venv\Scripts\python scripts\e2e_check.py      # 실제 서버를 띄워 화면 흐름 89개 점검 (임시 DB 사용)
 python scripts\e2e_browser.py                    # 시스템 Python의 Playwright로 /app/ 화면을 브라우저로 점검 (임시 DB 사용)
 python scripts\screen_tour.py [캡처 폴더]         # 새 화면 전부를 예시 데이터로 열어 캡처 (임시 DB, 화면 전수 검토용)
 ```

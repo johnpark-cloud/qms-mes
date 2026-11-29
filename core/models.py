@@ -25,7 +25,7 @@ def is_approver(user):
 
 
 class Approvable(models.Model):
-    """승인 서명(비밀번호 재확인)으로만 채워지는 승인 필드. core.views.approve가 설정한다."""
+    """승인 서명(비밀번호 재확인)으로만 채워지는 승인 필드. core.rules.approve가 설정한다."""
     approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
                                     related_name='+', verbose_name='승인자')
     approved_at = models.DateTimeField('승인 일시', null=True, blank=True)

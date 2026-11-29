@@ -1,5 +1,4 @@
 {% extends "admin/change_form.html" %}
-{% load memo_tags %}
 {% block object-tools-items %}
 {% if new_screen %}<li><a href="{{ new_screen }}">새 화면으로</a></li>{% endif %}
 {{ block.super }}
@@ -21,4 +20,4 @@
   </dl>{% endif %}
 </section>
 {% endif %}
-{% if original.pk %}{% memo_box original %}{% endif %}{% endblock %}
+{% endblock %}

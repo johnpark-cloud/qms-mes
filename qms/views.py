@@ -1,36 +1,23 @@
 import datetime
 import io
-import json
-import logging
 import os
 import zipfile
-from urllib.parse import urlencode
 
-from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.contenttypes.models import ContentType
-from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import transaction
+from django.core.exceptions import PermissionDenied
 from django.db.models import Q
-from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
-from django.shortcuts import get_object_or_404, redirect, render
-from django.template.loader import render_to_string
-from django.urls import reverse
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from django.utils.html import format_html
 from django.utils.http import content_disposition_header
-from django.views.decorators.http import require_POST
 
 from core.models import Item, Lot, Nonconformance
 from core.modules import active_set, check_label, module_of_model
 from core.views import _get_record
 
-from . import kpi, spc
-from .memo import ATTACHABLE, TARGETS, MemoForm, box_context, resolve_target, target_url, todays_audit
-from .models import Capa, Characteristic, ExcelTemplate, Gauge, Inspection, InspectionSpec, Memo, MemoPhoto
-from .overview import sections as overview_sections
-from .rules import RECEIVE_MSG, measurement, receive_lot, submit_inspection
-from .widgets import WIDGETS, layout_for, save_layout, todo_items, valid_layout
+from .memo import ATTACHABLE
+from .models import ExcelTemplate, Inspection, InspectionSpec, Memo
 
 
 @staff_member_required
@@ -45,197 +32,41 @@ def excel_report(request, template_id, pk):
     return resp
 
 
-@staff_member_required
-def todo(request):
-    """내 할 일: 사용자별 위젯 배치(qms.widgets). 계산은 qms.due 한 번을 위젯이 나눠 쓴다."""
-    d = todo_items(request.user)
-    widgets = []
-    for w in layout_for(request.user):
-        widget = WIDGETS[w['key']]
-        try:
-            html = render_to_string(widget.template, {**d, 'title': widget.title, 'size': w['size'],
-                                                      **widget.context(request, d, w['size'])})
-        except Exception:  # 위젯 하나가 깨져도 첫 화면은 떠야 한다
-            logging.getLogger('qms').exception('위젯 불러오기 실패: %s', widget.key)
-            html = None
-        widgets.append({**w, 'title': widget.title, 'html': html})
-    available = [(k, w.title) for k, w in WIDGETS.items() if w.allowed(request.user)]
-    return render(request, 'qms/todo.html', {'title': '내 할 일', 'widgets': widgets, 'available': available})
 
 
-@staff_member_required
-def overview(request):
-    return render(request, 'qms/overview.html', {'title': '공장 종합현황', 'sections': overview_sections(request.user)})
 
 
-@staff_member_required
-@require_POST
-def dashboard_save(request):
-    """본문 JSON [{key, size, x, y}]로 내 배치를 저장한다. x·y(격자 칸)는 없어도 된다. 빈 배열이면 저장값을 지워 기본 배치로 돌아간다."""
-    try:
-        items = json.loads(request.body)
-    except ValueError:
-        return HttpResponseBadRequest('배치 형식이 올바르지 않습니다.')
-    if not valid_layout(request.user, items):
-        return HttpResponseBadRequest('저장할 수 없는 위젯 배치입니다.')
-    save_layout(request.user, items)
-    return JsonResponse({'ok': True})
 
 
-def _months(request):
-    try:
-        return min(max(int(request.GET.get('months', 6)), 1), 36)
-    except ValueError:
-        return 6
 
 
-def _need(request, perm):
-    if not request.user.has_perm(perm):
-        raise PermissionDenied
 
 
-@staff_member_required
-def kpi_view(request):
-    # shortcut: 화면 권한이 클레임 보기 하나라 수율만 볼 부서도 이 권한이 필요하다, 생산 부서를 추가할 때 영역별 권한으로 나눈다
-    _need(request, 'qms.view_customerclaim')  # PPM·COPQ는 클레임·비용 자료라 검사원에게는 보이지 않는다
-    months = _months(request)
-    show = {area: kpi.can_see(request.user, area) for area in kpi.KPI_DEPARTMENTS}  # 소속 부서 KPI만
-    rows, pareto = (kpi.monthly(months), kpi.pareto(months)) if show['quality'] else ([], [])
-    for key in ('ppm', 'copq'):  # 막대 길이(%)는 기간 내 최댓값 기준
-        top = max((float(r[key] or 0) for r in rows), default=0) or 1
-        for r in rows:
-            r[f'{key}_bar'] = float(r[key] or 0) / top * 100
-    return render(request, 'qms/kpi.html', {'title': '품질 KPI', 'months': months, 'rows': rows, 'show': show,
-                                             'pareto': pareto, 'yields': kpi.process_yield(months) if show['yield'] else []})
 
 
-@staff_member_required
-def suppliers_view(request):
-    _need(request, 'qms.view_scar')
-    months = _months(request)
-    return render(request, 'qms/suppliers.html', {'title': '공급자 성적표', 'months': months,
-                                                   'rows': kpi.suppliers(months)})
 
 
 # ---------- 검사원 전용 입력 화면 (htmx: 화면 일부만 서버에서 다시 그린다) ----------
 
-def _can_inspect(request):
-    if not request.user.has_perm('qms.add_inspection'):
-        raise PermissionDenied
 
 
-@staff_member_required
-def inspect_home(request):
-    _can_inspect(request)
-    return render(request, 'qms/inspect.html', {'title': '검사 입력', 'number': request.GET.get('lot', '').strip()})
 
 
 DEFECT_TYPES = ['파손', '찍힘·스크래치', '이물', '인쇄', 'Burr', '도장', '용접', '부품 누락', '납땜', '치수', '기능', '조립성', '기타']
 
 
-def _lot_step(request, lot, number, error=None):
-    """LOT 화면. 없는 LOT이면 그 자리에서 입고 등록할 수 있게 품목·공급자 목록을 준다."""
-    ctx = {'lot': lot, 'number': number, 'error': error}
-    if lot:
-        ctx['specs'] = [s for t, _ in InspectionSpec.TYPES if (s := InspectionSpec.current(lot.item, t))]
-    elif request.user.has_perm('core.add_lot'):
-        with_spec = InspectionSpec.objects.filter(approved_at__isnull=False).values('item')
-        ctx['items'] = Item.objects.filter(pk__in=with_spec).order_by('code')
-        ctx['suppliers'] = (Lot.objects.exclude(supplier='').order_by('supplier')
-                            .values_list('supplier', flat=True).distinct())
-    return render(request, 'qms/inspect_lot.html', ctx)
 
 
-@staff_member_required
-def inspect_lot(request):
-    """LOT 스캔 → 품번·보류 상태와 검사할 수 있는 검사구분(승인된 현재 기준)."""
-    _can_inspect(request)
-    number = request.GET.get('lot', '').strip()
-    return _lot_step(request, Lot.objects.filter(number=number).select_related('item').first(), number)
 
 
-@staff_member_required
-@require_POST
-def inspect_receive(request):
-    """입고 등록: 처음 들어온 자재 LOT을 만들고 바로 검사 화면으로 잇는다."""
-    _can_inspect(request)
-    if not request.user.has_perm('core.add_lot'):
-        raise PermissionDenied
-    p = request.POST
-    number = p.get('number', '').strip()
-    item = Item.objects.filter(pk=p.get('item') or None).first()
-    try:
-        lot, created = receive_lot(number, item, p.get('qty', ''), p.get('supplier', ''))
-    except ValidationError:
-        return _lot_step(request, None, number, RECEIVE_MSG)
-    return _lot_step(request, lot, number, None if created else '이미 등록된 LOT입니다. 기존 LOT으로 검사합니다.')
 
 
-@staff_member_required
-def inspect_form(request, lot_id, spec_id):
-    _can_inspect(request)
-    lot, spec = get_object_or_404(Lot, pk=lot_id), get_object_or_404(InspectionSpec, pk=spec_id, approved_at__isnull=False)
-    gauges = [g for g in Gauge.objects.filter(active=True) if g.usable_on(timezone.localdate())]
-    return render(request, 'qms/inspect_form.html', {'lot': lot, 'spec': spec, 'chars': spec.characteristics.all(),
-                                                     'gauges': gauges, 'defect_types': DEFECT_TYPES})
 
 
-@staff_member_required
-def inspect_check(request, char_id):
-    """값을 입력하는 즉시 항목별 합부를 보여준다 (저장하지 않음)."""
-    _can_inspect(request)
-    char = get_object_or_404(Characteristic, pk=char_id)
-    m = measurement(char, request.POST.get(f'c{char.pk}', ''))
-    if m is None:
-        return HttpResponse('')
-    return HttpResponse(format_html('<span class="status status--{}">{}</span>',
-                                    'positive' if m.passed else 'negative', '합격' if m.passed else '규격 이탈'))
 
 
-@staff_member_required
-def inspect_submit(request, lot_id, spec_id):
-    """판정: 검사·측정값을 만들고 finalize()로 판정한다. 하나라도 거부되면 전부 되돌린다."""
-    _can_inspect(request)
-    if request.method != 'POST':
-        raise PermissionDenied
-    lot, spec = get_object_or_404(Lot, pk=lot_id), get_object_or_404(InspectionSpec, pk=spec_id)
-    gauge = Gauge.objects.filter(pk=request.POST.get('gauge') or None).first()
-    values = {c.pk: request.POST.get(f'c{c.pk}', '') for c in spec.characteristics.all()}
-    error = None
-    try:
-        insp = submit_inspection(lot, spec, request.user, gauge, values,
-                                 request.POST.get('defect_type', ''), request.POST.get('defect_qty'))
-    except ValidationError as e:
-        error, insp = ' '.join(e.messages), None
-    return render(request, 'qms/inspect_result.html', {'insp': insp, 'error': error, 'lot': lot})
 
 
-@staff_member_required
-def spc_view(request, char_id):
-    _need(request, 'qms.view_measurement')
-    char = get_object_or_404(Characteristic.objects.select_related('spec__item'), pk=char_id)
-    ctx = {'title': f'SPC · {char.spec.item.code} {char.name}', 'char': char}
-    try:
-        res = spc.control_chart(char.spc_series(limit=100), char.lsl, char.usl)
-    except ValueError as e:
-        ctx['error'] = str(e)
-        return render(request, 'qms/spc.html', ctx)
-    lim, pts = res['limits'], res['points']
-    lo = min([lim['lcl']] + [p['xbar'] for p in pts])
-    hi = max([lim['ucl']] + [p['xbar'] for p in pts])
-    span = (hi - lo) or 1
-    W, H, PAD = 720, 240, 30
-    y = lambda v: PAD + (hi - v) / span * (H - 2 * PAD)
-    x = lambda i: PAD + i * (W - 2 * PAD) / max(len(pts) - 1, 1)
-    for i, p in enumerate(pts):
-        p['x'], p['y'] = x(i), y(p['xbar'])
-        if p['alarms']:
-            insp = p['label']
-            p['nc_url'] = reverse('admin:core_nonconformance_add') + '?' + urlencode({
-                'lot': insp.lot_id, 'description': f'SPC 경보 {char.name}: {", ".join(p["alarms"])} (검사 {insp.pk})'})
-    ctx.update(res=res, W=W, H=H, polyline=' '.join(f"{p['x']:.1f},{p['y']:.1f}" for p in pts),
-               lines=[(name, y(lim[key])) for name, key in (('UCL', 'ucl'), ('CL', 'cl'), ('LCL', 'lcl'))])
-    return render(request, 'qms/spc.html', ctx)
 
 
 # ---------- 현장 메모 ----------
@@ -259,74 +90,14 @@ def _memo_target(request):
     return get_object_or_404(ct.model_class(), pk=pk)
 
 
-def _memo_save(request, form, target):
-    """저장 후 htmx면 메모 상자를 다시 그리고, 미분류면 미분류함으로 보낸다."""
-    with transaction.atomic():
-        memo = form.save(commit=False)
-        if not memo.pk:
-            memo.author, memo.target = request.user, target
-        memo.save()
-        for f in form.cleaned_data['photos']:
-            MemoPhoto.objects.create(memo=memo, file=f)
-    if memo.target is None or not request.headers.get('HX-Request'):
-        messages.success(request, '메모를 저장했습니다.')
-        return redirect(target_url(memo.target) if memo.target else 'memo_inbox')
-    resp = render(request, 'qms/memo_list.html', box_context(memo.target, request.user))
-    resp['HX-Retarget'], resp['HX-Reswap'] = '#memo-box', 'outerHTML'
-    return resp
 
 
-def _memo_form(request, form):
-    hx = bool(request.headers.get('HX-Request'))
-    ctx = {'form': form, 'action': request.get_full_path(), 'hx': hx, 'title': '메모'}
-    return render(request, 'qms/memo_form.html#form' if hx else 'qms/memo_form.html', ctx)
 
 
-@staff_member_required
-def memo_new(request):
-    if not request.user.has_perm('qms.add_memo'):
-        raise PermissionDenied
-    target = _memo_target(request)
-    form = MemoForm(request.POST or None, request.FILES or None, initial={'audit': todays_audit(timezone.localdate())})
-    if request.method == 'POST' and form.is_valid():
-        return _memo_save(request, form, target)
-    return _memo_form(request, form)
 
 
-@staff_member_required
-def memo_edit(request, pk):
-    memo = get_object_or_404(Memo, pk=pk)
-    if memo.author_id != request.user.pk:
-        raise PermissionDenied('메모는 작성자만 수정할 수 있습니다.')
-    form = MemoForm(request.POST or None, request.FILES or None, instance=memo)
-    if request.method == 'POST' and form.is_valid():
-        return _memo_save(request, form, memo.target)
-    return _memo_form(request, form)
 
 
-@staff_member_required
-def memo_inbox(request):
-    """미분류 메모: 종류 + 번호로 대상 기록을 찾아 연결한다 (작성자 또는 메모 수정 권한자)."""
-    if not request.user.has_perm('qms.view_memo'):
-        raise PermissionDenied
-    if request.method == 'POST':
-        memo_id = request.POST.get('memo', '')
-        if not memo_id.isdigit():
-            raise Http404
-        memo = get_object_or_404(Memo, pk=memo_id, content_type__isnull=True)
-        if memo.author_id != request.user.pk and not request.user.has_perm('qms.change_memo'):
-            raise PermissionDenied('메모는 작성자나 메모 수정 권한자만 연결할 수 있습니다.')
-        kind, number = request.POST.get('kind', ''), request.POST.get('number', '').strip()
-        target = resolve_target(kind, number, request.user)
-        if target is None:
-            messages.error(request, f'{kind} "{number}": 찾을 수 없습니다. 종류와 번호를 확인하세요.')
-        else:
-            memo.target = target
-            memo.save()
-            messages.success(request, f'{kind} {target}에 연결했습니다.')
-        return redirect('memo_inbox')
-    memos = Memo.objects.filter(content_type__isnull=True).select_related('author', 'audit').prefetch_related('photos')
-    return render(request, 'qms/memo_inbox.html', {'title': '미분류 메모', 'memos': memos, 'kinds': TARGETS})
 
 
 
@@ -423,10 +194,6 @@ def _pack_allowed(request):
         raise PermissionDenied
 
 
-@staff_member_required
-def audit_pack(request):
-    _pack_allowed(request)
-    return render(request, 'qms/audit_pack.html', {'title': '심사 자료 출력', 'obj': '', **_pack_data(request)})
 
 
 @staff_member_required

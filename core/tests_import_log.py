@@ -56,12 +56,13 @@ class ImportLogTest(TestCase):
         self.assertEqual((row['label'], row['file_name'], row['count'], row['user']), ('품목', '품목 등록.csv', 1, 'root'))
         self.assertEqual(row['url'], f'{LIST}{log.pk}/file/')
 
-    def test_profile_and_old_screen_also_log(self):
+    def test_profile_import_also_logs(self):
         p = ImportProfile.objects.create(name='품번 설정', target='item',
                                          mapping={'code': '품번', 'name': '품명', 'item_type': '구분'})
         self.client.post('/api/core/import/', {'profile': p.pk, 'file': SimpleUploadedFile('a.csv', CSV), 'commit': '1'},
                          format='multipart')
-        self.client.post('/import/', {'profile': p.pk, 'file': SimpleUploadedFile('b.csv', CSV.replace(b'N1', b'N2'))})
+        self.client.post('/api/core/import/', {'profile': p.pk, 'file': SimpleUploadedFile('b.csv', CSV.replace(b'N1', b'N2')), 'commit': '1'},
+                         format='multipart')
         self.assertEqual(list(ImportLog.objects.order_by('pk').values_list('file_name', 'profile')),
                          [('a.csv', '품번 설정'), ('b.csv', '품번 설정')])
         self.assertEqual(Item.objects.count(), 2)

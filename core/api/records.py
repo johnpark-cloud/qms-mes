@@ -277,7 +277,6 @@ def _detail(obj, spec, user):
             'status': status_of(obj), 'fields': fields, 'children': children, 'side': [s for s in spec.side if s == 'history' or is_registered(meta.label_lower)],
             'groups': recordspec.groups_of(spec), 'body': _body(obj, spec),
             'sections': recordspec.sections_of(spec, [f['key'] for f in fields]),
-            'admin_url': f'/admin/{meta.app_label}/{meta.model_name}/{obj.pk}/change/' if user.is_superuser else None,
             'list_url': f'/app/r/{meta.app_label}/{meta.model_name}',
             'version': record_version(obj, ()), 'locked': locked,
             'edit': [recordspec.editor(obj, n) for n in spec.edit],
