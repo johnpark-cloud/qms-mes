@@ -1,8 +1,9 @@
 """급여명세 PDF에서 글자와 위치를 뽑아 「항목 → 금액」을 읽는다. 표준 라이브러리만 쓴다(새 의존성 금지).
 
 shortcut: 글꼴 폭 표(/W·/Widths)를 읽지 않고 글자 폭을 어림한다. 칸이 잘못 붙거나 갈라지는 명세서가 나오면 폭 표를 읽게 고친다.
-암호가 걸린 PDF, 스캔 이미지 PDF는 읽지 못한다(오류 문구로 알린다).
+빈 사용자 암호(소유자 암호만)로 잠긴 RC4 PDF는 풀어 읽는다. 암호를 물어야 열리는 PDF·AES PDF·스캔 이미지 PDF는 읽지 못한다(오류 문구로 알린다).
 """
+import hashlib
 import re
 import zlib
 
@@ -152,13 +153,68 @@ def _inflate(raw):
     return out
 
 
+# ---------- 암호(표준 보안, RC4) ----------
+# 급여 프로그램은 흔히 소유자 암호만 걸어 내보낸다: 뷰어는 빈 사용자 암호로 열고, 스트림은 RC4로 풀어야 읽힌다.
+# shortcut: AES(V4 AESV2·V5)는 풀지 않는다(표준 라이브러리에 AES가 없음). 그런 명세서가 나오면 AES 복호를 더한다.
+
+_PAD = bytes.fromhex('28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A')
+_LOCKED = '암호가 걸린 PDF는 읽을 수 없습니다. 암호를 푼 PDF로 다시 올려 주세요.'
+
+
+def _rc4(key, data):
+    S, j = list(range(256)), 0
+    for i in range(256):
+        j = (j + S[i] + key[i % len(key)]) % 256
+        S[i], S[j] = S[j], S[i]
+    i = j = 0
+    out = bytearray()
+    for c in data:
+        i = (i + 1) % 256
+        j = (j + S[i]) % 256
+        S[i], S[j] = S[j], S[i]
+        out.append(c ^ S[(S[i] + S[j]) % 256])
+    return bytes(out)
+
+
+def _file_key(enc, ids):
+    """빈 사용자 암호로 파일 키를 만들고 /U로 맞는지 확인한다(PDF 표준 알고리즘 2·4·5)."""
+    if not isinstance(enc, dict) or enc.get('Filter') != 'Standard' or not ids or not isinstance(ids[0], bytes):
+        raise PdfError(_LOCKED)
+    v, r, o, u, p = enc.get('V', 0), enc.get('R'), enc.get('O'), enc.get('U'), enc.get('P')
+    n = enc.get('Length', 40) // 8
+    if v == 4:
+        cf = (enc.get('CF') or {}).get(enc.get('StmF')) or {}
+        if cf.get('CFM') != 'V2':
+            raise PdfError(_LOCKED)
+        n = cf.get('Length', 16)
+        n = n // 8 if n > 16 else n
+    elif v not in (1, 2):
+        raise PdfError(_LOCKED)
+    if r not in (2, 3, 4) or not isinstance(o, bytes) or not isinstance(u, bytes) or not isinstance(p, int) or not 5 <= n <= 16:
+        raise PdfError(_LOCKED)
+    h = hashlib.md5(_PAD + o[:32] + (p & 0xffffffff).to_bytes(4, 'little') + ids[0]
+                    + (b'\xff' * 4 if r == 4 and enc.get('EncryptMetadata') is False else b'')).digest()
+    if r == 2:
+        key = h[:5]
+        ok = _rc4(key, _PAD) == u[:32]
+    else:
+        for _ in range(50):
+            h = hashlib.md5(h[:n]).digest()
+        key = h[:n]
+        x = hashlib.md5(_PAD + ids[0]).digest()
+        for i in range(20):
+            x = _rc4(bytes(b ^ i for b in key), x)
+        ok = x == u[:16]
+    if not ok:
+        raise PdfError('암호를 입력해야 열리는 PDF는 읽을 수 없습니다. 암호를 푼 PDF로 다시 올려 주세요.')
+    return key
+
+
 class Pdf:
     def __init__(self, data):
         if not data.startswith(b'%PDF'):
             raise PdfError('PDF 파일이 아닙니다.')
-        if re.search(rb'/Encrypt\s', data):
-            raise PdfError('암호가 걸린 PDF는 읽을 수 없습니다. 암호를 푼 PDF로 다시 올려 주세요.')
-        self.objs = {}
+        self.objs, gens = {}, {}
         for m in re.finditer(rb'(?<![0-9])(\d+)\s+(\d+)\s+obj\b', data):
             start = m.end()
             end = data.find(b'endobj', start)
@@ -174,6 +230,16 @@ class Pdf:
                 self.objs[int(m.group(1))] = (head, raw)
             else:
                 self.objs[int(m.group(1))] = _value(body)
+            gens[int(m.group(1))] = int(m.group(2))
+        enc = re.search(rb'/Encrypt\s+(\d+)\s+\d+\s+R', data)
+        if enc or re.search(rb'/Encrypt\s', data):
+            ids = [m.end() for m in re.finditer(rb'/ID\s*\[', data)]
+            key = _file_key(self.objs.get(int(enc.group(1))) if enc else None,
+                            _value(data[ids[-1] - 1:ids[-1] + 300]) if ids else None)
+            for num, o in self.objs.items():  # 스트림만 푼다(글자는 모두 스트림 안에 있다)
+                if isinstance(o, tuple) and isinstance(o[0], dict) and o[0].get('Type') != 'XRef':
+                    k = hashlib.md5(key + num.to_bytes(3, 'little') + gens[num].to_bytes(2, 'little')).digest()
+                    self.objs[num] = (o[0], _rc4(k[:min(len(key) + 5, 16)], o[1]))
         for num, o in list(self.objs.items()):  # 압축 객체 묶음(PDF 1.5)
             if isinstance(o, tuple) and isinstance(o[0], dict) and o[0].get('Type') == 'ObjStm':
                 data = self.stream(o)

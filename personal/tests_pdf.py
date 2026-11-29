@@ -1,4 +1,6 @@
 """급여명세 PDF 읽기(personal/pdftext.py, /api/personal/payslip/read/)."""
+import hashlib
+import re
 import zlib
 from pathlib import Path
 from unittest import mock
@@ -33,6 +35,43 @@ def make_pdf(cells, size=10):
     return b'%PDF-1.4\n' + b''.join(b'%d 0 obj\n' % (i + 1) + o + b'\nendobj\n' for i, o in enumerate(objs)) + b'%%EOF'
 
 
+def rc4(key, data):
+    S, j = list(range(256)), 0
+    for i in range(256):
+        j = (j + S[i] + key[i % len(key)]) % 256
+        S[i], S[j] = S[j], S[i]
+    i = j = 0
+    out = bytearray()
+    for c in data:
+        i = (i + 1) % 256
+        j = (j + S[i]) % 256
+        S[i], S[j] = S[j], S[i]
+        out.append(c ^ S[(S[i] + S[j]) % 256])
+    return bytes(out)
+
+
+def encrypt_pdf(pdf, user=b''):
+    """make_pdf 결과를 RC4 128비트(V2·R3)로 잠근다. 사용자 암호가 비면 뷰어는 암호 없이 열지만 스트림은 암호문이다."""
+    pad = bytes.fromhex('28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A')
+    owner, fid, perm = bytes(range(32)), b'0123456789abcdef', -4
+    key = hashlib.md5((user + pad)[:32] + owner + (perm & 0xffffffff).to_bytes(4, 'little') + fid).digest()
+    for _ in range(50):
+        key = hashlib.md5(key).digest()
+    u = hashlib.md5(pad + fid).digest()
+    for i in range(20):
+        u = rc4(bytes(b ^ i for b in key), u)
+
+    def lock(m):
+        num = int(m.group(1))
+        k = hashlib.md5(key + num.to_bytes(3, 'little') + bytes(2)).digest()
+        return m.group(1) + b' 0 obj\n' + m.group(2) + b'stream\n' + rc4(k, m.group(3)) + b'\nendstream'
+    pdf = re.sub(rb'(\d+) 0 obj\n(<<[^\n]*>>\n)stream\n(.*?)\nendstream', lock, pdf, flags=re.S)
+    enc = b'7 0 obj\n<< /Filter /Standard /V 2 /R 3 /Length 128 /P -4 /O <%s> /U <%s> >>\nendobj\n' % (
+        owner.hex().encode(), (u + bytes(16)).hex().encode())
+    trailer = b'trailer\n<< /Root 1 0 R /Encrypt 7 0 R /ID [<%s> <%s>] >>\n' % (fid.hex().encode(), fid.hex().encode())
+    return pdf.replace(b'%%EOF', enc + trailer + b'%%EOF')
+
+
 class ReadPayslipTest(TestCase):
     def test_rows_table_from_chrome_pdf(self):
         # 금액이 오른쪽 정렬이라 바로 옆 공제 항목과 붙어 있어도 나눈다. 합계·근무일수는 항목이 아니다.
@@ -56,6 +95,13 @@ class ReadPayslipTest(TestCase):
         self.assertEqual([(l['kind'], l['name'], l['amount']) for l in d['lines']], [
             ('PLUS', '식대', '200000'), ('PLUS', '상여금', '500000'),
             ('MINUS', '국민연금', '135000'), ('MINUS', '고용보험', '27000')])
+
+    def test_reads_rc4_pdf_with_empty_user_password(self):  # 급여 프로그램이 소유자 암호만 걸어 내보내는 명세서
+        pdf = make_pdf([(50, 760, '귀속 2026년 10월 급여'),(50, 700, '기본급 3,000,000'), (50, 680, '식대 200,000')])
+        d = read_payslip(encrypt_pdf(pdf))
+        self.assertEqual((d['month'], d['base_pay'], d['lines'][0]['name']), ('2026-10', '3000000', '식대'))
+        with self.assertRaisesMessage(PdfError, '암호를 입력해야 열리는 PDF'):
+            read_payslip(encrypt_pdf(pdf, user=b'1234'))
 
     def test_rejects_non_pdf_encrypted_and_image_only(self):
         with self.assertRaisesMessage(PdfError, 'PDF 파일이 아닙니다'):
