@@ -17,6 +17,7 @@ interface Matrix {
   certificate: { id: number; cert_no: string; certifier: string; valid_until: string; days: number; url: string } | null
 }
 
+const ZIP = '/api/qms/clauses/evidence-zip/'
 const inApp = (url: string) => url.replace(/^\/app/, '')
 // qms/api/clauses.py STATUSES 순서. 빈칸·근거 부족·지적 있음이 심사 전에 메울 곳
 const STATUS_COLOR: Record<string, string | undefined> = {
@@ -66,6 +67,7 @@ export default function ClauseMatrixPage() {
         <Link to="/r/qms/standard/new"><Button>규격 추가</Button></Link>
         {picked && <Link to={`/r/qms/clause/new?standard=${picked}`}><Button>조항 추가</Button></Link>}
         <Link to="/r/qms/clausedocument/new"><Button>근거 문서 연결</Button></Link>
+        {picked && <Tooltip title="조항 폴더마다 근거 문서 최신 승인본·증적 첨부, 인증서, 목록.csv"><Button href={`${ZIP}?standard=${picked}`}>증적 묶음 ZIP</Button></Tooltip>}
       </Space>
       {!isLoading && !data?.standards.length && <Empty description="등록된 규격이 없습니다. 「규격 추가」나 가져오기로 조항을 넣으세요." />}
       {!!data?.standards.length && (
@@ -89,6 +91,7 @@ export default function ClauseMatrixPage() {
             { title: '증적', width: 70, align: 'right', render: (_, r) => r.applicable ? r.evidences : '' },
             { title: '열린 지적', width: 90, align: 'right', render: (_, r) => r.open_findings || '' },
             { title: '상태', width: 100, render: (_, r) => <Tag color={STATUS_COLOR[r.status]}>{r.status}</Tag> },
+            { title: '', width: 60, render: (_, r) => r.applicable ? <a href={`${ZIP}?standard=${picked}&clause=${r.id}`}>ZIP</a> : null },
           ]}
         />
       )}

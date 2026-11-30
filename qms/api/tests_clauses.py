@@ -260,3 +260,85 @@ class CertificateReadTest(TestCase):
         c = APIClient()
         c.force_login(User.objects.create_user('nobody', password='x', is_staff=True))
         self.assertEqual(self.post(make_pdf([(50, 700, 'x')]), c).status_code, 403)
+
+
+class ClauseEvidenceZipTest(TestCase):
+    """C3: 규격(또는 조항 하나)의 근거 문서 최신 승인본·증적 첨부·인증서를 조항 폴더별 zip과 목록.csv로 받는다."""
+
+    def setUp(self):
+        import io
+        import zipfile
+
+        from django.contrib.contenttypes.models import ContentType
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.utils import timezone
+
+        from core.models import Attachment, Item, Lot
+        from qms.models import Certificate, DocumentRevision
+        self.zipfile, self.io = zipfile, io
+        self.iso = Standard.objects.create(code='ISO9001:2015', name='ISO 9001', kind=Standard.CERT)
+        self.c1 = Clause.objects.create(standard=self.iso, number='7.1.5', title='모니터링 및 측정 자원')
+        self.c2 = Clause.objects.create(standard=self.iso, number='8.5.1', title='생산 관리')
+        Clause.objects.create(standard=self.iso, number='8.3', title='설계', applicable=False, exclusion_reason='설계 책임 없음')
+        doc = Document.objects.create(number='QP-71', title='계측기 관리 절차')
+        rev = DocumentRevision.objects.create(document=doc, revision='2', file=SimpleUploadedFile('qp.pdf', b'%PDF-doc'),
+                                              change_note='개정')
+        DocumentRevision.objects.filter(pk=rev.pk).update(approved_at=timezone.now())
+        ClauseDocument.objects.create(clause=self.c1, document=doc)
+        draft = Document.objects.create(number='QP-85', title='생산 관리 절차')  # 승인본 없음
+        ClauseDocument.objects.create(clause=self.c2, document=draft)
+        lot = Lot.objects.create(number='L-77', item=Item.objects.create(code='R1', name='양극재', item_type=Item.RAW))
+        Attachment.objects.create(content_type=ContentType.objects.get_for_model(Lot), object_id=lot.pk,
+                                  file=SimpleUploadedFile('m.jpg', b'jpg'), title='측정 사진.jpg')
+        item = AuditItem.objects.create(checklist=AuditChecklist.objects.create(name='2026 내부심사'), clause='7.1.5',
+                                        requirement='교정 기록', clause_ref=self.c1)
+        Evidence.objects.create(item=item, record_type=ContentType.objects.get_for_model(Lot), record_id=lot.pk, note='교정 후 측정')
+        Evidence.objects.create(item=item, note='현장 확인함')
+        Certificate.objects.create(standard=self.iso, certifier='인증원', cert_no='C-1', issued_on=datetime.date(2026, 1, 1),
+                                   valid_until=datetime.date(2029, 1, 1), file=SimpleUploadedFile('cert.pdf', b'%PDF-cert'))
+        self.c = APIClient()
+        self.c.force_login(User.objects.create_superuser('boss', password='x'))
+
+    def get(self, client=None, **params):
+        r = (client or self.c).get('/api/qms/clauses/evidence-zip/', {'standard': self.iso.pk, **params})
+        if r.status_code != 200:
+            return r, None, ''
+        z = self.zipfile.ZipFile(self.io.BytesIO(r.content))
+        return r, z, z.read('목록.csv').decode('utf-8-sig')
+
+    def test_zip_has_clause_folders_documents_evidence_and_index(self):
+        r, z, index = self.get()
+        self.assertEqual(r['Content-Type'], 'application/zip')
+        self.assertIn('ISO9001', r['Content-Disposition'])
+        names = z.namelist()
+        self.assertIn('7.1.5 모니터링 및 측정 자원/근거문서/QP-71_Rev2.pdf', names)
+        self.assertEqual(z.read('7.1.5 모니터링 및 측정 자원/근거문서/QP-71_Rev2.pdf'), b'%PDF-doc')
+        self.assertIn('7.1.5 모니터링 및 측정 자원/증적/L-77_1_측정 사진.jpg', names)
+        self.assertIn('인증서/C-1.pdf', names)
+        self.assertFalse(any(n.startswith('8.3') for n in names))  # 적용 제외 조항은 폴더 없음
+        self.assertIn('QP-85', index)
+        self.assertIn('승인본 없음', index)
+        self.assertIn('현장 확인함', index)
+        self.assertIn('적용 제외', index)
+        from qms.api.clauses import _safe
+        self.assertEqual(_safe('a/b\\c:d'), 'a_b_c_d')  # zip 경로 밖으로 못 나간다
+
+    def test_one_clause(self):
+        _, z, index = self.get(clause=self.c2.pk)
+        self.assertFalse(any(n.startswith('7.1.5') for n in z.namelist()))
+        self.assertNotIn('QP-71', index)
+        self.assertIn('QP-85', index)
+
+    def test_permissions(self):
+        from django.contrib.auth.models import Permission
+        staff = User.objects.create_user('qa', password='x', is_staff=True)
+        cl = APIClient()
+        cl.force_login(staff)
+        r, _, _ = self.get(cl)
+        self.assertEqual(r.status_code, 403)
+        staff.user_permissions.add(Permission.objects.get(codename='view_clause'))
+        staff = User.objects.get(pk=staff.pk)
+        cl.force_login(staff)
+        r, z, index = self.get(cl)
+        self.assertEqual(z.namelist(), ['목록.csv'])  # 문서·첨부·인증서 보기 권한이 없으면 파일은 넣지 않고 목록에만 적는다
+        self.assertIn('권한 없음', index)
