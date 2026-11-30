@@ -885,6 +885,23 @@ try:
             ok, page_err = False, str(e)[:120]
         check('규격 조항 매트릭스: 인증서 D-day·빈칸 거름 → 문서 연결', ok, page.url if ok else page_err)
 
+        # 인증서 PDF를 올리면 서버가 읽어(저장 안 함) 규격·번호·기관·범위·발행일·유효기한 칸을 채운다
+        cert_pdf = os.path.join(tempfile.gettempdir(), 'e2e-cert-read.pdf')
+        manage('shell', '-c', (
+            "from personal.tests_pdf import make_pdf;"
+            f"open(r'{cert_pdf}', 'wb').write(make_pdf([(50, 700, '인증번호 : E2E-Q-777'), (50, 680, '인증규격 : E2E-ISO'),"
+            "(50, 660, '인증범위 : E2E 부품 생산'), (50, 640, '유효기간 : 2026.01.01 ~ 2029.12.31'), (50, 620, '인증기관 : E2E 인증원')]))"))
+        try:
+            page.goto('/app/r/qms/certificate/new')
+            page.locator('input[type=file]').set_input_files(cert_pdf)
+            page.get_by_text('칸을 읽어 채웠습니다').wait_for(timeout=8000)
+            got = (page.locator('#cert_no').input_value(), page.locator('#valid_until').input_value(), page.locator('#issued_on').input_value())
+            ok = got == ('E2E-Q-777', '2029-12-31', '2026-01-01')
+            page_err = repr(got)
+        except Exception as e:
+            ok, page_err = False, str(e)[:120]
+        check('회사 인증서: PDF 올리면 인증 내용 자동 채움', ok, page.url if ok else page_err)
+
         # 문서 체계(P6a): 부서별 결재서 × 입력·출력 양식 칩 → 대장 연결 칩을 누르면 관리대장(수입검사)
         manage('shell', '-c', (
             "from core.models import Department; from qms.models import Document, DocumentForm;"

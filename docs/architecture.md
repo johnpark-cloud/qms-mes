@@ -64,7 +64,7 @@ docs/        구조·업무 규칙·테스트 문서, superpowers/ 설계·계�
 | `api/inspections.py` | 검사 입력·검사 목록 API. `/api/qms/inspect/`의 `queue/`(검사 대기, `?export=xlsx`)·`lot/`(LOT 조회)·`receive/`(입고 등록)·`form/<lot>/<spec>/`(측정 양식)·`check/`(입력 즉시 판정)·`submit/`(판정 저장), `/api/qms/inspections/`(목록·`?export=xlsx`)·`ledger/`(검사 관리대장: `?type=&item=&q=&page=`, 품목을 고르면 검사항목 열·줄별 측정값, `?export=xlsx`)·`<id>/`(조회)·`<id>/document/`(성적서, `?export=xlsx`). 판정 규칙은 기존 `/inspect/` 화면과 같은 공용 함수를 쓰고, 성적서 내용은 `Inspection.document()`가 만든다 |
 | `api/specs.py` | 검사기준서 API `/api/qms/specs/`(목록·`?export=xlsx`·생성), `<id>/`(조회·저장), `new-revision/`, `approve/`, `revision-log/`, `document/`(`?export=xlsx`). 규칙은 `qms/rules.py`(`save_spec`·`spec_version`·`compare_specs`)를 쓴다. 다운로드 형식은 DRF가 `?format=`을 가로채므로 `?export=`로 고른다 |
 | `api/documents.py` | 문서 체계 `/api/qms/documents/matrix/?q=`: 부서별 결재서와 입력·출력 양식 칩(보기 권한 `qms.view_document`). 칩 주소는 `target_url`: 연결 없음 → 양식 기록 대장 `/app/documents/forms/<id>`, `ledger:<구분>` → `/app/ledger?type=`, 그 밖 → 그 기록 목록(`app_href`) |
-| `api/clauses.py` | 규격 조항 매트릭스 `/api/qms/clauses/matrix/?standard=`(보기 `qms.view_clause`): 조항마다 근거 문서·증적 수(조항에 연결된 심사 항목의 증적)·열린 지적(중·경부적합 중 CAPA 없음 또는 미종결)과 상태(적용 제외·지적 있음·빈칸·근거 부족·충족), 상태별 건수, 고른 규격의 지금 인증서(`certificate`: 번호·인증기관·유효기한·남은 날) |
+| `api/clauses.py` | 규격 조항 매트릭스 `/api/qms/clauses/matrix/?standard=`(보기 `qms.view_clause`): 조항마다 근거 문서·증적 수(조항에 연결된 심사 항목의 증적)·열린 지적(중·경부적합 중 CAPA 없음 또는 미종결)과 상태(적용 제외·지적 있음·빈칸·근거 부족·충족), 상태별 건수, 고른 규격의 지금 인증서(`certificate`: 번호·인증기관·유효기한·남은 날). 인증서 PDF 읽기 `POST /api/qms/clauses/certificate-read/`(인증서 추가·수정 권한, 10MB까지, 저장 안 함): `qms/certread.py`가 라벨 옆 값을 골라 인증 규격(번호)·번호·기관·범위·발행일·유효기한을 돌려준다 |
 | `api/forms.py` | 양식 기록 대장 `/api/qms/forms/<id>/`(양식·항목·기록, 보기 `view_documentform`+`view_formrecord`), 항목 정의 `fields/` PUT(`change_documentform`), 새 기록 `records/` POST(`add_formrecord`, 작성자 = 요청자, `{rows:[…]}`면 엑셀 붙여넣기로 여러 건을 한 트랜잭션에 저장 — 한 줄이라도 틀리면 전부 취소), 고침 `/api/qms/formrecords/<id>/` PATCH(`change_formrecord`). 항목 검사·승인 뒤 잠금은 모델이 막고, 승인은 기록 화면 |
 | `api/plans.py` | 관리계획서 API `/api/qms/plans/`(목록·`?export=xlsx`·생성), `<id>/`(조회·저장), `new-revision/`, `approve/`, `revision-log/`, `make-specs/`(검사기준 초안), `document/`. 고객사별 8D 기한 표는 `qms/api/views.py`의 `/api/qms/customer-rules/` |
 | `overview.py` | 공장 종합현황 카드 계산 (`/overview/` 화면과 API가 공유) |
@@ -95,6 +95,7 @@ React 19·TypeScript·Vite·Ant Design 새 화면. 개발 PC에서 `npm run buil
 
 - `qms` → `core`: qms 모델이 `Lot`, `Nonconformance`, `Approvable` 등을 참조한다.
 - `core` → `qms`: 모듈 수준에서 import하지 않는다. 필요한 곳에서만 `apps.get_model('qms', ...)`(`Shipment.clean`의 4M 확인)이나 함수 안 지연 import(`core/admin.py`의 CAPA 링크·유사 사례·관련 기록)로 참조한다.
+- `qms` → `personal.pdftext`: 모델이 없는 PDF 글자 꺼내기 함수만 쓴다(`qms/certread.py`).
 - `personal`: core·qms 모델을 import하지 않는다. 권한 부여만 `qms/apps.py`의 `ensure_roles`가 한다.
 
 ## 모듈 설정

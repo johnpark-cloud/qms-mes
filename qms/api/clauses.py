@@ -1,11 +1,13 @@
 """심사 대응(C1): 규격 조항 매트릭스. 조항마다 근거 문서·증적·열린 지적을 세어 심사 전에 빈 곳을 먼저 보인다."""
 from django.db.models import Count, Prefetch, Q
 from django.utils import timezone
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.api.permissions import require_perm
 from core.relations import record_url
+from qms.certread import PdfError, read_certificate
 from qms.models import AuditFinding, Certificate, Clause, ClauseDocument, Standard
 
 STATUSES = ('빈칸', '근거 부족', '지적 있음', '충족', '적용 제외')
@@ -62,3 +64,27 @@ def _certificate(std):
         return None
     return {'id': c.pk, 'cert_no': c.cert_no, 'certifier': c.certifier, 'valid_until': str(c.valid_until),
             'days': (c.valid_until - timezone.localdate()).days, 'url': record_url(c)}
+
+
+class CertificateReadView(APIView):
+    """인증서 PDF를 읽어 새 인증서 칸에 넣을 값을 돌려준다. 아무것도 저장하지 않는다(저장은 화면에서 확인 뒤)."""
+    schema = None
+    MAX_SIZE = 10 * 1024 * 1024
+
+    def post(self, request):
+        if not (request.user.has_perm('qms.add_certificate') or request.user.has_perm('qms.change_certificate')):
+            raise PermissionDenied
+        f = request.FILES.get('file')
+        if not f:
+            raise ValidationError({'file': ['PDF 파일을 골라 주세요.']})
+        if f.size > self.MAX_SIZE:
+            raise ValidationError({'file': ['10MB가 넘는 파일은 읽지 않습니다.']})
+        codes = {s.code: s.pk for s in Standard.objects.filter(kind=Standard.CERT)}
+        try:
+            d = read_certificate(f.read(), codes)
+        except PdfError as e:
+            raise ValidationError({'file': [str(e)]})
+        except Exception:
+            raise ValidationError({'file': ['이 PDF는 읽지 못했습니다. 항목을 직접 입력해 주세요.']})
+        d['standard'] = str(codes[d['standard']]) if d['standard'] else None  # 화면 선택 칸 값은 번호 글자
+        return Response(d)

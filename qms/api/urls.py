@@ -34,6 +34,7 @@ urlpatterns = [
     path('inspect/upload/template/', inspections.UploadTemplateView.as_view()),
     path('documents/matrix/', documents.DocMatrixView.as_view()),
     path('clauses/matrix/', clauses.ClauseMatrixView.as_view()),
+    path('clauses/certificate-read/', clauses.CertificateReadView.as_view()),
     path('forms/<int:pk>/', forms.FormLedgerView.as_view()),
     path('forms/<int:pk>/fields/', forms.FormFieldsView.as_view()),
     path('forms/<int:pk>/records/', forms.FormRecordCreateView.as_view()),

@@ -1,12 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Form, Result, Spin } from 'antd'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ApiError, api } from '../../api/client'
 import RecordPage from '../../components/RecordPage'
 import { CheckGroup, Editor, groupProps } from './RecordView'
 import type { Edit, Group } from './RecordView'
-import type { FormInstance } from 'antd'
+import type { FormInstance, UploadFile } from 'antd'
 
 /** 저장 POST. 칸별 오류는 폼에, 나머지는 onErr로. 성공하면 새 번호, 실패하면 null */
 export async function createRecord(label: string, values: object, form: FormInstance, onErr: (m: string) => void) {
@@ -31,6 +31,38 @@ export async function createRecord(label: string, values: object, form: FormInst
   }
 }
 
+/** 인증서 PDF를 고르면 서버가 읽어(저장 안 함, qms/certread.py) 읽은 칸을 채운다. 사람이 인증서와 맞춰 보고 저장한다 */
+function useCertificatePdf(label: string, form: FormInstance, keys: string[]) {
+  const file = Form.useWatch('file', form) as UploadFile | null | undefined
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
+  useEffect(() => {
+    const f = file?.originFileObj
+    if (label !== 'qms.certificate' || !f || !f.name.toLowerCase().endsWith('.pdf')) {
+      setNote(null)
+      return
+    }
+    let live = true
+    const body = new FormData()
+    body.append('file', f)
+    api<Record<string, string | null>>('/api/qms/clauses/certificate-read/', { method: 'POST', body })
+      .then((d) => {
+        if (!live) return
+        const got = Object.fromEntries(Object.entries(d).filter(([k, v]) => v && keys.includes(k)))
+        form.setFieldsValue(got)
+        const n = Object.keys(got).length
+        setNote(n ? { ok: true, text: `인증서 PDF에서 ${n}개 칸을 읽어 채웠습니다. 인증서와 맞춰 보고 저장하세요.` }
+          : { ok: false, text: 'PDF에서 인증 내용을 찾지 못했습니다. 칸을 직접 입력하세요.' })
+      })
+      .catch((e) => {
+        if (!live) return
+        const msg = e instanceof ApiError ? Object.values(e.fields).flat()[0] : null
+        setNote({ ok: false, text: `${msg ?? 'PDF를 읽지 못했습니다.'} 파일은 첨부로만 저장됩니다.` })
+      })
+    return () => { live = false }
+  }, [file]) // eslint-disable-line react-hooks/exhaustive-deps
+  return note
+}
+
 // core/api/records.py RecordNewView 응답
 export interface NewForm { title: string; list_url: string; fields: Edit[]; groups: Group[] }
 
@@ -45,6 +77,7 @@ export default function RecordNew() {
   const [err, setErr] = useState('')
   const [saving, setSaving] = useState(false)
   const q = useQuery({ queryKey: ['record-new', label, search], queryFn: () => api<NewForm>(`/api/records/${label}/new/${search}`) })
+  const pdfNote = useCertificatePdf(label, form, q.data?.fields.map((e) => e.key) ?? [])
   if (q.isLoading) return <Spin />
   if (q.error) {
     // 새로 만들기가 없는 종류(부적합·보류·PPAP 요소): 서버가 어디서 생기는지와 갈 곳을 준다
@@ -75,6 +108,7 @@ export default function RecordNew() {
   return (
     <Form form={form} initialValues={Object.fromEntries(shown.map((e) => [e.key, e.value]))}>
       {err && <Alert type="error" title={err} showIcon style={{ marginBottom: 16 }} />}
+      {pdfNote && <Alert type={pdfNote.ok ? 'success' : 'warning'} title={pdfNote.text} showIcon style={{ marginBottom: 16 }} />}
       <RecordPage
         title={`새 ${d.title}`}
         actions={

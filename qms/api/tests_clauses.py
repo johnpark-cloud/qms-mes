@@ -145,3 +145,64 @@ class CertificateTest(TestCase):
         got = c.get(URL, {'standard': self.iso.pk}).json()['certificate']
         self.assertEqual(got, {'id': cur.pk, 'cert_no': 'ISO-2', 'certifier': '인증기관', 'valid_until': str(cur.valid_until),
                                'days': 100, 'url': f'/app/r/qms/certificate/{cur.pk}'})
+
+
+class CertificateReadTest(TestCase):
+    """인증서 PDF를 읽어 인증 규격·번호·기관·범위·발행일·유효기한을 돌려준다. 아무것도 저장하지 않는다."""
+    url = '/api/qms/clauses/certificate-read/'
+
+    def setUp(self):
+        self.iso = Standard.objects.create(code='ISO9001:2015', name='ISO 9001', kind=Standard.CERT)
+        self.iatf = Standard.objects.create(code='IATF16949:2016', name='IATF 16949', kind=Standard.CERT)
+        Standard.objects.create(code='KSQISO9001', name='KS 해설', kind=Standard.LAW)  # 인증 규격이 아니면 고르지 않는다
+        self.c = APIClient()
+        self.c.force_login(User.objects.create_superuser('boss', password='x'))
+
+    def post(self, data, client=None):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        return (client or self.c).post(self.url, {'file': SimpleUploadedFile('cert.pdf', data, 'application/pdf')}, format='multipart')
+
+    def test_reads_korean_certificate(self):
+        from personal.tests_pdf import make_pdf
+        from qms.models import Certificate
+        pdf = make_pdf([(200, 760, '인 증 서'),
+                        (50, 700, '인증번호'), (160, 700, ': KSA-QMS-2024-0123'),
+                        (50, 680, '인증규격'), (160, 680, ': ISO 9001:2015'),
+                        (50, 660, '인증범위'), (160, 660, ': 자동차 부품(브레이크 패드)의 생산'),
+                        (50, 640, '발행일'), (160, 640, ': 2024년 3월 15일'),
+                        (50, 620, '유효기간'), (160, 620, ': 2024.03.15 ~ 2027.03.14'),
+                        (50, 600, '인증기관'), (160, 600, ': 한국표준협회')])
+        r = self.post(pdf)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json(), {'standard': str(self.iso.pk), 'cert_no': 'KSA-QMS-2024-0123', 'certifier': '한국표준협회',
+                                    'scope': '자동차 부품(브레이크 패드)의 생산', 'issued_on': '2024-03-15', 'valid_until': '2027-03-14'})
+        self.assertFalse(Certificate.objects.exists())
+
+    def test_reads_english_certificate_value_on_next_line(self):
+        from personal.tests_pdf import make_pdf
+        pdf = make_pdf([(200, 760, 'CERTIFICATE'),
+                        (50, 720, 'Certificate No.'), (50, 705, 'IATF0412345'),
+                        (50, 680, 'This is to certify that the quality management system of'),
+                        (50, 665, 'Sample Parts Co., Ltd. complies with IATF 16949:2016'),
+                        (50, 640, 'Scope of certification:'), (220, 640, 'Manufacture of brake pads'),
+                        (50, 620, 'Issue Date: 15 January 2025'),
+                        (50, 600, 'Expiry Date: 14 January 2028'),
+                        (50, 560, 'DNV Business Assurance')])
+        d = self.post(pdf).json()
+        self.assertEqual(d, {'standard': str(self.iatf.pk), 'cert_no': 'IATF0412345', 'certifier': 'DNV Business Assurance',
+                             'scope': 'Manufacture of brake pads', 'issued_on': '2025-01-15', 'valid_until': '2028-01-14'})
+
+    def test_missing_fields_are_null(self):
+        from personal.tests_pdf import make_pdf
+        d = self.post(make_pdf([(50, 700, '회의록 2026-01-05')])).json()
+        self.assertEqual(d['cert_no'], None)
+        self.assertEqual(d['standard'], None)
+
+    def test_scanned_pdf_and_permission(self):
+        from personal.tests_pdf import make_pdf
+        r = self.post(make_pdf([]))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('글자를 찾지 못했습니다', r.json()['file'][0])
+        c = APIClient()
+        c.force_login(User.objects.create_user('nobody', password='x', is_staff=True))
+        self.assertEqual(self.post(make_pdf([(50, 700, 'x')]), c).status_code, 403)

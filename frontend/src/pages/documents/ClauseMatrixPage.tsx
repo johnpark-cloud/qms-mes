@@ -1,4 +1,4 @@
-import { Button, Empty, Select, Space, Table, Tag, Tooltip } from 'antd'
+import { Button, Empty, Select, Space, Table, Tag, Tooltip, Typography } from 'antd'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -38,6 +38,9 @@ export default function ClauseMatrixPage() {
   return (
     <div>
       <h1 className="page-title">규격 조항 매트릭스</h1>
+      <Typography.Paragraph type="secondary">
+        심사 전 빈 곳 찾기: 규격 조항마다 근거 문서·증적·열린 지적을 세어 「빈칸」·「근거 부족」·「지적 있음」을 먼저 보입니다. 심사원이 조항을 물으면 여기서 문서와 기록으로 바로 답합니다.
+      </Typography.Paragraph>
       <Space wrap style={{ marginBottom: 12 }}>
         <Select
           style={{ minWidth: 240 }}
