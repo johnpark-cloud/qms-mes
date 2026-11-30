@@ -1462,7 +1462,7 @@ class ManagementReview(Approvable):
     performance = models.TextField('품질 성과', blank=True,
                                    help_text='비워 두면 검토 기간의 검사·부적합·클레임·CAPA·심사·공급자·계측기 현황으로 채웁니다.')
     resources = models.TextField('자원의 적절성', blank=True)
-    risks = models.TextField('리스크·기회 조치의 효과성', blank=True)
+    risks = models.TextField('리스크·기회 조치의 효과성', blank=True, help_text='비워 두면 리스크·기회 등록부 현황으로 채웁니다.')
     improvements = models.TextField('개선 기회', blank=True)
     outputs = models.TextField('검토 결과', blank=True, help_text='개선 기회, 품질경영시스템 변경 필요성, 자원 필요성에 대한 결정. 승인 전에 적어야 합니다.')
     history = HistoricalRecords()
@@ -1486,6 +1486,7 @@ class ManagementReview(Approvable):
             from . import review
             self.performance = self.performance or review.performance(self.period_start, self.period_end)
             self.prev_actions = self.prev_actions or review.previous_actions(self.held_on)
+            self.risks = self.risks or review.risks(self.period_start, self.period_end)
         super().save(*args, **kwargs)
 
 
@@ -1503,6 +1504,72 @@ class ManagementReviewAction(models.Model):
 
     def __str__(self):
         return self.task
+
+
+# ---------- 리스크·기회 등록부 (ISO 9001 6.1) ----------
+
+SCALE = [(i, str(i)) for i in range(1, 6)]
+
+
+def risk_level(score):
+    return '높음' if score >= Risk.HIGH else '보통' if score >= 5 else '낮음'
+
+
+class Risk(models.Model):
+    """리스크·기회 등록부. 점수 = 발생가능성 × 영향(1~5). 높은 리스크(12점 이상)는 대응 조치·담당·기한이 있어야 하고,
+    완료하려면 조치 뒤 다시 평가(재평가)해야 한다(조치 효과성). 진행 중 요약은 경영검토 「리스크·기회 조치의 효과성」에 자동으로 들어간다."""
+    RISK, OPPORTUNITY = 'RISK', 'OPP'
+    KIND_CHOICES = [(RISK, '리스크'), (OPPORTUNITY, '기회')]
+    HIGH = 12
+
+    kind = models.CharField('구분', max_length=4, choices=KIND_CHOICES, default=RISK)
+    title = models.CharField('제목', max_length=200)
+    source = models.CharField('출처·이슈', max_length=200, blank=True, help_text='내·외부 이슈, 이해관계자 요구 등')
+    description = models.TextField('내용', blank=True)
+    department = models.ForeignKey('core.Department', on_delete=models.PROTECT, null=True, blank=True, related_name='+',
+                                   verbose_name='관련 부서')
+    process = models.CharField('관련 프로세스', max_length=100, blank=True)
+    likelihood = models.PositiveSmallIntegerField('발생가능성', choices=SCALE)
+    impact = models.PositiveSmallIntegerField('영향', choices=SCALE)
+    score = models.PositiveSmallIntegerField('점수', editable=False, default=0)
+    action = models.TextField('대응 조치', blank=True)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name='+',
+                              verbose_name='담당자')
+    due_date = models.DateField('기한', null=True, blank=True)
+    closed_on = models.DateField('완료일', null=True, blank=True)
+    residual_likelihood = models.PositiveSmallIntegerField('재평가 발생가능성', choices=SCALE, null=True, blank=True)
+    residual_impact = models.PositiveSmallIntegerField('재평가 영향', choices=SCALE, null=True, blank=True)
+    residual_score = models.PositiveSmallIntegerField('재평가 점수', editable=False, null=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '리스크·기회'
+        ordering = ['closed_on', '-score', 'due_date', 'pk']
+
+    def __str__(self):
+        return f'[{self.get_kind_display()}] {self.title}'
+
+    @property
+    def level(self):
+        return risk_level(self.score)
+
+    def clean(self):
+        for f in ('likelihood', 'impact', 'residual_likelihood', 'residual_impact'):
+            v = getattr(self, f)
+            if v is not None and not 1 <= v <= 5:
+                raise ValidationError({f: '1~5 사이로 적어 주세요.'})
+        if self.kind == self.RISK and self.likelihood and self.impact and self.likelihood * self.impact >= self.HIGH \
+                and not (self.action.strip() and self.owner_id and self.due_date):
+            raise ValidationError(f'점수 {self.HIGH}점 이상 리스크는 대응 조치·담당자·기한을 적어야 합니다.')
+        if self.closed_on and not (self.residual_likelihood and self.residual_impact):
+            raise ValidationError({'closed_on': '완료하려면 조치 뒤 재평가(발생가능성·영향)를 적어야 합니다.'})
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        self.score = self.likelihood * self.impact
+        self.residual_score = (self.residual_likelihood * self.residual_impact
+                               if self.residual_likelihood and self.residual_impact else None)
+        super().save(*args, **kwargs)
 
 
 # ---------- 보고서 ----------

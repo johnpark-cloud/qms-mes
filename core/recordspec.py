@@ -55,6 +55,7 @@ SIGN_FIELDS = frozenset({'approved_by', 'approved_at', 'judgment', 'result', 'de
 # verbose_name이 없는 모델 칸·속성의 화면 이름 (마이그레이션 없이)
 LABELS = {'core.hold': {'lot': 'LOT', 'nonconformance': '부적합', 'created_at': '보류 일시', 'released_at': '해제 일시'},
           'qms.capa': {'source_record': '출처 기록', 'status': '상태'},
+          'qms.risk': {'level': '등급'},
           'qms.customerclaim': {'current_step': '현재 단계', 'containment_due': '봉쇄(D3) 기한', 'root_cause_due': '원인(D4) 기한',
                                 'corrective_due': '대책(D5) 기한', 'closure_due': '종결(D8) 기한', 'step_status': '단계별 기한',
                                 'delay': '지연'},
@@ -461,6 +462,27 @@ SPECS = {
         order=('due_date', 'pk'),
         edit=('task', 'owner', 'due_date', 'done_on'),
         create=('review', 'task', 'owner', 'due_date')),
+    # 리스크·기회 등록부(ISO 9001 6.1): 점수·재평가 점수는 모델이 계산. 12점 이상 리스크는 대응 계획, 완료는 재평가가 있어야 한다(Risk.clean)
+    'qms.risk': Spec(
+        sections=(('리스크·기회', ('kind', 'title', 'source', 'description', 'department', 'process')),
+                  ('평가', ('likelihood', 'impact', 'score', 'level')),
+                  ('대응', ('action', 'owner', 'due_date')),
+                  ('완료·재평가', ('closed_on', 'residual_likelihood', 'residual_impact', 'residual_score'))),
+        fields=('kind', 'title', 'source', 'description', 'department', 'process', 'likelihood', 'impact', 'score', 'level',
+                'action', 'owner', 'due_date', 'closed_on', 'residual_likelihood', 'residual_impact', 'residual_score'),
+        columns=('title', 'kind', 'score', 'owner', 'due_date', 'closed_on'),
+        search=('title', 'source', 'process'),
+        tabs=(('open', '진행', lambda qs: qs.filter(closed_on__isnull=True)),
+              ('high', '높음', lambda qs: qs.filter(closed_on__isnull=True, kind='RISK', score__gte=12)),
+              ('late', '지연', lambda qs: qs.filter(closed_on__isnull=True, due_date__lt=_today())), ALL,
+              ('closed', '완료', lambda qs: qs.filter(closed_on__isnull=False))),
+        overdue='late',
+        side=('relations', 'files', 'history'),
+        order=('closed_on', '-score', 'due_date', 'pk'),
+        edit=('kind', 'title', 'source', 'description', 'department', 'process', 'likelihood', 'impact', 'action', 'owner', 'due_date',
+              'closed_on', 'residual_likelihood', 'residual_impact'),
+        create=('kind', 'title', 'source', 'description', 'department', 'process', 'likelihood', 'impact', 'action', 'owner',
+                'due_date')),
     # 작업지시·실적·출하(REC-11): LOT·작업지시·공정 같은 외래키는 관리 화면에서만 — 보류·4M 인터록(모델 clean/save)이 그대로 막는다.
     # 새 등록도 관리 화면 추가 폼. 기록 화면은 수량·납기 정정만(모델 clean: 양품+불량 ≤ 투입, 이전 공정 실적)
     'core.workorder': Spec(
@@ -666,7 +688,8 @@ def value_of(obj, name):
     except Exception:
         field = None
     if field is not None and getattr(field, 'choices', None):
-        return getattr(obj, f'get_{name}_display')(), None
+        shown_choice = getattr(obj, f'get_{name}_display')()
+        return ('' if shown_choice is None else shown_choice), None  # 빈 숫자 선택지(null)도 화면에는 빈 글
     v = getattr(obj, name)
     if v is None or v == '':
         return '', None

@@ -10,7 +10,7 @@ from core.modules import active_set
 
 from . import spc
 from .models import (AuditFinding, Capa, Certificate, ChangeRequest, Characteristic, ControlPlan, CustomerClaim, DocumentRead, DocumentRevision, Gauge,
-                     Inspection, InspectionSpec, InternalAudit, Memo, MsaStudy, PpapSubmission, Qualification, Scar)
+                     Inspection, InspectionSpec, InternalAudit, Memo, MsaStudy, PpapSubmission, Qualification, Risk, Scar)
 
 
 # due_items 키 → 모듈. 꺼진 모듈의 묶음은 할 일·위젯·알림 메일에서 빈 목록이 된다(MOD-10). 나머지 키는 기본 플랫폼
@@ -20,6 +20,7 @@ DUE_MODULE = {
     'pending_specs': 'qms_inspection', 'pending_plans': 'qms_inspection', 'first_articles': 'qms_change',
     'pending_changes': 'qms_change', 'pending_docs': 'qms_document', 'unread_docs': 'qms_document', 'repeat_ncs': 'qms_capa',
     'equipment_pm': 'mes', 'certificates': 'qms_audit', 'sampling': 'qms_inspection', 'msa_rejects': 'qms_inspection',
+    'risks': 'qms_review',
 }
 UNREAD_DAYS = 30  # 문서 열람 확인: 승인 뒤 이 기간 안의 최신본만 할 일에 띄운다(오래된 문서까지 쌓이지 않게)
 REPEAT_COUNT, REPEAT_DAYS = 3, 90  # 같은 품번·같은 부적합 유형이 90일 안에 CAPA 없이 3건이면 CAPA를 제안한다
@@ -69,6 +70,8 @@ def due_items(approver=False, user=None):
                               .select_related('partner')),
         'qualifications': expiring_qualifications(today),
         'certificates': expiring_certificates(today),
+        'risks': list(Risk.objects.filter(closed_on__isnull=True, due_date__lte=today + datetime.timedelta(days=RISK_DAYS))
+                      .select_related('owner').order_by('due_date', 'pk')),
         'equipment_pm': equipment_pm(today),
         'sampling': sampling_suggestions(now),
         'msa_rejects': msa_rejects(),
@@ -179,6 +182,7 @@ def equipment_pm(today):
     return sorted(rows, key=lambda e: (e.next_pm, e.pk))
 
 
+RISK_DAYS = 7  # 리스크·기회 대응 기한: 7일 안·지남
 CERT_DAYS = 90  # 회사 인증서: 갱신 심사 일정을 잡을 수 있게 만료 90일 전부터 띄운다
 
 
@@ -218,6 +222,7 @@ def digest(d):
         ('CAPA', [f'{c} · {c.owner} · {c.status} · 기한 {c.due_date}' for c in d['capas']]),
         ('계측기 교정', [f'{g} · 교정 기한 {g.next_due}' for g in d['gauges']]),
         ('공급자 인증 만료', [f'{c.partner} · {c.get_standard_display()} · {c.valid_until}' for c in d['partner_certs']]),
+        ('리스크·기회 대응 기한', [f'{r} · {r.owner or "담당 미지정"} · 기한 {r.due_date}' for r in d['risks']]),
         ('회사 인증서 만료', [f'{c} · {c.certifier} · {c.valid_until}' for c in d['certificates']]),
         ('검사원 자격 만료', [f'{q.user} · {q.get_inspection_type_display()} · {q.valid_until}' for q in d['qualifications']]),
         ('설비 예방보전', [f'{e} · 예방보전 기한 {e.next_pm}' for e in d['equipment_pm']]),

@@ -6,7 +6,7 @@ from django.utils import timezone
 from core import modules
 from core.models import Nonconformance, Partner
 
-from .models import AuditFinding, Capa, CustomerClaim, Gauge, Inspection, InternalAudit, ManagementReview
+from .models import AuditFinding, Capa, CustomerClaim, Gauge, Inspection, InternalAudit, ManagementReview, Risk
 
 
 def _aware(day, end=False):
@@ -54,4 +54,19 @@ def previous_actions(before):
     lines = [f'직전 검토({prev.held_on}) 조치 {len(acts)}건 중 완료 {done}건']
     lines += [f'· 미완료: {a.task} (담당 {a.owner.get_full_name() or a.owner.username}, 기한 {a.due_date})'
               for a in acts if a.done_on is None]
+    return '\n'.join(lines)
+
+
+def risks(start, end):
+    """리스크·기회 등록부 요약(9.3.2 e): 진행 중 건수·높음·기한 지남(현재), 검토 기간에 완료한 건과 재평가 결과."""
+    today = timezone.localdate()
+    open_ = Risk.objects.filter(closed_on__isnull=True)
+    open_risks = open_.filter(kind=Risk.RISK)
+    high = open_risks.filter(score__gte=Risk.HIGH).count()
+    late = open_.filter(due_date__lt=today).count()
+    done = list(Risk.objects.filter(closed_on__gte=start, closed_on__lte=end))
+    lines = [f'진행 중 리스크 {open_risks.count()}건(높음 {high}), 기회 {open_.filter(kind=Risk.OPPORTUNITY).count()}건(현재)',
+             f'· 대응 기한 지남 {late}건(현재)',
+             f'· 검토 기간 완료 {len(done)}건']
+    lines += [f'  - {r}: {r.score}점 → 재평가 {r.residual_score}점' for r in done]
     return '\n'.join(lines)

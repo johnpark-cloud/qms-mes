@@ -1048,6 +1048,22 @@ try:
             ok, page_err = False, str(e)[:120]
         check('엑셀 보고서 양식 새로 만들기 → 파일·셀 매핑 저장', ok, page.url if ok else page_err)
 
+        # 리스크·기회 등록부(H1): 새 화면에서 발생가능성·영향을 고르면 서버가 점수·등급을 매긴다
+        try:
+            page.goto('/app/r/qms/risk/new')
+            page.locator('#title').fill('E2E 단일 공급사 의존')
+            for f, v in (('likelihood', '2'), ('impact', '3')):
+                page.locator(f'#{f}').click()
+                page.keyboard.type(v)
+                page.keyboard.press('Enter')
+            page.get_by_role('button', name='저장').click()
+            page.wait_for_url(re.compile(r'/app/r/qms/risk/\d+$'))
+            page.get_by_text('보통', exact=True).first.wait_for(timeout=5000)
+            ok, page_err = True, ''
+        except Exception as e:
+            ok, page_err = False, str(e)[:120]
+        check('리스크·기회 새로 만들기 → 점수·등급(보통)', ok, page.url if ok else page_err)
+
         # 사용자·조직도(W5·P4): 새 부서(오른쪽 창) → 새 사용자 → 관리자 비밀번호 확인 → 조직도 상자에 나타남
         try:
             page.goto('/app/users')

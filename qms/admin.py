@@ -21,7 +21,7 @@ from core.rules import child_editable
 from .models import (AuditChecklist, AuditFinding, AuditItem, Capa, Certificate, ChangeRequest, Characteristic, Clause, ClauseDocument, ControlPlan,
                      ControlPlanLine, CustomerClaim, CustomerRule, Document, DocumentForm, DocumentRevision, FormRecord, Evidence, ExcelTemplate, Gauge,
                      GaugeCalibration, MsaStudy,
-                     Inspection, InspectionSpec, InternalAudit, ManagementReview, ManagementReviewAction, Measurement, Memo, MemoPhoto, PpapElement, PpapSubmission, Qualification, Scar, Standard)
+                     Inspection, InspectionSpec, InternalAudit, ManagementReview, ManagementReviewAction, Measurement, Memo, MemoPhoto, PpapElement, PpapSubmission, Qualification, Risk, Scar, Standard)
 from .rules import NotApproved, make_specs_from_plan, new_spec_revision
 from .similar import similar_html
 
@@ -401,6 +401,13 @@ class ManagementReviewAdmin(ApprovalAdminMixin, BaseAdmin):
 class ManagementReviewActionAdmin(BaseAdmin):
     list_display = ['task', 'review', 'owner', 'due_date', 'done_on']
     search_fields = ['task']
+
+
+@admin.register(Risk)
+class RiskAdmin(BaseAdmin):
+    list_display = ['title', 'kind', 'score', 'owner', 'due_date', 'closed_on', 'residual_score']
+    list_filter = ['kind']
+    search_fields = ['title', 'source', 'process']
 
 
 @admin.register(CustomerRule)

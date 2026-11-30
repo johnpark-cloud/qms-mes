@@ -41,7 +41,7 @@ MODULES = {
                                        'qms.documentread'),
                            ('documents/', 'api/qms/documents/', 'api/qms/forms/', 'api/qms/formrecords/')),
     'qms_kpi': Module('품질 KPI', (), ('kpi/', 'api/qms/kpi/')),
-    'qms_review': Module('경영검토', ('qms.managementreview', 'qms.managementreviewaction')),
+    'qms_review': Module('경영검토·리스크', ('qms.managementreview', 'qms.managementreviewaction', 'qms.risk')),
 }
 
 BASE_MODELS = (
