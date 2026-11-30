@@ -20,7 +20,7 @@ from core.rules import LOCKED_MSG
 from core.tests_import_log import temp_imports
 from core.tests_modules import force_off
 from qms.models import (AuditChecklist, ChangeRequest, Characteristic, Clause, Document, Gauge, InspectionSpec, InternalAudit, MsaStudy,
-                        Standard)
+                        QualityObjective, Standard)
 
 # 대상마다 한 행. 대상이 늘면 여기에 한 줄 더한다(test_every_target_has_sample).
 SAMPLES = {
@@ -46,6 +46,9 @@ SAMPLES = {
     'qms.internalaudit': {'name': 'IA-9', 'kind': '내부(1자)', 'planned_date': '2026-12-01', 'auditor': '홍길동',
                           'checklist': 'CL-A'},
     'qms.auditfinding': {'audit': 'IA-1', 'grade': '관찰', 'description': '기록 누락'},
+    'qms.qualityobjective': {'year': '2026', 'title': '클레임 줄이기', 'target': '2', 'unit': '건', 'direction': '이하',
+                             'plan': '출하검사 강화', 'owner': 'kim', 'due_date': '2026-12-31'},
+    'qms.objectiveresult': {'objective': '고객 불량 줄이기', 'month': '2026-11-01', 'actual': '80'},
     'qms.risk': {'kind': 'RISK', 'title': '단일 공급사 의존', 'likelihood': '2', 'impact': '3'},
     'qms.certificate': {'standard': 'ISO9001', 'certifier': '인증기관', 'cert_no': 'C-9',
                         'issued_on': '2026-01-01', 'valid_until': '2029-01-01'},
@@ -99,6 +102,8 @@ class ImportTargetsTest(TestCase):
         InternalAudit.objects.create(name='IA-1', planned_date=timezone.localdate(), auditor='홍길동')
         Document.objects.create(number='QP-1', title='수입검사 절차')
         Clause.objects.create(standard=Standard.objects.create(code='ISO9001', name='ISO 9001'), number='8.4', title='외부 제공')
+        QualityObjective.objects.create(year=2026, title='고객 불량 줄이기', target=100, plan='출하검사 강화', owner=self.kim,
+                                        due_date=timezone.localdate())
 
     def profile(self, key, fields):
         cols = headers(targets()[key])

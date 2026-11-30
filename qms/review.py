@@ -6,7 +6,7 @@ from django.utils import timezone
 from core import modules
 from core.models import Nonconformance, Partner
 
-from .models import AuditFinding, Capa, CustomerClaim, Gauge, Inspection, InternalAudit, ManagementReview, Risk
+from .models import AuditFinding, Capa, CustomerClaim, Gauge, Inspection, InternalAudit, ManagementReview, QualityObjective, Risk
 
 
 def _aware(day, end=False):
@@ -41,7 +41,26 @@ def performance(start, end):
         today = timezone.localdate()
         late = sum(g.next_due < today for g in Gauge.objects.filter(active=True))
         lines.append(f'· 계측기: 교정 기한 지남 {late}대(현재)')
+    if modules.active('qms_review'):
+        lines += objectives(end.year)
     return '\n'.join(lines)
+
+
+def _num(d):
+    return f'{d.normalize():f}'
+
+
+def objectives(year):
+    """그 해 품질목표 달성 현황(가장 최근 월 실적 기준)과 미달 목록. 목표가 없으면 빈 목록."""
+    status = [(o, o.status) for o in QualityObjective.objects.filter(year=year)]
+    if not status:
+        return []
+    count = {s: sum(x == s for _, x in status) for s in ('달성', '미달', '실적 없음')}
+    lines = [f'· 품질목표({year}년): {len(status)}건 중 달성 {count["달성"]}, 미달 {count["미달"]}, '
+             f'실적 없음 {count["실적 없음"]}']
+    lines += [f'  · 미달: {o.title} (목표 {_num(o.target)}{o.unit} {o.get_direction_display()}, '
+              f'실적 {_num(o.latest.actual)}{o.unit})' for o, s in status if s == '미달']
+    return lines
 
 
 def previous_actions(before):

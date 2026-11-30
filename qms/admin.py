@@ -21,7 +21,7 @@ from core.rules import child_editable
 from .models import (AuditChecklist, AuditFinding, AuditItem, Capa, Certificate, ChangeRequest, Characteristic, Clause, ClauseDocument, ControlPlan,
                      ControlPlanLine, CustomerClaim, CustomerRule, Document, DocumentForm, DocumentRevision, FormRecord, Evidence, ExcelTemplate, Gauge,
                      GaugeCalibration, MsaStudy,
-                     Inspection, InspectionSpec, InternalAudit, ManagementReview, ManagementReviewAction, Measurement, Memo, MemoPhoto, PpapElement, PpapSubmission, Qualification, Risk, Scar, Standard)
+                     Inspection, InspectionSpec, InternalAudit, ManagementReview, ManagementReviewAction, Measurement, Memo, MemoPhoto, PpapElement, PpapSubmission, ObjectiveResult, Qualification, QualityObjective, Risk, Scar, Standard)
 from .rules import NotApproved, make_specs_from_plan, new_spec_revision
 from .similar import similar_html
 
@@ -408,6 +408,20 @@ class RiskAdmin(BaseAdmin):
     list_display = ['title', 'kind', 'score', 'owner', 'due_date', 'closed_on', 'residual_score']
     list_filter = ['kind']
     search_fields = ['title', 'source', 'process']
+
+
+@admin.register(QualityObjective)
+class QualityObjectiveAdmin(BaseAdmin):
+    list_display = ['year', 'title', 'department', 'metric', 'target', 'unit', 'owner', 'due_date']
+    list_filter = ['year', 'metric']
+    search_fields = ['title', 'plan']
+
+
+@admin.register(ObjectiveResult)
+class ObjectiveResultAdmin(BaseAdmin):
+    list_display = ['objective', 'month', 'actual', 'note']
+    list_filter = ['month']
+    search_fields = ['objective__title']
 
 
 @admin.register(CustomerRule)

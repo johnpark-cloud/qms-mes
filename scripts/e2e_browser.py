@@ -1064,6 +1064,23 @@ try:
             ok, page_err = False, str(e)[:120]
         check('리스크·기회 새로 만들기 → 점수·등급(보통)', ok, page.url if ok else page_err)
 
+        # 품질목표(H2): 목표(2건 이하) + 월 실적 5건 → 기록 화면 상태 「미달」, 월 실적 표
+        obj_pk = manage('shell', '-c', (
+            "from django.contrib.auth import get_user_model; from django.utils import timezone;"
+            "from qms.models import ObjectiveResult, QualityObjective;"
+            "t = timezone.localdate();"
+            "o = QualityObjective.objects.create(year=t.year, title='E2E 클레임 줄이기', direction='LE', target=2, unit='건',"
+            " plan='출하검사 강화', owner=get_user_model().objects.get(username='boss'), due_date=t);"
+            "ObjectiveResult.objects.create(objective=o, month=t, actual=5, note='E2E 실적'); print(o.pk)")).stdout.decode().split()[-1]
+        try:
+            page.goto(f'/app/r/qms/qualityobjective/{obj_pk}')
+            page.get_by_text('미달', exact=True).first.wait_for(timeout=5000)
+            page.get_by_text('E2E 실적').first.wait_for(timeout=5000)
+            ok, page_err = True, ''
+        except Exception as e:
+            ok, page_err = False, str(e)[:120]
+        check('품질목표 기록 → 상태(미달)·월 실적 표', ok, page.url if ok else page_err)
+
         # 사용자·조직도(W5·P4): 새 부서(오른쪽 창) → 새 사용자 → 관리자 비밀번호 확인 → 조직도 상자에 나타남
         try:
             page.goto('/app/users')

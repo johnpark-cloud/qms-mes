@@ -1572,6 +1572,87 @@ class Risk(models.Model):
         super().save(*args, **kwargs)
 
 
+class QualityObjective(models.Model):
+    """품질목표(ISO 9001 6.2). 달성 계획(무엇·자원·담당·기한)이 있어야 하고, 가장 최근 월 실적으로 달성·미달을 판정한다.
+    KPI 지표(PPM·초도 합격률·부적합 비용·D3 준수율)는 방향·단위를 고정하고, 실적을 비우면 그 달 KPI 값으로 채운다."""
+    MANUAL, PPM, FPY, COPQ, D3 = 'MANUAL', 'PPM', 'FPY', 'COPQ', 'D3'
+    METRIC_CHOICES = [(MANUAL, '직접 입력'), (PPM, '고객 불량 PPM'), (FPY, '초도 합격률'), (COPQ, '부적합 비용'),
+                      (D3, 'D3 봉쇄 기한 준수율')]
+    GE, LE = 'GE', 'LE'
+    DIRECTION_CHOICES = [(GE, '이상'), (LE, '이하')]
+    KPI = {PPM: (LE, 'PPM', 'ppm'), FPY: (GE, '%', 'fpy'), COPQ: (LE, '원', 'copq'), D3: (GE, '%', 'd3_on_time')}
+
+    year = models.PositiveSmallIntegerField('연도')
+    title = models.CharField('목표', max_length=200)
+    department = models.ForeignKey('core.Department', on_delete=models.PROTECT, null=True, blank=True, related_name='+',
+                                   verbose_name='부서')
+    metric = models.CharField('지표', max_length=6, choices=METRIC_CHOICES, default=MANUAL,
+                              help_text='KPI 지표를 고르면 방향·단위가 정해지고, 실적을 비우면 그 달 KPI 값으로 채웁니다.')
+    direction = models.CharField('달성 기준', max_length=2, choices=DIRECTION_CHOICES, default=GE)
+    target = models.DecimalField('목표값', max_digits=14, decimal_places=2)
+    unit = models.CharField('단위', max_length=20, blank=True)
+    plan = models.TextField('달성 계획', help_text='무엇을 하고, 어떤 자원으로, 누가, 언제까지')
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+', verbose_name='담당자')
+    due_date = models.DateField('기한')
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '품질목표'
+        ordering = ['-year', 'pk']
+
+    def __str__(self):
+        return f'{self.year} {self.title}'
+
+    def clean(self):
+        if not self.plan.strip():
+            raise ValidationError({'plan': '달성 계획(무엇·자원·담당·기한)을 적어 주세요.'})
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        if self.metric in self.KPI:
+            self.direction, self.unit, _ = self.KPI[self.metric]
+        super().save(*args, **kwargs)
+
+    def met(self, actual):
+        return actual >= self.target if self.direction == self.GE else actual <= self.target
+
+    @property
+    def latest(self):
+        return self.results.order_by('-month').first()
+
+    @property
+    def status(self):
+        r = self.latest
+        return '실적 없음' if r is None else '달성' if self.met(r.actual) else '미달'
+
+
+class ObjectiveResult(models.Model):
+    """품질목표의 월 실적. 달은 첫날로 맞춘다. 실적을 비우면 KPI 지표는 그 달 KPI 값으로 채우고, 값이 없으면 거부한다."""
+    objective = models.ForeignKey(QualityObjective, on_delete=models.CASCADE, related_name='results', verbose_name='품질목표')
+    month = models.DateField('월')
+    actual = models.DecimalField('실적', max_digits=14, decimal_places=2, null=True, blank=True)
+    note = models.CharField('비고', max_length=200, blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '품질목표 실적'
+        ordering = ['objective', 'month']
+        constraints = [models.UniqueConstraint(fields=['objective', 'month'], name='objective_result_month')]
+
+    def __str__(self):
+        return f'{self.objective} {self.month:%Y-%m}'
+
+    def save(self, *args, **kwargs):
+        self.month = self.month.replace(day=1)
+        if self.actual is None and self.objective.metric in QualityObjective.KPI:
+            from . import kpi  # kpi가 이 모듈을 가져온다
+            value = kpi.value(QualityObjective.KPI[self.objective.metric][2], self.month)
+            self.actual = None if value is None else Decimal(str(round(value, 2)))
+        if self.actual is None:
+            raise ValidationError({'actual': '실적을 적어 주세요(이 달 KPI 값이 없습니다).'})
+        super().save(*args, **kwargs)
+
+
 # ---------- 보고서 ----------
 
 USER_FIELDS = {'username', 'first_name', 'last_name', 'get_full_name'}

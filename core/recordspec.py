@@ -56,6 +56,7 @@ SIGN_FIELDS = frozenset({'approved_by', 'approved_at', 'judgment', 'result', 'de
 LABELS = {'core.hold': {'lot': 'LOT', 'nonconformance': '부적합', 'created_at': '보류 일시', 'released_at': '해제 일시'},
           'qms.capa': {'source_record': '출처 기록', 'status': '상태'},
           'qms.risk': {'level': '등급'},
+          'qms.qualityobjective': {'status': '상태'},
           'qms.customerclaim': {'current_step': '현재 단계', 'containment_due': '봉쇄(D3) 기한', 'root_cause_due': '원인(D4) 기한',
                                 'corrective_due': '대책(D5) 기한', 'closure_due': '종결(D8) 기한', 'step_status': '단계별 기한',
                                 'delay': '지연'},
@@ -483,6 +484,27 @@ SPECS = {
               'closed_on', 'residual_likelihood', 'residual_impact'),
         create=('kind', 'title', 'source', 'description', 'department', 'process', 'likelihood', 'impact', 'action', 'owner',
                 'due_date')),
+    # 품질목표(ISO 9001 6.2): 달성 계획 필수. KPI 지표는 방향·단위 고정, 월 실적을 비우면 그 달 KPI 값으로 채운다(ObjectiveResult.save)
+    'qms.qualityobjective': Spec(
+        sections=(('목표', ('year', 'title', 'department', 'metric', 'direction', 'target', 'unit', 'status')),
+                  ('달성 계획', ('plan', 'owner', 'due_date'))),
+        fields=('year', 'title', 'department', 'metric', 'direction', 'target', 'unit', 'status', 'plan', 'owner', 'due_date'),
+        columns=('year', 'title', 'department', 'target', 'unit', 'owner', 'due_date'),
+        search=('title', 'plan'),
+        tabs=(('year', '올해', lambda qs: qs.filter(year=_today().year)), ALL),
+        children=(Child('results', '월 실적', ('month', 'actual', 'note'), ('-month',)),),
+        side=('relations', 'files', 'history'),
+        order=('-year', 'pk'),
+        edit=('year', 'title', 'department', 'metric', 'direction', 'target', 'unit', 'plan', 'owner', 'due_date'),
+        create=('year', 'title', 'department', 'metric', 'direction', 'target', 'unit', 'plan', 'owner', 'due_date')),
+    'qms.objectiveresult': Spec(
+        fields=('objective', 'month', 'actual', 'note'),
+        columns=('objective', 'month', 'actual', 'note'),
+        search=('objective__title', 'note'),
+        side=('relations', 'history'),
+        order=('-month', 'pk'),
+        edit=('actual', 'note'),
+        create=('objective', 'month', 'actual', 'note')),
     # 작업지시·실적·출하(REC-11): LOT·작업지시·공정 같은 외래키는 관리 화면에서만 — 보류·4M 인터록(모델 clean/save)이 그대로 막는다.
     # 새 등록도 관리 화면 추가 폼. 기록 화면은 수량·납기 정정만(모델 clean: 양품+불량 ≤ 투입, 이전 공정 실적)
     'core.workorder': Spec(

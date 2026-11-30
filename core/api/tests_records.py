@@ -76,6 +76,10 @@ class RecordsApiTest(TestCase):
         ManagementReviewAction.objects.create(review=mr, task='검사 인원 충원', owner=self.root, due_date=today)
         from qms.models import Risk
         Risk.objects.create(title='단일 공급사 의존', likelihood=4, impact=4, action='2차 공급사', owner=self.root, due_date=today)
+        from qms.models import ObjectiveResult, QualityObjective
+        qo = QualityObjective.objects.create(year=today.year, title='고객 불량 줄이기', target=100, plan='출하검사 강화', owner=self.root,
+                                             due_date=today)
+        ObjectiveResult.objects.create(objective=qo, month=today, actual=80)
         from qms.models import DocumentForm, FormRecord
         f = DocumentForm.objects.create(document=self.doc, code='QP-01-01', name='검사 의뢰서', direction=DocumentForm.IN)
         FormRecord.objects.create(form=f, author=self.root)

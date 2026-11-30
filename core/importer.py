@@ -64,7 +64,7 @@ EXCLUDED = {'core.numberrule', 'core.fielddef', 'core.importprofile', 'qms.excel
 EXTRA = {'core.item': {'create': ('code', 'name', 'item_type'), 'edit': ('name', 'item_type')}}  # 품목은 전용 화면이라 SPECS 밖
 LEGACY = {'core.item': 'item', 'core.workorder': 'work_order'}  # 이미 저장된 설정의 대상 값(바꾸면 데이터 마이그레이션 필요)
 LOOKUP_KEYS = ('number', 'code', 'username')  # 외래키가 가리키는 모델에서 이 순서로 첫 유일 칸을 키로 쓴다
-LOOKUP = {'qms.auditchecklist': 'name', 'qms.internalaudit': 'name'}  # 유일 칸이 없는 모델: 두 건 이상 맞으면 그 행 오류
+LOOKUP = {'qms.auditchecklist': 'name', 'qms.internalaudit': 'name', 'qms.qualityobjective': 'title'}  # 유일 칸이 없는 모델: 두 건 이상 맞으면 그 행 오류
 MATCH = {'core.codevalue': ('group', 'parent', 'code')}  # 최상위는 묶음+코드, 하위는 상위+코드가 유일(모델 조건)
 
 

@@ -65,8 +65,8 @@ def _containment_on_time(claim):
     return False if timezone.now() > claim.containment_due else None
 
 
-def monthly(months=6):
-    starts = month_starts(months)
+def monthly(months=6, today=None):
+    starts = month_starts(months, today)
     fpy = _first_pass()
     rows = []
     for i, start in enumerate(starts):
@@ -87,6 +87,11 @@ def monthly(months=6):
             'd3_on_time': 100 * sum(on_time) / len(on_time) if on_time else None,
         })
     return rows
+
+
+def value(key, month):
+    """그 달(월초) KPI 한 값(monthly 행 키). 값이 없으면 None."""
+    return monthly(1, month)[0][key]
 
 
 def pareto(months=6):
