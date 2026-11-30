@@ -1081,6 +1081,26 @@ try:
             ok, page_err = False, str(e)[:120]
         check('품질목표 기록 → 상태(미달)·월 실적 표', ok, page.url if ok else page_err)
 
+        # 교육·역량(H3): 만료된 역량 평가 → 역량 매트릭스 칸 「만료」, 교육 기록 → 참석자 표
+        tr_pk = manage('shell', '-c', (
+            "import datetime; from django.contrib.auth import get_user_model; from django.utils import timezone;"
+            "from core.models import Process; from qms.models import Competency, Training, TrainingAttendance;"
+            "t = timezone.localdate(); boss = get_user_model().objects.get(username='boss');"
+            "Competency.objects.create(employee=boss, skill='E2E 용접', level=3, assessed_on=t, assessor=boss,"
+            " valid_until=t - datetime.timedelta(days=1));"
+            "tr = Training.objects.create(title='E2E SPC 기초', held_on=t, hours=4, trainer='사내 강사');"
+            "TrainingAttendance.objects.create(training=tr, employee=boss, score=95, note='E2E 참석'); print(tr.pk)")).stdout.decode().split()[-1]
+        try:
+            page.goto('/app/skills')
+            page.get_by_text('E2E 용접').first.wait_for(timeout=5000)
+            page.get_by_text('3 만료', exact=True).first.wait_for(timeout=5000)
+            page.goto(f'/app/r/qms/training/{tr_pk}')
+            page.get_by_text('E2E 참석').first.wait_for(timeout=5000)
+            ok, page_err = True, ''
+        except Exception as e:
+            ok, page_err = False, str(e)[:120]
+        check('역량 매트릭스 만료 칸 · 교육 기록 참석자 표', ok, page.url if ok else page_err)
+
         # 사용자·조직도(W5·P4): 새 부서(오른쪽 창) → 새 사용자 → 관리자 비밀번호 확인 → 조직도 상자에 나타남
         try:
             page.goto('/app/users')

@@ -15,7 +15,7 @@ APP_PAGES = {'/admin/core/item/': '/app/items', '/admin/core/process/': '/app/pr
              # 옛 서버 화면 → 같은 일을 하는 새 화면 (옛 주소는 새 화면으로 넘어간다)
              '/todo/': '/app/todo', '/overview/': '/app/overview', '/inspect/': '/app/inspect', '/ledger/': '/app/ledger', '/documents/': '/app/documents', '/import/': '/app/import',
              '/trace/': '/app/trace', '/memo/inbox/': '/app/memos', '/nc/new/': '/app/nc-new',
-             '/kpi/': '/app/kpi', '/suppliers/': '/app/suppliers', '/audit-pack/': '/app/audit-pack', '/clauses/': '/app/clauses',
+             '/kpi/': '/app/kpi', '/suppliers/': '/app/suppliers', '/audit-pack/': '/app/audit-pack', '/clauses/': '/app/clauses', '/skills/': '/app/skills',
              '/memo/new/': '/app/memos', '/admin/core/moduleswitch/': '/app/modules',
              '/admin/auth/user/': '/app/users'}
 
@@ -105,7 +105,10 @@ NAV = [
                    ('계측기 관리', 'admin:qms_gauge_changelist', 'qms.view_gauge'),
                    ('교정 이력', 'admin:qms_gaugecalibration_changelist', 'qms.view_gaugecalibration'),
                    ('측정시스템 분석(MSA)', 'admin:qms_msastudy_changelist', 'qms.view_msastudy'),
-                   ('검사원 자격', 'admin:qms_qualification_changelist', 'qms.view_qualification')]),
+                   ('검사원 자격', 'admin:qms_qualification_changelist', 'qms.view_qualification'),
+                   ('교육 이력', 'admin:qms_training_changelist', 'qms.view_training'),
+                   ('역량 평가', 'admin:qms_competency_changelist', 'qms.view_competency'),
+                   ('역량 매트릭스', 'skills', 'qms.view_competency')]),
     ('품질보증 및 개선', [('부적합(NCR)', 'admin:core_nonconformance_changelist', 'core.view_nonconformance'),
                     ('부적합 등록', 'nc_quick', 'core.add_nonconformance'),
                     ('보류', 'admin:core_hold_changelist', 'core.view_hold'),

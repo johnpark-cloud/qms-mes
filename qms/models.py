@@ -1653,6 +1653,99 @@ class ObjectiveResult(models.Model):
         super().save(*args, **kwargs)
 
 
+# ---------- 교육·역량 (ISO 9001 7.2, IATF 16949 7.2.1~7.2.4) ----------
+
+class Training(models.Model):
+    """교육 실시 기록. 참석자와 평가 점수는 하위 표(참석자)로 남긴다. 검사원 자격은 Qualification이 따로 맡는다."""
+    JOB, QUALITY, SAFETY, OUTSIDE = 'JOB', 'QUALITY', 'SAFETY', 'OUTSIDE'
+    KIND_CHOICES = [(JOB, '직무(OJT)'), (QUALITY, '품질'), (SAFETY, '안전'), (OUTSIDE, '외부 교육')]
+
+    title = models.CharField('교육명', max_length=200)
+    kind = models.CharField('구분', max_length=8, choices=KIND_CHOICES, default=JOB)
+    held_on = models.DateField('실시일')
+    hours = models.DecimalField('시간', max_digits=5, decimal_places=1)
+    trainer = models.CharField('강사', max_length=100)
+    content = models.TextField('내용', blank=True)
+    record = models.FileField('교육 자료', upload_to='training/%Y/', blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '교육'
+        ordering = ['-held_on', '-pk']
+
+    def __str__(self):
+        return f'{self.held_on} {self.title}'
+
+
+class TrainingAttendance(models.Model):
+    """교육 참석자와 평가(점수 0~100, 합격·불합격). 평가가 없는 교육은 점수를 비운다."""
+    PASS, FAIL = 'PASS', 'FAIL'
+    RESULT_CHOICES = [(PASS, '합격'), (FAIL, '불합격')]
+
+    training = models.ForeignKey(Training, on_delete=models.CASCADE, related_name='attendees', verbose_name='교육')
+    employee = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+', verbose_name='참석자')
+    score = models.PositiveSmallIntegerField('점수', null=True, blank=True)
+    result = models.CharField('평가', max_length=4, choices=RESULT_CHOICES, default=PASS)
+    note = models.CharField('비고', max_length=200, blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '교육 참석자'
+        ordering = ['training', 'pk']
+        constraints = [models.UniqueConstraint(fields=['training', 'employee'], name='training_attendee')]
+
+    def __str__(self):
+        return f'{self.training} · {self.employee}'
+
+    def clean(self):
+        if self.score is not None and not 0 <= self.score <= 100:
+            raise ValidationError({'score': '점수는 0~100 사이로 적어 주세요.'})
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        super().save(*args, **kwargs)
+
+
+class Competency(models.Model):
+    """역량 평가 한 건(역량 매트릭스의 한 칸). 공정 또는 기술 하나에 대한 수준 1~4(1 교육 중, 2 감독하에 작업, 3 단독 작업,
+    4 교육 가능). 같은 사람·같은 칸은 가장 최근 평가가 유효하다. 유효기한이 있으면 30일 전부터 할 일에 띄운다."""
+    LEVEL_CHOICES = [(1, '1 교육 중'), (2, '2 감독하에 작업'), (3, '3 단독 작업'), (4, '4 교육 가능')]
+
+    employee = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='competencies',
+                                 verbose_name='작업자')
+    process = models.ForeignKey('core.Process', on_delete=models.PROTECT, null=True, blank=True, related_name='+',
+                                verbose_name='공정')
+    skill = models.CharField('기술', max_length=100, blank=True, help_text='공정이 아닌 역량(예: 용접, 지게차, 측정기 사용)')
+    level = models.PositiveSmallIntegerField('수준', choices=LEVEL_CHOICES)
+    assessed_on = models.DateField('평가일')
+    assessor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+', verbose_name='평가자')
+    valid_until = models.DateField('유효기한', null=True, blank=True)
+    basis = models.CharField('근거', max_length=200, blank=True, help_text='예: OJT 40시간 이수, 실기 평가 합격')
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '역량 평가'
+        ordering = ['-assessed_on', '-pk']
+
+    def __str__(self):
+        return f'{self.employee} {self.column} 수준 {self.level}'
+
+    @property
+    def column(self):
+        return self.skill.strip() or (self.process.name if self.process_id else '')
+
+    def clean(self):
+        if not (self.process_id or self.skill.strip()):
+            raise ValidationError('공정 또는 기술 중 하나를 적어 주세요.')
+        if self.level is not None and not 1 <= self.level <= 4:
+            raise ValidationError({'level': '수준은 1~4 사이로 적어 주세요.'})
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        self.skill = self.skill.strip()
+        super().save(*args, **kwargs)
+
+
 # ---------- 보고서 ----------
 
 USER_FIELDS = {'username', 'first_name', 'last_name', 'get_full_name'}

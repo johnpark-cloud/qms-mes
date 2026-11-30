@@ -20,7 +20,7 @@ from core.rules import LOCKED_MSG
 from core.tests_import_log import temp_imports
 from core.tests_modules import force_off
 from qms.models import (AuditChecklist, ChangeRequest, Characteristic, Clause, Document, Gauge, InspectionSpec, InternalAudit, MsaStudy,
-                        QualityObjective, Standard)
+                        QualityObjective, Standard, Training)
 
 # 대상마다 한 행. 대상이 늘면 여기에 한 줄 더한다(test_every_target_has_sample).
 SAMPLES = {
@@ -49,6 +49,10 @@ SAMPLES = {
     'qms.qualityobjective': {'year': '2026', 'title': '클레임 줄이기', 'target': '2', 'unit': '건', 'direction': '이하',
                              'plan': '출하검사 강화', 'owner': 'kim', 'due_date': '2026-12-31'},
     'qms.objectiveresult': {'objective': '고객 불량 줄이기', 'month': '2026-11-01', 'actual': '80'},
+    'qms.training': {'title': 'SPC 기초', 'kind': '품질', 'held_on': '2026-11-20', 'hours': '4', 'trainer': '사내 강사'},
+    'qms.trainingattendance': {'training': '측정 기초', 'employee': 'kim', 'score': '90', 'result': '합격'},
+    'qms.competency': {'employee': 'kim', 'process': 'P10', 'level': '3', 'assessed_on': '2026-11-20', 'assessor': 'root',
+                       'valid_until': '2027-11-20', 'basis': '실기 평가'},
     'qms.risk': {'kind': 'RISK', 'title': '단일 공급사 의존', 'likelihood': '2', 'impact': '3'},
     'qms.certificate': {'standard': 'ISO9001', 'certifier': '인증기관', 'cert_no': 'C-9',
                         'issued_on': '2026-01-01', 'valid_until': '2029-01-01'},
@@ -104,6 +108,7 @@ class ImportTargetsTest(TestCase):
         Clause.objects.create(standard=Standard.objects.create(code='ISO9001', name='ISO 9001'), number='8.4', title='외부 제공')
         QualityObjective.objects.create(year=2026, title='고객 불량 줄이기', target=100, plan='출하검사 강화', owner=self.kim,
                                         due_date=timezone.localdate())
+        Training.objects.create(title='측정 기초', held_on=timezone.localdate(), hours=2, trainer='사내 강사')
 
     def profile(self, key, fields):
         cols = headers(targets()[key])

@@ -9,6 +9,7 @@ from core.models import EditRequest, Equipment, Hold, Nonconformance, PartnerCer
 from core.modules import active_set
 
 from . import spc
+from .training import latest_competencies
 from .models import (AuditFinding, Capa, Certificate, ChangeRequest, Characteristic, ControlPlan, CustomerClaim, DocumentRead, DocumentRevision, Gauge,
                      Inspection, InspectionSpec, InternalAudit, Memo, MsaStudy, PpapSubmission, Qualification, Risk, Scar)
 
@@ -20,7 +21,7 @@ DUE_MODULE = {
     'pending_specs': 'qms_inspection', 'pending_plans': 'qms_inspection', 'first_articles': 'qms_change',
     'pending_changes': 'qms_change', 'pending_docs': 'qms_document', 'unread_docs': 'qms_document', 'repeat_ncs': 'qms_capa',
     'equipment_pm': 'mes', 'certificates': 'qms_audit', 'sampling': 'qms_inspection', 'msa_rejects': 'qms_inspection',
-    'risks': 'qms_review',
+    'risks': 'qms_review', 'competencies': 'qms_training',
 }
 UNREAD_DAYS = 30  # 문서 열람 확인: 승인 뒤 이 기간 안의 최신본만 할 일에 띄운다(오래된 문서까지 쌓이지 않게)
 REPEAT_COUNT, REPEAT_DAYS = 3, 90  # 같은 품번·같은 부적합 유형이 90일 안에 CAPA 없이 3건이면 CAPA를 제안한다
@@ -69,6 +70,7 @@ def due_items(approver=False, user=None):
         'partner_certs': list(PartnerCertificate.objects.filter(partner__active=True, valid_until__lte=today + datetime.timedelta(days=30))
                               .select_related('partner')),
         'qualifications': expiring_qualifications(today),
+        'competencies': expiring_competencies(today),
         'certificates': expiring_certificates(today),
         'risks': list(Risk.objects.filter(closed_on__isnull=True, due_date__lte=today + datetime.timedelta(days=RISK_DAYS))
                       .select_related('owner').order_by('due_date', 'pk')),
@@ -203,6 +205,13 @@ def expiring_qualifications(today):
                 .select_related('user').order_by('valid_until', 'pk'))
 
 
+def expiring_competencies(today):
+    """30일 이내·만료된 역량 평가. 같은 작업자·같은 칸의 최신 평가만 본다(재평가하면 빠진다)."""
+    limit = today + datetime.timedelta(days=30)
+    return sorted((c for c in latest_competencies() if c.valid_until and c.valid_until <= limit),
+                  key=lambda c: (c.valid_until, c.pk))
+
+
 SAMPLING_ACTION = {'tighten': '샘플링 강화 검토', 'reduce': '샘플링 완화 검토'}
 
 
@@ -225,6 +234,7 @@ def digest(d):
         ('리스크·기회 대응 기한', [f'{r} · {r.owner or "담당 미지정"} · 기한 {r.due_date}' for r in d['risks']]),
         ('회사 인증서 만료', [f'{c} · {c.certifier} · {c.valid_until}' for c in d['certificates']]),
         ('검사원 자격 만료', [f'{q.user} · {q.get_inspection_type_display()} · {q.valid_until}' for q in d['qualifications']]),
+        ('역량 평가 만료', [f'{c.employee} · {c.column} · {c.valid_until}' for c in d['competencies']]),
         ('설비 예방보전', [f'{e} · 예방보전 기한 {e.next_pm}' for e in d['equipment_pm']]),
         ('샘플링 수준 조정 제안', [sampling_line(r) for r in d['sampling']]),
         ('MSA 부적합 계측기', [f'{m.gauge} · {m.get_kind_display()} {m.performed_on} 부적합 · 개선 후 다시 분석' for m in d['msa_rejects']]),

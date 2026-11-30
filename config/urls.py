@@ -41,6 +41,7 @@ urlpatterns = [
     path('suppliers/', core_views.go('/app/suppliers'), name='suppliers'),
     path('audit-pack/', core_views.go('/app/audit-pack'), name='audit_pack'),
     path('clauses/', core_views.go('/app/clauses'), name='clauses'),
+    path('skills/', core_views.go('/app/skills'), name='skills'),
     path('memo/new/', core_views.go('/app/memos'), name='memo_new'),
     path('memo/<int:pk>/edit/', core_views.go('/app/memos'), name='memo_edit'),
     path('memo/inbox/', core_views.go('/app/memos'), name='memo_inbox'),

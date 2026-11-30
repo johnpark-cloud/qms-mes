@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import analysis, audit, clauses, documents, forms, inspections, memos, plans, specs, views
+from . import analysis, audit, clauses, training, documents, forms, inspections, memos, plans, specs, views
 
 urlpatterns = [
     path('overview/', views.OverviewView.as_view()),
@@ -34,6 +34,7 @@ urlpatterns = [
     path('inspect/upload/template/', inspections.UploadTemplateView.as_view()),
     path('documents/matrix/', documents.DocMatrixView.as_view()),
     path('clauses/matrix/', clauses.ClauseMatrixView.as_view()),
+    path('training/matrix/', training.SkillMatrixView.as_view()),
     path('clauses/certificate-read/', clauses.CertificateReadView.as_view()),
     path('clauses/evidence-zip/', clauses.ClauseEvidenceZipView.as_view()),
     path('forms/<int:pk>/', forms.FormLedgerView.as_view()),

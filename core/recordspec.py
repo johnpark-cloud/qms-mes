@@ -505,6 +505,39 @@ SPECS = {
         order=('-month', 'pk'),
         edit=('actual', 'note'),
         create=('objective', 'month', 'actual', 'note')),
+    # 교육·역량(H3, IATF 7.2): 교육 이력 + 참석자, 역량 평가(수준 1~4·유효기한). 매트릭스는 /app/skills
+    'qms.training': Spec(
+        sections=(('교육', ('title', 'kind', 'held_on', 'hours', 'trainer')), ('내용·기록', ('content', 'record'))),
+        fields=('title', 'kind', 'held_on', 'hours', 'trainer', 'content', 'record'),
+        columns=('held_on', 'title', 'kind', 'hours', 'trainer'),
+        search=('title', 'trainer', 'content'),
+        children=(Child('attendees', '참석자', ('employee', 'score', 'result', 'note'), ('pk',)),),
+        side=('relations', 'files', 'history'),
+        order=('-held_on', '-pk'),
+        edit=('title', 'kind', 'held_on', 'hours', 'trainer', 'content'),
+        create=('title', 'kind', 'held_on', 'hours', 'trainer', 'content')),
+    'qms.trainingattendance': Spec(
+        fields=('training', 'employee', 'score', 'result', 'note'),
+        columns=('training', 'employee', 'score', 'result'),
+        search=('training__title', 'employee__username', 'employee__first_name'),
+        side=('relations', 'history'),
+        order=('-training__held_on', 'pk'),
+        edit=('score', 'note'),  # result는 판정 칸(SIGN_FIELDS) — 등록·관리 화면에서만
+        create=('training', 'employee', 'score', 'result', 'note')),
+    'qms.competency': Spec(
+        sections=(('역량', ('employee', 'process', 'skill', 'level')), ('평가', ('assessed_on', 'assessor', 'valid_until', 'basis'))),
+        fields=('employee', 'process', 'skill', 'level', 'assessed_on', 'assessor', 'valid_until', 'basis'),
+        columns=('employee', 'process', 'skill', 'level', 'assessed_on', 'valid_until'),
+        search=('employee__username', 'employee__first_name', 'employee__last_name', 'skill', 'basis'),
+        tabs=(('valid', '유효', lambda qs: qs.filter(models.Q(valid_until__isnull=True) | models.Q(valid_until__gte=_today()))),
+              ('soon', '만료 임박', lambda qs: qs.filter(valid_until__gte=_today(),
+                                                       valid_until__lte=_today() + datetime.timedelta(days=30))), ALL,
+              ('expired', '만료', lambda qs: qs.filter(valid_until__lt=_today()))),
+        overdue='expired',
+        side=('relations', 'history'),
+        order=('-assessed_on', '-pk'),
+        edit=('level', 'assessed_on', 'assessor', 'valid_until', 'basis'),
+        create=('employee', 'process', 'skill', 'level', 'assessed_on', 'assessor', 'valid_until', 'basis')),
     # 작업지시·실적·출하(REC-11): LOT·작업지시·공정 같은 외래키는 관리 화면에서만 — 보류·4M 인터록(모델 clean/save)이 그대로 막는다.
     # 새 등록도 관리 화면 추가 폼. 기록 화면은 수량·납기 정정만(모델 clean: 양품+불량 ≤ 투입, 이전 공정 실적)
     'core.workorder': Spec(

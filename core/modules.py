@@ -43,6 +43,8 @@ MODULES = {
     'qms_kpi': Module('품질 KPI', (), ('kpi/', 'api/qms/kpi/')),
     'qms_review': Module('경영검토·리스크', ('qms.managementreview', 'qms.managementreviewaction', 'qms.risk',
                                                  'qms.qualityobjective', 'qms.objectiveresult')),
+    'qms_training': Module('교육·역량', ('qms.training', 'qms.trainingattendance', 'qms.competency'),
+                           ('skills/', 'api/qms/training/')),
 }
 
 BASE_MODELS = (

@@ -21,7 +21,8 @@ from core.rules import child_editable
 from .models import (AuditChecklist, AuditFinding, AuditItem, Capa, Certificate, ChangeRequest, Characteristic, Clause, ClauseDocument, ControlPlan,
                      ControlPlanLine, CustomerClaim, CustomerRule, Document, DocumentForm, DocumentRevision, FormRecord, Evidence, ExcelTemplate, Gauge,
                      GaugeCalibration, MsaStudy,
-                     Inspection, InspectionSpec, InternalAudit, ManagementReview, ManagementReviewAction, Measurement, Memo, MemoPhoto, PpapElement, PpapSubmission, ObjectiveResult, Qualification, QualityObjective, Risk, Scar, Standard)
+                     Inspection, InspectionSpec, InternalAudit, ManagementReview, ManagementReviewAction, Measurement, Memo, MemoPhoto, PpapElement, PpapSubmission, ObjectiveResult, Qualification, QualityObjective, Risk, Scar, Standard,
+                     Competency, Training, TrainingAttendance)
 from .rules import NotApproved, make_specs_from_plan, new_spec_revision
 from .similar import similar_html
 
@@ -422,6 +423,34 @@ class ObjectiveResultAdmin(BaseAdmin):
     list_display = ['objective', 'month', 'actual', 'note']
     list_filter = ['month']
     search_fields = ['objective__title']
+
+
+class TrainingAttendanceInline(admin.TabularInline):
+    model = TrainingAttendance
+    extra = 1
+    fields = ['employee', 'score', 'result', 'note']
+
+
+@admin.register(Training)
+class TrainingAdmin(BaseAdmin):
+    list_display = ['held_on', 'title', 'kind', 'hours', 'trainer']
+    list_filter = ['kind', 'held_on']
+    search_fields = ['title', 'trainer', 'content']
+    inlines = [TrainingAttendanceInline]
+
+
+@admin.register(TrainingAttendance)
+class TrainingAttendanceAdmin(BaseAdmin):
+    list_display = ['training', 'employee', 'score', 'result']
+    list_filter = ['result']
+    search_fields = ['training__title', 'employee__username', 'employee__first_name']
+
+
+@admin.register(Competency)
+class CompetencyAdmin(BaseAdmin):
+    list_display = ['employee', 'process', 'skill', 'level', 'assessed_on', 'assessor', 'valid_until']
+    list_filter = ['level', 'process']
+    search_fields = ['employee__username', 'employee__first_name', 'skill', 'basis']
 
 
 @admin.register(CustomerRule)

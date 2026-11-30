@@ -80,6 +80,12 @@ class RecordsApiTest(TestCase):
         qo = QualityObjective.objects.create(year=today.year, title='고객 불량 줄이기', target=100, plan='출하검사 강화', owner=self.root,
                                              due_date=today)
         ObjectiveResult.objects.create(objective=qo, month=today, actual=80)
+        from core.models import Process
+        from qms.models import Competency, Training, TrainingAttendance
+        tr = Training.objects.create(title='SPC 기초', held_on=today, hours=4, trainer='사내 강사')
+        TrainingAttendance.objects.create(training=tr, employee=self.root, score=90)
+        Competency.objects.create(employee=self.root, process=Process.objects.get_or_create(code='P-TR', name='교육 공정')[0], level=3,
+                                  assessed_on=today, assessor=self.root, valid_until=today)
         from qms.models import DocumentForm, FormRecord
         f = DocumentForm.objects.create(document=self.doc, code='QP-01-01', name='검사 의뢰서', direction=DocumentForm.IN)
         FormRecord.objects.create(form=f, author=self.root)
