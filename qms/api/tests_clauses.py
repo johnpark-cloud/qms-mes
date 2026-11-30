@@ -192,6 +192,60 @@ class CertificateReadTest(TestCase):
         self.assertEqual(d, {'standard': str(self.iatf.pk), 'cert_no': 'IATF0412345', 'certifier': 'DNV Business Assurance',
                              'scope': 'Manufacture of brake pads', 'issued_on': '2025-01-15', 'valid_until': '2028-01-14'})
 
+    def test_reads_column_layout_labels_above_values(self):
+        """DNV식: 한 줄에 라벨 여러 개, 아랫줄에 같은 x로 값. 「Place and date」는 발행일, 「For the issuing office」는 기관."""
+        from personal.tests_pdf import make_pdf
+        pdf = make_pdf([(200, 760, 'CERTIFICATE'),
+                        (59, 720, 'Certificate no'), (110, 720, '.'), (112, 720, ':'),
+                        (209, 720, 'Initial certification date:'), (368, 720, 'Valid:'),
+                        (59, 705, 'C123456'), (209, 705, '29 September 2025'),
+                        (368, 705, '09 October 2026 – 28 September 2028'),
+                        (60, 680, 'has been found to conform to the Quality Management System standard:'),
+                        (60, 665, 'ISO 9001:2015'),
+                        (60, 640, 'This certificate is valid for the following scope:'),
+                        (60, 625, 'Design and Manufacture of Battery Pack .'),
+                        (60, 600, 'Place and date:'), (376, 600, 'For the issuing office:'),
+                        (60, 585, 'Barendrecht, 09 October 2026'), (376, 585, 'DNV - Business Assurance')])
+        d = self.post(pdf).json()
+        self.assertEqual(d, {'standard': str(self.iso.pk), 'cert_no': 'C123456', 'certifier': 'DNV - Business Assurance',
+                             'scope': 'Design and Manufacture of Battery Pack.', 'issued_on': '2026-10-09',
+                             'valid_until': '2028-09-28'})
+
+    def test_reads_lrqa_style_korean_and_english(self):
+        """LRQA식: 만기일자·Approval number, 띄어 쓴 번호(AS9 100 – 000…), 「적용범위는 다음과 같습니다:」 뒤 여러 줄 범위."""
+        from personal.tests_pdf import make_pdf
+        as9100 = Standard.objects.create(code='AS9100:2016', name='AS 9100', kind=Standard.CERT)
+        ko = make_pdf([(50, 760, '현재 발행일자: 2025 년 12 월 16 일'), (300, 760, '최초 승인일자:'),
+                       (300, 745, 'AS9100 -2022 년 12 월 16 일'),
+                       (50, 730, '인증 만기일자: 2028 년 12 월 15 일'),
+                       (50, 715, '인증서 식별번호: 10700001'),
+                       (50, 690, 'AS9100D ( EN 910 0:2018 과 기술적으로 동등함)'),
+                       (50, 670, '인증 번호: AS9 100 – 00012345'),
+                       (50, 650, '이 경영시스템의 적용범위는 다음과 같습니다:'),
+                       (50, 635, 'CNC , MCT 를 이용한 항공우주 및 산업용 저합금강 , 구조 부품'),
+                       (50, 620, '제작 . 배터리 팩 및 배터리 관리 시스템 설계 및 제작 .'),
+                       (50, 590, 'Signer Name'),
+                       (50, 560, 'Issued by: LRQA Korea Limited')])
+        self.assertEqual(self.post(ko).json(), {
+            'standard': str(as9100.pk), 'cert_no': 'AS9100-00012345', 'certifier': 'LRQA Korea Limited',
+            'scope': 'CNC, MCT 를 이용한 항공우주 및 산업용 저합금강, 구조 부품 제작. 배터리 팩 및 배터리 관리 시스템 설계 및 제작.',
+            'issued_on': '2025-12-16', 'valid_until': '2028-12-15'})
+        en = make_pdf([(50, 760, 'Issue date: 16 December 2025'), (300, 760, 'Original approval(s):'),
+                       (50, 745, 'Expiry date: 15 December 2028'),
+                       (50, 730, 'Certificate identity number: 10700002'),
+                       (50, 700, 'AS9100D (technically equivalent to EN 9100:2018)'),
+                       (50, 680, 'Approval number(s): AS9 100 – 00012345'),
+                       (50, 660, 'The scope of this approval is applicable to:'),
+                       (50, 645, 'Manufacture of actuator, structure parts by CNC, MCT in low alloy steel'),
+                       (50, 630, 'for aerospace and industries. Design of battery pack.'),
+                       (50, 600, 'Signer Name'),
+                       (50, 570, 'Issued by: LRQA Limited')])
+        d = self.post(en).json()
+        self.assertEqual((d['cert_no'], d['certifier'], d['issued_on'], d['valid_until']),
+                         ('AS9100-00012345', 'LRQA Limited', '2025-12-16', '2028-12-15'))
+        self.assertEqual(d['scope'], 'Manufacture of actuator, structure parts by CNC, MCT in low alloy steel '
+                                     'for aerospace and industries. Design of battery pack.')
+
     def test_missing_fields_are_null(self):
         from personal.tests_pdf import make_pdf
         d = self.post(make_pdf([(50, 700, '회의록 2026-01-05')])).json()
