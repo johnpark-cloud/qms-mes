@@ -46,7 +46,7 @@ class ClauseMatrixTest(TestCase):
 
     def test_matrix_status_per_clause(self):
         d = self.c.get(URL).json()
-        self.assertEqual(d['standards'], [{'id': self.iso.pk, 'code': 'ISO9001:2015', 'name': 'ISO 9001'}])
+        self.assertEqual(d['standards'], [{'id': self.iso.pk, 'code': 'ISO9001:2015', 'name': 'ISO 9001', 'kind': 'CERT'}])
         rows = {r['number']: r for r in d['clauses']}
         self.assertEqual(list(rows), ['7.1.5', '8.3', '8.4', '8.5.1', '8.6'])  # 조항 번호 순(숫자 기준)
         self.assertEqual(rows['7.1.5']['status'], '충족')  # 관찰(OBS)은 열린 지적으로 세지 않는다
@@ -102,3 +102,46 @@ class ClauseRulesTest(TestCase):
         self.assertEqual(find('ISO9001:2015 / 8.4', {}), c.pk)
         with self.assertRaises(ValidationError):
             find('8.4', {})  # 규격 코드 없이는 못 찾는다
+
+
+class CertificateTest(TestCase):
+    """심사 대응(C2): 회사 인증서. 만료 90일 전부터 할 일에 띄우고, 같은 규격에 갱신 인증서가 있으면 뺀다."""
+
+    def setUp(self):
+        self.today = datetime.date.today()
+        self.iso = Standard.objects.create(code='ISO9001:2015', name='ISO 9001', kind=Standard.CERT)
+        self.iatf = Standard.objects.create(code='IATF16949:2016', name='IATF 16949', kind=Standard.CERT)
+
+    def cert(self, std, days, no):
+        from qms.models import Certificate
+        return Certificate.objects.create(standard=std, certifier='인증기관', cert_no=no, scope='자동차 부품 제조',
+                                          issued_on=self.today - datetime.timedelta(days=1000),
+                                          valid_until=self.today + datetime.timedelta(days=days))
+
+    def test_rules(self):
+        from qms.models import Certificate
+        with self.assertRaises(ValidationError):  # 유효기간이 발행일보다 앞일 수 없다
+            Certificate(standard=self.iso, certifier='a', cert_no='1', issued_on=self.today,
+                        valid_until=self.today - datetime.timedelta(days=1)).full_clean()
+        law = Standard.objects.create(code='산안법', name='산업안전보건법', kind=Standard.LAW)
+        with self.assertRaises(ValidationError):  # 인증서는 인증 규격에만
+            Certificate(standard=law, certifier='a', cert_no='1', issued_on=self.today, valid_until=self.today).full_clean()
+
+    def test_expiring_in_due_items(self):
+        from qms.due import digest, due_items
+        near = self.cert(self.iso, 89, 'ISO-1')
+        self.cert(self.iatf, 91, 'IATF-1')
+        self.cert(self.iatf, -10, 'IATF-0')  # 만료됐지만 갱신본(IATF-1)이 있으면 뺀다
+        d = due_items()
+        self.assertEqual(d['certificates'], [near])
+        self.assertIn('회사 인증서 만료', [t for t, _ in digest(d)])
+
+    def test_matrix_shows_current_certificate(self):
+        self.cert(self.iso, -400, 'OLD')
+        cur = self.cert(self.iso, 100, 'ISO-2')
+        boss = User.objects.create_superuser('boss', password='x')
+        c = APIClient()
+        c.force_login(boss)
+        got = c.get(URL, {'standard': self.iso.pk}).json()['certificate']
+        self.assertEqual(got, {'id': cur.pk, 'cert_no': 'ISO-2', 'certifier': '인증기관', 'valid_until': str(cur.valid_until),
+                               'days': 100, 'url': f'/app/r/qms/certificate/{cur.pk}'})

@@ -46,6 +46,8 @@ SAMPLES = {
     'qms.internalaudit': {'name': 'IA-9', 'kind': '내부(1자)', 'planned_date': '2026-12-01', 'auditor': '홍길동',
                           'checklist': 'CL-A'},
     'qms.auditfinding': {'audit': 'IA-1', 'grade': '관찰', 'description': '기록 누락'},
+    'qms.certificate': {'standard': 'ISO9001', 'certifier': '인증기관', 'cert_no': 'C-9',
+                        'issued_on': '2026-01-01', 'valid_until': '2029-01-01'},
     'qms.auditchecklist': {'name': 'CL-B'},
     'qms.audititem': {'checklist': 'CL-A', 'clause': '7.1.5', 'requirement': '계측기 관리'},
     'qms.standard': {'code': 'IATF16949', 'name': 'IATF 16949', 'kind': '인증 규격'},

@@ -18,7 +18,7 @@ from core.records import can_edit_locked
 from core.relations import trace_url
 from core.rules import child_editable
 
-from .models import (AuditChecklist, AuditFinding, AuditItem, Capa, ChangeRequest, Characteristic, Clause, ClauseDocument, ControlPlan,
+from .models import (AuditChecklist, AuditFinding, AuditItem, Capa, Certificate, ChangeRequest, Characteristic, Clause, ClauseDocument, ControlPlan,
                      ControlPlanLine, CustomerClaim, CustomerRule, Document, DocumentForm, DocumentRevision, FormRecord, Evidence, ExcelTemplate, Gauge,
                      GaugeCalibration, MsaStudy,
                      Inspection, InspectionSpec, InternalAudit, ManagementReview, ManagementReviewAction, Measurement, Memo, MemoPhoto, PpapElement, PpapSubmission, Qualification, Scar, Standard)
@@ -657,6 +657,13 @@ class StandardAdmin(BaseAdmin):
     list_filter = ['kind']
     search_fields = ['code', 'name']
     inlines = [ClauseInline]
+
+
+@admin.register(Certificate)
+class CertificateAdmin(BaseAdmin):
+    list_display = ['standard', 'cert_no', 'certifier', 'issued_on', 'valid_until']
+    list_filter = ['standard']
+    search_fields = ['cert_no', 'certifier', 'standard__code']
 
 
 class ClauseDocumentInline(admin.TabularInline):

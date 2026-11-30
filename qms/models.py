@@ -1143,6 +1143,33 @@ class ClauseDocument(models.Model):
         return f'{self.clause} · {self.document}'
 
 
+class Certificate(models.Model):
+    """회사가 받은 인증서(ISO 9001·IATF 16949 등). 갱신하면 새 인증서를 등록하고 옛 것은 이력으로 남긴다."""
+    standard = models.ForeignKey(Standard, on_delete=models.PROTECT, related_name='certificates', verbose_name='규격',
+                                 limit_choices_to={'kind': Standard.CERT})
+    certifier = models.CharField('인증기관', max_length=100)
+    cert_no = models.CharField('인증서 번호', max_length=60)
+    scope = models.CharField('인증 범위', max_length=300, blank=True)
+    issued_on = models.DateField('발행일')
+    valid_until = models.DateField('유효기한')
+    file = models.FileField('인증서 파일', upload_to='certificates/%Y/', blank=True)
+    note = models.CharField('비고', max_length=200, blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '회사 인증서'
+        ordering = ['-valid_until', '-pk']
+
+    def __str__(self):
+        return f'{self.standard} {self.cert_no}'
+
+    def clean(self):
+        if self.standard_id and self.standard.kind != Standard.CERT:
+            raise ValidationError({'standard': '인증서는 「인증 규격」 구분의 규격에만 등록합니다.'})
+        if self.issued_on and self.valid_until and self.valid_until < self.issued_on:
+            raise ValidationError({'valid_until': '유효기한이 발행일보다 앞설 수 없습니다.'})
+
+
 class AuditChecklist(models.Model):
     name = models.CharField('체크리스트', max_length=200, help_text='예: 고객사 QSA 2026, IATF 16949 내부심사')
     standard = models.CharField('규격', max_length=100, blank=True)

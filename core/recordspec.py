@@ -375,7 +375,8 @@ SPECS = {
         fields=('code', 'name', 'kind', 'partner', 'edition_date'),
         columns=('code', 'name', 'kind', 'partner', 'edition_date'),
         search=('code', 'name'),
-        children=(Child('clauses', '조항', ('number', 'title', 'applicable', 'owner_dept'), ('sort', 'number')),),
+        children=(Child('clauses', '조항', ('number', 'title', 'applicable', 'owner_dept'), ('sort', 'number')),
+                  Child('certificates', '회사 인증서', ('cert_no', 'certifier', 'valid_until', 'file'), ('-valid_until', '-pk'))),
         side=('relations', 'files', 'history'),
         order=('code',),
         edit=('name', 'kind', 'partner', 'edition_date'),
@@ -399,6 +400,21 @@ SPECS = {
         order=('clause__standard__code', 'clause__number'),
         edit=('note',),
         create=('clause', 'document', 'note')),
+    # 심사 대응(C2): 갱신하면 새 인증서를 등록한다(옛 것은 이력). 만료 90일 전부터 할 일에 뜬다
+    'qms.certificate': Spec(
+        fields=('standard', 'certifier', 'cert_no', 'scope', 'issued_on', 'valid_until', 'file', 'note'),
+        columns=('standard', 'cert_no', 'certifier', 'valid_until'),
+        search=('cert_no', 'certifier', 'standard__code'),
+        tabs=(('valid', '유효', lambda qs: qs.filter(valid_until__gte=_today())),
+              ('soon', '만료 임박', lambda qs: qs.filter(valid_until__gte=_today(),
+                                                       valid_until__lte=_today() + datetime.timedelta(days=90))), ALL,
+              ('expired', '만료', lambda qs: qs.filter(valid_until__lt=_today()))),
+        overdue='expired',
+        side=('relations', 'files', 'history'),
+        order=('-valid_until', '-pk'),
+        edit=('certifier', 'cert_no', 'scope', 'issued_on', 'valid_until', 'file', 'note'),
+        create=('standard', 'certifier', 'cert_no', 'scope', 'issued_on', 'valid_until', 'file', 'note'),
+        sections=(('인증 내용', ('standard', 'certifier', 'cert_no', 'scope')), ('유효·파일', ('issued_on', 'valid_until', 'file', 'note')))),
     # 제출일·고객 승인일(PSW 승인 후 기록 칸)은 승인 후 잠금 때문에 승인 뒤에는 관리 화면에서
     'qms.ppapsubmission': Spec(
         fields=('item', 'customer', 'partner', 'level', 'reason', 'due_date', 'submitted_at', 'customer_approved_at',

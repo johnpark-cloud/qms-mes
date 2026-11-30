@@ -9,7 +9,7 @@ from core.models import EditRequest, Equipment, Hold, Nonconformance, PartnerCer
 from core.modules import active_set
 
 from . import spc
-from .models import (AuditFinding, Capa, ChangeRequest, Characteristic, ControlPlan, CustomerClaim, DocumentRead, DocumentRevision, Gauge,
+from .models import (AuditFinding, Capa, Certificate, ChangeRequest, Characteristic, ControlPlan, CustomerClaim, DocumentRead, DocumentRevision, Gauge,
                      Inspection, InspectionSpec, InternalAudit, Memo, MsaStudy, PpapSubmission, Qualification, Scar)
 
 
@@ -19,7 +19,7 @@ DUE_MODULE = {
     'ppaps': 'qms_ppap', 'pending_ppaps': 'qms_ppap', 'gauges': 'qms_inspection', 'qualifications': 'qms_inspection', 'spc_alarms': 'qms_inspection',
     'pending_specs': 'qms_inspection', 'pending_plans': 'qms_inspection', 'first_articles': 'qms_change',
     'pending_changes': 'qms_change', 'pending_docs': 'qms_document', 'unread_docs': 'qms_document', 'repeat_ncs': 'qms_capa',
-    'equipment_pm': 'mes', 'sampling': 'qms_inspection', 'msa_rejects': 'qms_inspection',
+    'equipment_pm': 'mes', 'certificates': 'qms_audit', 'sampling': 'qms_inspection', 'msa_rejects': 'qms_inspection',
 }
 UNREAD_DAYS = 30  # 문서 열람 확인: 승인 뒤 이 기간 안의 최신본만 할 일에 띄운다(오래된 문서까지 쌓이지 않게)
 REPEAT_COUNT, REPEAT_DAYS = 3, 90  # 같은 품번·같은 부적합 유형이 90일 안에 CAPA 없이 3건이면 CAPA를 제안한다
@@ -68,6 +68,7 @@ def due_items(approver=False, user=None):
         'partner_certs': list(PartnerCertificate.objects.filter(partner__active=True, valid_until__lte=today + datetime.timedelta(days=30))
                               .select_related('partner')),
         'qualifications': expiring_qualifications(today),
+        'certificates': expiring_certificates(today),
         'equipment_pm': equipment_pm(today),
         'sampling': sampling_suggestions(now),
         'msa_rejects': msa_rejects(),
@@ -178,6 +179,17 @@ def equipment_pm(today):
     return sorted(rows, key=lambda e: (e.next_pm, e.pk))
 
 
+CERT_DAYS = 90  # 회사 인증서: 갱신 심사 일정을 잡을 수 있게 만료 90일 전부터 띄운다
+
+
+def expiring_certificates(today):
+    """90일 이내·만료된 회사 인증서. 같은 규격에 더 늦게 끝나는 인증서(갱신본)가 있으면 뺀다."""
+    limit = today + datetime.timedelta(days=CERT_DAYS)
+    renewed = Certificate.objects.filter(standard=OuterRef('standard'), valid_until__gt=OuterRef('valid_until'))
+    return list(Certificate.objects.filter(valid_until__lte=limit).exclude(Exists(renewed))
+                .select_related('standard').order_by('valid_until', 'pk'))
+
+
 def expiring_qualifications(today):
     """30일 이내·만료된 검사원 자격. 같은 검사원·구분에 더 늦게 끝나는 자격(갱신)이 있으면 뺀다."""
     limit = today + datetime.timedelta(days=30)
@@ -206,6 +218,7 @@ def digest(d):
         ('CAPA', [f'{c} · {c.owner} · {c.status} · 기한 {c.due_date}' for c in d['capas']]),
         ('계측기 교정', [f'{g} · 교정 기한 {g.next_due}' for g in d['gauges']]),
         ('공급자 인증 만료', [f'{c.partner} · {c.get_standard_display()} · {c.valid_until}' for c in d['partner_certs']]),
+        ('회사 인증서 만료', [f'{c} · {c.certifier} · {c.valid_until}' for c in d['certificates']]),
         ('검사원 자격 만료', [f'{q.user} · {q.get_inspection_type_display()} · {q.valid_until}' for q in d['qualifications']]),
         ('설비 예방보전', [f'{e} · 예방보전 기한 {e.next_pm}' for e in d['equipment_pm']]),
         ('샘플링 수준 조정 제안', [sampling_line(r) for r in d['sampling']]),

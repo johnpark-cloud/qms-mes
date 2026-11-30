@@ -865,21 +865,25 @@ try:
             "s = Standard.objects.create(code='E2E-ISO', name='E2E 인증 규격');"
             "Clause.objects.create(standard=s, number='8.4', title='E2E 외부 제공');"
             "c = Clause.objects.create(standard=s, number='7.1.5', title='E2E 측정 자원');"
-            "ClauseDocument.objects.create(clause=c, document=Document.objects.create(number='E2E-QP-71', title='E2E 계측기 절차'))"))
+            "ClauseDocument.objects.create(clause=c, document=Document.objects.create(number='E2E-QP-71', title='E2E 계측기 절차'));"
+            "import datetime; from qms.models import Certificate; t = datetime.date.today();"
+            "Certificate.objects.create(standard=s, certifier='E2E 인증원', cert_no='E2E-C-1', issued_on=t, valid_until=t + datetime.timedelta(days=30))"))
         try:
             page.goto('/app/clauses')
             page.locator('.ant-table-row', has_text='E2E 외부 제공').wait_for(timeout=8000)
             if os.environ.get('E2E_SHOTS'):
                 page.screenshot(path=os.path.join(os.environ['E2E_SHOTS'], 'clauses.png'), full_page=True)
             menu = page.locator('.ant-menu-item-selected').first.inner_text().strip()
+            cert = page.locator('.ant-tag', has_text='E2E-C-1').inner_text().strip()  # 회사 인증서(C2) D-day
             page.locator('.ant-tag-checkable', has_text='빈칸').click()
             rows = page.locator('.ant-table-row').count()
             page.get_by_role('link', name='문서 연결', exact=True).click()
             page.wait_for_url(re.compile(r'/app/r/qms/clausedocument/new\?clause=\d+$'), timeout=8000)
-            ok, page_err = (menu, rows) == ('규격 조항 매트릭스', 1), f'메뉴 {menu!r} 줄 {rows}'
+            ok = (menu, rows) == ('규격 조항 매트릭스', 1) and 'D-30' in cert
+            page_err = f'메뉴 {menu!r} 줄 {rows} 인증서 {cert!r}'
         except Exception as e:
             ok, page_err = False, str(e)[:120]
-        check('규격 조항 매트릭스: 빈칸 거름 → 문서 연결', ok, page.url if ok else page_err)
+        check('규격 조항 매트릭스: 인증서 D-day·빈칸 거름 → 문서 연결', ok, page.url if ok else page_err)
 
         # 문서 체계(P6a): 부서별 결재서 × 입력·출력 양식 칩 → 대장 연결 칩을 누르면 관리대장(수입검사)
         manage('shell', '-c', (

@@ -35,7 +35,7 @@ MODULES = {
     'qms_ppap': Module('PPAP', ('qms.ppapsubmission', 'qms.ppapelement')),
     # 심사 발견사항이 CAPA를 외래키로 가리킨다
     'qms_audit': Module('심사', ('qms.internalaudit', 'qms.auditfinding', 'qms.auditchecklist', 'qms.audititem', 'qms.evidence',
-                         'qms.standard', 'qms.clause', 'qms.clausedocument'),
+                         'qms.standard', 'qms.clause', 'qms.clausedocument', 'qms.certificate'),
                         ('audit-pack/', 'api/qms/audit-pack/', 'clauses/', 'api/qms/clauses/'), requires=('qms_capa',)),
     'qms_document': Module('문서 관리', ('qms.document', 'qms.documentform', 'qms.formrecord', 'qms.documentrevision',
                                        'qms.documentread'),

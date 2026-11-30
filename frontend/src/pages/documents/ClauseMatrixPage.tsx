@@ -10,10 +10,11 @@ interface ClauseRow {
   owner_dept: string; documents: DocLink[]; evidences: number; open_findings: number; status: string
 }
 interface Matrix {
-  standards: { id: number; code: string; name: string }[]
+  standards: { id: number; code: string; name: string; kind: string }[]
   standard: number | null
   clauses: ClauseRow[]
   counts: Record<string, number>
+  certificate: { id: number; cert_no: string; certifier: string; valid_until: string; days: number; url: string } | null
 }
 
 const inApp = (url: string) => url.replace(/^\/app/, '')
@@ -32,6 +33,8 @@ export default function ClauseMatrixPage() {
   })
   const rows = (data?.clauses ?? []).filter((r) => !status || r.status === status)
   const picked = data?.standard
+  const cert = data?.certificate
+  const isCert = data?.standards.find((s) => s.id === picked)?.kind === 'CERT'
   return (
     <div>
       <h1 className="page-title">규격 조항 매트릭스</h1>
@@ -44,6 +47,14 @@ export default function ClauseMatrixPage() {
           onChange={(v) => { setStd(v); setStatus(undefined) }}
           options={(data?.standards ?? []).map((s) => ({ value: s.id, label: `${s.code} ${s.name}` }))}
         />
+        {cert && (
+          <Link to={inApp(cert.url)}>
+            <Tag color={cert.days < 0 ? 'red' : cert.days <= 90 ? 'orange' : 'green'}>
+              인증서 {cert.cert_no} · {cert.certifier} · {cert.valid_until} ({cert.days < 0 ? `만료 ${-cert.days}일` : `D-${cert.days}`})
+            </Tag>
+          </Link>
+        )}
+        {isCert && !cert && <Link to={`/r/qms/certificate/new?standard=${picked}`}><Button>인증서 등록</Button></Link>}
         {Object.entries(data?.counts ?? {}).map(([k, n]) => (
           <Tag.CheckableTag key={k} checked={status === k} onChange={(on) => setStatus(on ? k : undefined)}>
             {k} {n}

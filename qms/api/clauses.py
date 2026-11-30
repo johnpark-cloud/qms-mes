@@ -1,11 +1,12 @@
 """심사 대응(C1): 규격 조항 매트릭스. 조항마다 근거 문서·증적·열린 지적을 세어 심사 전에 빈 곳을 먼저 보인다."""
 from django.db.models import Count, Prefetch, Q
+from django.utils import timezone
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.api.permissions import require_perm
 from core.relations import record_url
-from qms.models import AuditFinding, Clause, ClauseDocument, Standard
+from qms.models import AuditFinding, Certificate, Clause, ClauseDocument, Standard
 
 STATUSES = ('빈칸', '근거 부족', '지적 있음', '충족', '적용 제외')
 # 열린 지적 = 중·경부적합 중 CAPA가 없거나 종결 전. 관찰·개선기회는 세지 않는다
@@ -50,5 +51,14 @@ class ClauseMatrixView(APIView):
                              'documents': [{'id': l.document_id, 'number': l.document.number, 'title': l.document.title,
                                             'url': record_url(l.document)} for l in c.documents.all()],
                              'evidences': c.n_ev, 'open_findings': c.n_open, 'status': status})
-        return Response({'standards': [{'id': s.pk, 'code': s.code, 'name': s.name} for s in standards],
-                         'standard': std.pk if std else None, 'clauses': rows, 'counts': counts})
+        return Response({'standards': [{'id': s.pk, 'code': s.code, 'name': s.name, 'kind': s.kind} for s in standards],
+                         'standard': std.pk if std else None, 'clauses': rows, 'counts': counts, 'certificate': _certificate(std)})
+
+
+def _certificate(std):
+    """규격의 지금 인증서(유효기한이 가장 늦은 것). 심사 전에 만료일을 같이 본다(C2)."""
+    c = Certificate.objects.filter(standard=std).first() if std else None  # ordering = 유효기한 늦은 순
+    if not c:
+        return None
+    return {'id': c.pk, 'cert_no': c.cert_no, 'certifier': c.certifier, 'valid_until': str(c.valid_until),
+            'days': (c.valid_until - timezone.localdate()).days, 'url': record_url(c)}
