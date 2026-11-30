@@ -5,7 +5,7 @@
 종류를 더하거나 빼고 키를 바꿀 때 고칠 곳은 아래 표들뿐이다(마이그레이션 필요 없음):
   EXCLUDED  들여오지 않는 종류            EXTRA    SPECS 밖 대상(품목)
   LEGACY    이미 저장된 설정의 대상 키      LOOKUP   유일 칸이 없는 모델을 가리킬 때 찾는 칸(자동: number·code·username)
-  MATCH     고칠 기록을 찾는 키 열(자동: 유일 칸)   RESOLVE  특별한 외래키 찾기(공정 순서·상위 코드·검사 특성)
+  MATCH     고칠 기록을 찾는 키 열(자동: 유일 칸)   RESOLVE  특별한 외래키 찾기(공정 순서·상위 코드·검사 특성·규격 조항)
 """
 import csv
 import functools
@@ -111,8 +111,19 @@ def _characteristic(text, values):
     return hits[0].pk
 
 
+def _clause(text, values):
+    """규격 조항. '규격코드/조항번호'로 적는다(예: ISO9001:2015/8.5.1)."""
+    from qms.models import Clause
+    code, _, number = (p.strip() for p in text.rpartition('/'))
+    hit = Clause.objects.filter(standard__code=code, number=number).values_list('pk', flat=True).first() if code else None
+    if hit is None:
+        raise ValidationError(f"규격 조항 '{text}'이(가) 없습니다. '규격코드/조항번호'로 적으세요.")
+    return hit
+
+
 RESOLVE = {('core.workresult', 'step'): _routing_step, ('core.codevalue', 'parent'): _code_parent,
-           ('qms.msastudy', 'characteristic'): _characteristic}
+           ('qms.msastudy', 'characteristic'): _characteristic, ('qms.clausedocument', 'clause'): _clause,
+           ('qms.audititem', 'clause_ref'): _clause, ('qms.auditfinding', 'clause_ref'): _clause}
 
 
 def _match(model, columns):
@@ -182,6 +193,8 @@ HINTS = {  # 찾는 방법이 특별한 외래키(RESOLVE)
     ('core.workresult', 'step'): '공정 코드. 앞 칸 작업지시 품목의 라우팅에 있는 공정이어야 한다',
     ('core.codevalue', 'parent'): '상위 코드. 같은 코드가 여러 곳에 있으면 1/5처럼 위에서부터 /로 이어 적는다',
     ('qms.msastudy', 'characteristic'): '검사 특성. 품번/특성명(예: C1/두께), 같은 이름이 여러 개정에 있으면 최신 개정',
+    **dict.fromkeys([('qms.clausedocument', 'clause'), ('qms.audititem', 'clause_ref'), ('qms.auditfinding', 'clause_ref')],
+                    '규격 조항. 규격코드/조항번호(예: ISO9001:2015/8.5.1)'),
 }
 
 

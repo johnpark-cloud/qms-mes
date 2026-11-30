@@ -66,6 +66,9 @@ class RecordsApiTest(TestCase):
         AuditItem.objects.create(checklist=cl, clause='8.5.1', requirement='공정 관리')
         audit = InternalAudit.objects.create(name='상반기 공정심사', checklist=cl, planned_date=today, auditor='홍길동')
         AuditFinding.objects.create(audit=audit, clause='8.5.1', grade='OBS', description='작업표준 미게시')
+        from qms.models import Clause, ClauseDocument, Standard
+        ClauseDocument.objects.create(clause=Clause.objects.create(standard=Standard.objects.create(code='ISO9001', name='ISO 9001'),
+                                                                   number='8.5.1', title='생산 관리'), document=self.doc)
         PpapSubmission.objects.create(item=self.lot.item, customer='H사', reason='신규')  # 요소 18개 자동 생성
         from qms.models import ManagementReview, ManagementReviewAction
         mr = ManagementReview.objects.create(period_start=today, period_end=today, chair=self.root, attendees='대표')

@@ -19,7 +19,8 @@ from core.models import (CodeValue, Department, Equipment, ImportProfile, Item, 
 from core.rules import LOCKED_MSG
 from core.tests_import_log import temp_imports
 from core.tests_modules import force_off
-from qms.models import AuditChecklist, ChangeRequest, Characteristic, Document, Gauge, InspectionSpec, InternalAudit, MsaStudy
+from qms.models import (AuditChecklist, ChangeRequest, Characteristic, Clause, Document, Gauge, InspectionSpec, InternalAudit, MsaStudy,
+                        Standard)
 
 # 대상마다 한 행. 대상이 늘면 여기에 한 줄 더한다(test_every_target_has_sample).
 SAMPLES = {
@@ -47,6 +48,9 @@ SAMPLES = {
     'qms.auditfinding': {'audit': 'IA-1', 'grade': '관찰', 'description': '기록 누락'},
     'qms.auditchecklist': {'name': 'CL-B'},
     'qms.audititem': {'checklist': 'CL-A', 'clause': '7.1.5', 'requirement': '계측기 관리'},
+    'qms.standard': {'code': 'IATF16949', 'name': 'IATF 16949', 'kind': '인증 규격'},
+    'qms.clause': {'standard': 'ISO9001', 'number': '8.5.1', 'title': '생산 관리', 'owner_dept': 'QA'},
+    'qms.clausedocument': {'clause': 'ISO9001/8.4', 'document': 'QP-1'},
     'qms.ppapsubmission': {'item': 'C1', 'customer': 'H사', 'level': 'Level 3', 'reason': '신규 부품'},
     'work_order': {'number': 'WO-9', 'item': 'C1', 'process': 'P10', 'planned_qty': '10'},
     'core.workresult': {'work_order': 'WO-1', 'step': 'P10', 'lot': 'L-1', 'input_qty': '10', 'good_qty': '9',
@@ -91,6 +95,7 @@ class ImportTargetsTest(TestCase):
         self.cl = AuditChecklist.objects.create(name='CL-A')
         InternalAudit.objects.create(name='IA-1', planned_date=timezone.localdate(), auditor='홍길동')
         Document.objects.create(number='QP-1', title='수입검사 절차')
+        Clause.objects.create(standard=Standard.objects.create(code='ISO9001', name='ISO 9001'), number='8.4', title='외부 제공')
 
     def profile(self, key, fields):
         cols = headers(targets()[key])

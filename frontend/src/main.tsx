@@ -17,6 +17,7 @@ import Login from './pages/Login'
 import InspectionList from './pages/inspections/InspectionList'
 import LedgerPage from './pages/ledger/LedgerPage'
 import DocMatrixPage from './pages/documents/DocMatrixPage'
+import ClauseMatrixPage from './pages/documents/ClauseMatrixPage'
 import FormLedgerPage from './pages/documents/FormLedgerPage'
 import InspectionPage from './pages/inspections/InspectionPage'
 import InspectionPrint from './pages/inspections/InspectionPrint'
@@ -100,6 +101,7 @@ function App() {
               <Route path="inspections" element={<InspectionList />} />
               <Route path="ledger" element={<LedgerPage />} />
               <Route path="documents" element={<DocMatrixPage />} />
+              <Route path="clauses" element={<ClauseMatrixPage />} />
               <Route path="documents/forms/:id" element={<FormLedgerPage />} />
               <Route path="inspections/:id" element={<InspectionPage />} />
               <Route path="trace" element={<Trace />} />

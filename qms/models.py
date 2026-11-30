@@ -1068,6 +1068,81 @@ class DocumentRead(models.Model):
         super().save(*args, **kwargs)
 
 
+# ---------- 심사 대응(C): 규격 조항 마스터 · 조항↔문서↔증적 매트릭스 ----------
+
+class Standard(models.Model):
+    """인증 규격·고객 특정 요구사항(CSR)·법규·내부 기준. 조항은 요약만 적는다(규격 원문은 저작권 때문에 넣지 않는다)."""
+    CERT, CSR, LAW, INTERNAL = 'CERT', 'CSR', 'LAW', 'INTERNAL'
+    KINDS = [(CERT, '인증 규격'), (CSR, '고객 특정 요구사항(CSR)'), (LAW, '법규'), (INTERNAL, '내부 기준')]
+
+    code = models.CharField('규격 코드', max_length=40, unique=True, help_text='예: ISO9001:2015, IATF16949:2016, AS9100D')
+    name = models.CharField('규격 이름', max_length=200)
+    kind = models.CharField('구분', max_length=10, choices=KINDS, default=CERT)
+    partner = models.ForeignKey('core.Partner', on_delete=models.PROTECT, null=True, blank=True, related_name='standards',
+                                limit_choices_to={'is_customer': True}, verbose_name='고객사', help_text='CSR이면 필수')
+    edition_date = models.DateField('발행일', null=True, blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '규격'
+        ordering = ['code']
+
+    def __str__(self):
+        return self.code
+
+    def clean(self):
+        if self.kind == self.CSR and not self.partner_id:
+            raise ValidationError({'partner': '고객 특정 요구사항(CSR)은 고객사를 지정해야 합니다.'})
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        super().save(*args, **kwargs)
+
+
+class Clause(models.Model):
+    standard = models.ForeignKey(Standard, on_delete=models.PROTECT, related_name='clauses', verbose_name='규격')
+    number = models.CharField('조항 번호', max_length=30, help_text='예: 8.5.1')
+    title = models.CharField('조항 제목', max_length=200)
+    summary = models.TextField('요약', blank=True, help_text='회사 말로 쓴 요구사항 요약(원문 복사 금지)')
+    applicable = models.BooleanField('적용', default=True)
+    exclusion_reason = models.CharField('적용 제외 사유', max_length=200, blank=True)
+    owner_dept = models.ForeignKey('core.Department', on_delete=models.PROTECT, null=True, blank=True,
+                                   related_name='clauses', verbose_name='주관 부서')
+    sort = models.PositiveIntegerField('정렬', default=0)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '규격 조항'
+        unique_together = [('standard', 'number')]  # 들여오기가 규격+조항 번호로 고칠 기록을 찾는다
+        ordering = ['standard', 'sort', 'number']
+
+    def __str__(self):
+        return f'{self.standard.code} {self.number} {self.title}'
+
+    def clean(self):
+        if not self.applicable and not self.exclusion_reason.strip():
+            raise ValidationError({'exclusion_reason': '적용 제외 조항은 사유를 적어야 합니다.'})
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        super().save(*args, **kwargs)
+
+
+class ClauseDocument(models.Model):
+    """조항 ↔ 근거 문서(절차서·지침서). 한 문서가 여러 조항의 근거가 된다."""
+    clause = models.ForeignKey(Clause, on_delete=models.CASCADE, related_name='documents', verbose_name='조항')
+    document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name='clause_links', verbose_name='문서')
+    note = models.CharField('설명', max_length=200, blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '조항 근거 문서'
+        unique_together = [('clause', 'document')]
+
+    def __str__(self):
+        return f'{self.clause} · {self.document}'
+
+
 class AuditChecklist(models.Model):
     name = models.CharField('체크리스트', max_length=200, help_text='예: 고객사 QSA 2026, IATF 16949 내부심사')
     standard = models.CharField('규격', max_length=100, blank=True)
@@ -1084,6 +1159,8 @@ class AuditItem(models.Model):
     checklist = models.ForeignKey(AuditChecklist, on_delete=models.CASCADE, related_name='items', verbose_name='체크리스트')
     clause = models.CharField('조항', max_length=50)
     requirement = models.TextField('요구사항')
+    clause_ref = models.ForeignKey(Clause, on_delete=models.SET_NULL, null=True, blank=True, related_name='audit_items',
+                                   verbose_name='규격 조항', help_text='조항 매트릭스에서 이 항목의 증적을 센다')
     history = HistoricalRecords()
 
     class Meta:
@@ -1226,6 +1303,8 @@ class AuditFinding(models.Model):
     grade = models.CharField('등급', max_length=5, choices=GRADES)
     description = models.TextField('발견 내용')
     capa = models.ForeignKey(Capa, on_delete=models.PROTECT, null=True, blank=True, related_name='findings', verbose_name='CAPA')
+    clause_ref = models.ForeignKey(Clause, on_delete=models.SET_NULL, null=True, blank=True, related_name='findings',
+                                   verbose_name='규격 조항')
     history = HistoricalRecords()
 
     class Meta:

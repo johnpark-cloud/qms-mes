@@ -34,8 +34,9 @@ MODULES = {
     'qms_supplier': Module('공급자 시정조치 요구(SCAR)·평가', ('qms.scar',), ('suppliers/', 'api/qms/suppliers/')),
     'qms_ppap': Module('PPAP', ('qms.ppapsubmission', 'qms.ppapelement')),
     # 심사 발견사항이 CAPA를 외래키로 가리킨다
-    'qms_audit': Module('심사', ('qms.internalaudit', 'qms.auditfinding', 'qms.auditchecklist', 'qms.audititem', 'qms.evidence'),
-                        ('audit-pack/', 'api/qms/audit-pack/'), requires=('qms_capa',)),
+    'qms_audit': Module('심사', ('qms.internalaudit', 'qms.auditfinding', 'qms.auditchecklist', 'qms.audititem', 'qms.evidence',
+                         'qms.standard', 'qms.clause', 'qms.clausedocument'),
+                        ('audit-pack/', 'api/qms/audit-pack/', 'clauses/', 'api/qms/clauses/'), requires=('qms_capa',)),
     'qms_document': Module('문서 관리', ('qms.document', 'qms.documentform', 'qms.formrecord', 'qms.documentrevision',
                                        'qms.documentread'),
                            ('documents/', 'api/qms/documents/', 'api/qms/forms/', 'api/qms/formrecords/')),

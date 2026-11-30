@@ -15,6 +15,7 @@ const ROUTE_MODULE: Record<string, string> = {
   inspections: 'qms_inspection',
   ledger: 'qms_inspection',
   documents: 'qms_document',
+  clauses: 'qms_audit',
   'customer-rules': 'qms_claim',
 }
 

@@ -18,10 +18,10 @@ from core.records import can_edit_locked
 from core.relations import trace_url
 from core.rules import child_editable
 
-from .models import (AuditChecklist, AuditFinding, AuditItem, Capa, ChangeRequest, Characteristic, ControlPlan,
+from .models import (AuditChecklist, AuditFinding, AuditItem, Capa, ChangeRequest, Characteristic, Clause, ClauseDocument, ControlPlan,
                      ControlPlanLine, CustomerClaim, CustomerRule, Document, DocumentForm, DocumentRevision, FormRecord, Evidence, ExcelTemplate, Gauge,
                      GaugeCalibration, MsaStudy,
-                     Inspection, InspectionSpec, InternalAudit, ManagementReview, ManagementReviewAction, Measurement, Memo, MemoPhoto, PpapElement, PpapSubmission, Qualification, Scar)
+                     Inspection, InspectionSpec, InternalAudit, ManagementReview, ManagementReviewAction, Measurement, Memo, MemoPhoto, PpapElement, PpapSubmission, Qualification, Scar, Standard)
 from .rules import NotApproved, make_specs_from_plan, new_spec_revision
 from .similar import similar_html
 
@@ -642,6 +642,35 @@ class AuditChecklistAdmin(BaseAdmin):
         total = obj.items.count()
         done = obj.items.filter(evidences__isnull=False).distinct().count()
         return f'{done}/{total}'
+
+
+class ClauseInline(admin.TabularInline):
+    model = Clause
+    extra = 1
+    fields = ['number', 'title', 'applicable', 'exclusion_reason', 'owner_dept', 'sort']
+    show_change_link = True
+
+
+@admin.register(Standard)
+class StandardAdmin(BaseAdmin):
+    list_display = ['code', 'name', 'kind', 'partner', 'edition_date']
+    list_filter = ['kind']
+    search_fields = ['code', 'name']
+    inlines = [ClauseInline]
+
+
+class ClauseDocumentInline(admin.TabularInline):
+    model = ClauseDocument
+    extra = 1
+    autocomplete_fields = ['document']
+
+
+@admin.register(Clause)
+class ClauseAdmin(BaseAdmin):
+    list_display = ['standard', 'number', 'title', 'applicable', 'owner_dept']
+    list_filter = ['standard', 'applicable']
+    search_fields = ['number', 'title', 'standard__code']
+    inlines = [ClauseDocumentInline]
 
 
 @admin.register(ExcelTemplate)

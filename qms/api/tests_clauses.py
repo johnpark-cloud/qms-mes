@@ -1,0 +1,104 @@
+import datetime
+
+from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from core.importer import RESOLVE, targets
+from core.models import Department, Partner
+from qms.models import (AuditChecklist, AuditFinding, AuditItem, Capa, Clause, ClauseDocument, Document, Evidence, InternalAudit,
+                        Standard)
+
+URL = '/api/qms/clauses/matrix/'
+
+
+class ClauseMatrixTest(TestCase):
+    """심사 대응(C): 규격 조항마다 근거 문서·증적·열린 지적을 세어 빈칸·근거 부족·지적 있음·충족을 보인다."""
+
+    def setUp(self):
+        self.qa = Department.objects.create(code='QA', name='품질보증팀', sort=1)
+        self.iso = Standard.objects.create(code='ISO9001:2015', name='ISO 9001', kind=Standard.CERT)
+        self.c1 = Clause.objects.create(standard=self.iso, number='7.1.5', title='모니터링 및 측정 자원', owner_dept=self.qa)
+        self.c2 = Clause.objects.create(standard=self.iso, number='8.4', title='외부 제공 프로세스 관리')
+        self.c3 = Clause.objects.create(standard=self.iso, number='8.5.1', title='생산 관리')
+        self.c4 = Clause.objects.create(standard=self.iso, number='8.6', title='제품 출시')
+        self.c5 = Clause.objects.create(standard=self.iso, number='8.3', title='설계', applicable=False, exclusion_reason='설계 책임 없음')
+        doc = Document.objects.create(number='QP-71', title='계측기 관리 절차')
+        for c in (self.c1, self.c3, self.c4):
+            ClauseDocument.objects.create(clause=c, document=doc)
+        ck = AuditChecklist.objects.create(name='2026 내부심사')
+        for c in (self.c1, self.c3):
+            item = AuditItem.objects.create(checklist=ck, clause=c.number, requirement='증적 확인', clause_ref=c)
+            Evidence.objects.create(item=item, document=doc)
+        item4 = AuditItem.objects.create(checklist=ck, clause='8.6', requirement='출하 승인', clause_ref=self.c4)
+        Evidence.objects.create(item=item4, document=doc)
+        audit = InternalAudit.objects.create(name='상반기', planned_date=datetime.date(2026, 6, 1), auditor='심사원')
+        AuditFinding.objects.create(audit=audit, clause='8.5.1', grade='MINOR', description='작업표준 미게시', clause_ref=self.c3)
+        boss = User.objects.create_superuser('boss', password='x')
+        done = Capa.objects.create(title='종결된 조치', source='AUDIT', action='a', owner=boss, due_date=datetime.date(2026, 7, 1),
+                                   done_at=datetime.date(2026, 7, 1), effective=True, verified_at=datetime.date(2026, 7, 2),
+                                   verified_by=boss, closed_at=datetime.date(2026, 7, 3))
+        AuditFinding.objects.create(audit=audit, clause='8.6', grade='MAJOR', description='종결됨', clause_ref=self.c4, capa=done)
+        AuditFinding.objects.create(audit=audit, clause='7.1.5', grade='OBS', description='관찰', clause_ref=self.c1)
+        self.c = APIClient()
+        self.c.force_login(boss)
+
+    def test_matrix_status_per_clause(self):
+        d = self.c.get(URL).json()
+        self.assertEqual(d['standards'], [{'id': self.iso.pk, 'code': 'ISO9001:2015', 'name': 'ISO 9001'}])
+        rows = {r['number']: r for r in d['clauses']}
+        self.assertEqual(list(rows), ['7.1.5', '8.3', '8.4', '8.5.1', '8.6'])  # 조항 번호 순(숫자 기준)
+        self.assertEqual(rows['7.1.5']['status'], '충족')  # 관찰(OBS)은 열린 지적으로 세지 않는다
+        self.assertEqual(rows['7.1.5']['owner_dept'], '품질보증팀')
+        self.assertEqual(rows['7.1.5']['documents'][0]['number'], 'QP-71')
+        self.assertEqual(rows['8.4']['status'], '빈칸')
+        self.assertEqual(rows['8.5.1']['status'], '지적 있음')
+        self.assertEqual(rows['8.5.1']['open_findings'], 1)
+        self.assertEqual(rows['8.6']['status'], '충족')  # CAPA가 종결된 지적은 닫힘
+        self.assertEqual(rows['8.3']['status'], '적용 제외')
+        self.assertEqual(d['counts'], {'빈칸': 1, '근거 부족': 0, '지적 있음': 1, '충족': 2, '적용 제외': 1})
+
+    def test_document_without_evidence_is_weak(self):
+        ClauseDocument.objects.create(clause=self.c2, document=Document.objects.get(number='QP-71'))
+        rows = {r['number']: r for r in self.c.get(URL).json()['clauses']}
+        self.assertEqual((rows['8.4']['status'], rows['8.4']['evidences']), ('근거 부족', 0))
+
+    def test_filter_by_standard(self):
+        iatf = Standard.objects.create(code='IATF16949:2016', name='IATF 16949', kind=Standard.CERT)
+        Clause.objects.create(standard=iatf, number='8.5.1.1', title='관리계획서')
+        d = self.c.get(URL + f'?standard={iatf.pk}').json()
+        self.assertEqual([r['number'] for r in d['clauses']], ['8.5.1.1'])
+        self.assertEqual(len(d['standards']), 2)
+
+    def test_needs_view_permission(self):
+        c = APIClient()
+        c.force_login(User.objects.create_user('nobody', password='x', is_staff=True))
+        self.assertEqual(c.get(URL).status_code, 403)
+
+
+class ClauseRulesTest(TestCase):
+    def test_excluded_clause_needs_reason(self):
+        iso = Standard.objects.create(code='ISO9001:2015', name='ISO 9001', kind=Standard.CERT)
+        with self.assertRaises(ValidationError):
+            Clause(standard=iso, number='8.3', title='설계', applicable=False).full_clean()
+        with self.assertRaises(ValidationError):  # 규격 안에서 조항 번호는 하나
+            Clause.objects.create(standard=iso, number='8.4', title='a')
+            Clause(standard=iso, number='8.4', title='b').full_clean()
+
+    def test_csr_needs_customer(self):
+        with self.assertRaises(ValidationError):
+            Standard(code='CSR-A', name='고객 A 요구사항', kind=Standard.CSR).full_clean()
+        cust = Partner.objects.create(code='C1', name='고객사', is_customer=True)
+        Standard(code='CSR-A', name='고객 A 요구사항', kind=Standard.CSR, partner=cust).full_clean()
+
+    def test_clauses_importable_by_standard_code(self):
+        t = targets()['qms.clause']
+        self.assertEqual(t.match, ('standard', 'number'))
+        self.assertIn('clause', targets()['qms.clausedocument'].columns)
+        iso = Standard.objects.create(code='ISO9001:2015', name='ISO 9001', kind=Standard.CERT)
+        c = Clause.objects.create(standard=iso, number='8.4', title='외부 제공')
+        find = RESOLVE[('qms.audititem', 'clause_ref')]
+        self.assertEqual(find('ISO9001:2015 / 8.4', {}), c.pk)
+        with self.assertRaises(ValidationError):
+            find('8.4', {})  # 규격 코드 없이는 못 찾는다

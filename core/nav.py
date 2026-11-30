@@ -15,7 +15,7 @@ APP_PAGES = {'/admin/core/item/': '/app/items', '/admin/core/process/': '/app/pr
              # 옛 서버 화면 → 같은 일을 하는 새 화면 (옛 주소는 새 화면으로 넘어간다)
              '/todo/': '/app/todo', '/overview/': '/app/overview', '/inspect/': '/app/inspect', '/ledger/': '/app/ledger', '/documents/': '/app/documents', '/import/': '/app/import',
              '/trace/': '/app/trace', '/memo/inbox/': '/app/memos', '/nc/new/': '/app/nc-new',
-             '/kpi/': '/app/kpi', '/suppliers/': '/app/suppliers', '/audit-pack/': '/app/audit-pack',
+             '/kpi/': '/app/kpi', '/suppliers/': '/app/suppliers', '/audit-pack/': '/app/audit-pack', '/clauses/': '/app/clauses',
              '/memo/new/': '/app/memos', '/admin/core/moduleswitch/': '/app/modules',
              '/admin/auth/user/': '/app/users'}
 
@@ -82,7 +82,7 @@ NO_HUB = (HOME, '분석 및 보고서')  # 묶음 제목을 눌러도 한눈에 
 SUB = {'생산실적': '작업지시', 'LOT 추적': 'LOT',
        '검사 실적': '검사 입력', '검사 관리대장': '검사 입력', '교정 이력': '계측기 관리', '측정시스템 분석(MSA)': '계측기 관리',
        '부적합 등록': '부적합(NCR)', '보류': '부적합(NCR)',
-       '체크리스트·증적': '심사 관리', '심사 자료 출력': '심사 관리',
+       '체크리스트·증적': '심사 관리', '심사 자료 출력': '심사 관리', '규격·조항': '규격 조항 매트릭스',
        '고객사별 8D 기한': '고객 클레임(8D)', '공급자 시정조치(SCAR)': '공급자 평가',
        '채번 코드값': '채번 규칙', '보전 이력': '설비·예방보전',
        '문서 관리': '문서 체계', '양식': '문서 체계'}
@@ -116,7 +116,9 @@ NAV = [
                     ('양식', 'admin:qms_documentform_changelist', 'qms.view_documentform'),
                     ('심사 관리', 'admin:qms_internalaudit_changelist', 'qms.view_internalaudit'),
                     ('체크리스트·증적', 'admin:qms_auditchecklist_changelist', 'qms.view_auditchecklist'),
-                    ('심사 자료 출력', 'audit_pack', 'core.view_nonconformance')]),
+                    ('심사 자료 출력', 'audit_pack', 'core.view_nonconformance'),
+                    ('규격 조항 매트릭스', 'clauses', 'qms.view_clause'),
+                    ('규격·조항', 'admin:qms_standard_changelist', 'qms.view_standard')]),
     ('고객 및 공급자', [('거래처', 'admin:core_partner_changelist', 'core.view_partner'),
                   ('프로젝트', 'admin:core_project_changelist', 'core.view_project'),
                   ('고객 클레임(8D)', 'admin:qms_customerclaim_changelist', 'qms.view_customerclaim'),
