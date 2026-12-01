@@ -35,6 +35,7 @@ SAMPLES = {
     'core.equipment': {'code': 'EQ-9', 'name': '프레스', 'kind': '생산 설비', 'status': '가동', 'pm_interval_days': '30',
                        'last_pm_on': '2026-11-01'},
     'core.pmrecord': {'equipment': 'EQ-1', 'kind': '예방', 'done_on': '2026-11-02', 'content': '윤활'},
+    'core.downtime': {'equipment': 'EQ-1', 'reason': '고장', 'started_at': '2026-11-02 09:00', 'ended_at': '2026-11-02 10:30'},
     'core.lot': {'number': 'L-9', 'item': 'C1', 'qty': '5', 'is_serial': '아니오'},
     'qms.capa': {'title': '재발 방지', 'source': '기타', 'owner': 'kim', 'due_date': '2026-12-31', 'action': '교육'},
     'qms.customerclaim': {'number': 'CC-9', 'customer': 'H사', 'lot': 'L-1', 'description': '긁힘', 'defect_qty': '1'},

@@ -12,7 +12,7 @@ from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 from simple_history.admin import SimpleHistoryAdmin
 
-from .models import (Attachment, BomLine, CodeValue, Department, Equipment, FieldDef, Hold, ImportProfile, Item, Lot, LotLink, Nonconformance,
+from .models import (Attachment, BomLine, CodeValue, Department, Downtime, Equipment, FieldDef, Hold, ImportProfile, Item, Lot, LotLink, Nonconformance,
                      ModuleSwitch, NonconformancePhoto, NumberRule, Partner, PartnerCertificate, PmRecord, Process, Project, RevisionLog, RoutingStep,
                      PurchaseOrder, PurchaseOrderLine, SalesOrder, SalesOrderLine, Shipment, WorkOrder, WorkResult)
 from .records import blockers, can_edit_locked, delete_record, is_locked
@@ -415,12 +415,19 @@ class PmRecordInline(admin.TabularInline):
     fields = ['kind', 'done_on', 'done_by', 'content', 'parts', 'downtime_min']
 
 
+class DowntimeInline(admin.TabularInline):
+    model = Downtime
+    extra = 0
+    fields = ['reason', 'started_at', 'ended_at', 'work_order', 'note']
+    autocomplete_fields = ['work_order']
+
+
 @admin.register(Equipment)
 class EquipmentAdmin(BaseAdmin):
     list_display = ['code', 'name', 'kind', 'status', 'last_pm_on', 'next_pm']
     list_filter = ['kind', 'status']
     search_fields = ['code', 'name', 'location']
-    inlines = [PmRecordInline]
+    inlines = [PmRecordInline, DowntimeInline]
 
     @admin.display(description='다음 예방보전일')
     def next_pm(self, obj):
@@ -432,6 +439,14 @@ class PmRecordAdmin(BaseAdmin):
     list_display = ['equipment', 'kind', 'done_on', 'done_by', 'downtime_min']
     list_filter = ['kind']
     search_fields = ['equipment__code', 'equipment__name', 'content']
+
+
+@admin.register(Downtime)
+class DowntimeAdmin(BaseAdmin):
+    list_display = ['equipment', 'reason', 'started_at', 'ended_at', 'work_order']
+    list_filter = ['reason']
+    search_fields = ['equipment__code', 'equipment__name', 'note']
+    autocomplete_fields = ['work_order']
 
 
 class WorkResultInline(admin.TabularInline):

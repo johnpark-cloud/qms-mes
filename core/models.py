@@ -242,6 +242,40 @@ class PmRecord(models.Model):
                 eq.save()
 
 
+class Downtime(models.Model):
+    """설비 비가동(정지) 한 건. 종료를 비우면 진행 중이다. 생산을 막지는 않는다(기록·집계용)."""
+    BREAKDOWN = 'BREAKDOWN'
+    REASONS = [(BREAKDOWN, '고장'), ('SETUP', '준비·금형 교체'), ('MATERIAL', '자재 대기'), ('QUALITY', '품질 문제'),
+               ('PLANNED', '계획 정지'), ('OTHER', '기타')]
+
+    equipment = models.ForeignKey(Equipment, on_delete=models.PROTECT, related_name='downtimes', verbose_name='설비')
+    reason = models.CharField('사유', max_length=10, choices=REASONS)
+    started_at = models.DateTimeField('정지 시작', default=timezone.now)
+    ended_at = models.DateTimeField('정지 종료', null=True, blank=True, help_text='비우면 진행 중')
+    work_order = models.ForeignKey('core.WorkOrder', on_delete=models.PROTECT, null=True, blank=True, related_name='downtimes',
+                                   verbose_name='작업지시')
+    note = models.TextField('내용', blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '비가동'
+
+    def __str__(self):
+        return f'{self.equipment.code} {timezone.localtime(self.started_at):%Y-%m-%d %H:%M} {self.get_reason_display()}'
+
+    @property
+    def duration_min(self):
+        if self.ended_at and self.started_at:
+            return int((self.ended_at - self.started_at).total_seconds() // 60)
+        return None
+
+    def clean(self):
+        if self.started_at and self.started_at > timezone.now() + datetime.timedelta(minutes=5):
+            raise ValidationError({'started_at': '정지 시작은 지금 이후일 수 없습니다.'})
+        if self.started_at and self.ended_at and self.ended_at < self.started_at:
+            raise ValidationError({'ended_at': '정지 종료가 시작보다 빠릅니다.'})
+
+
 class BomLine(models.Model):
     parent = models.ForeignKey(Item, on_delete=models.CASCADE, related_name='bom_lines', verbose_name='모품번')
     component = models.ForeignKey(Item, on_delete=models.PROTECT, related_name='+', verbose_name='자품번')

@@ -53,7 +53,8 @@ class Spec(NamedTuple):
 SIGN_FIELDS = frozenset({'approved_by', 'approved_at', 'judgment', 'result', 'decided_by', 'decided_at', 'closed_at',
                          'released_at'})
 # verbose_name이 없는 모델 칸·속성의 화면 이름 (마이그레이션 없이)
-LABELS = {'core.hold': {'lot': 'LOT', 'nonconformance': '부적합', 'created_at': '보류 일시', 'released_at': '해제 일시'},
+LABELS = {'core.downtime': {'duration_min': '정지 시간(분)'},
+          'core.hold': {'lot': 'LOT', 'nonconformance': '부적합', 'created_at': '보류 일시', 'released_at': '해제 일시'},
           'qms.capa': {'source_record': '출처 기록', 'status': '상태'},
           'qms.risk': {'level': '등급'},
           'core.salesorder': {'status': '상태'},
@@ -704,7 +705,8 @@ SPECS = {
               ('late', '지연', lambda qs: qs.filter(pk__in=[e.pk for e in qs.exclude(status='SCRAPPED') if e.next_pm and e.next_pm < _today()])),
               ALL, ('scrapped', '폐기', lambda qs: qs.filter(status='SCRAPPED'))),
         overdue='late',
-        children=(Child('pm_records', '보전 이력', ('done_on', 'kind', 'content', 'parts', 'downtime_min', 'done_by'), ('-done_on', '-pk')),),
+        children=(Child('pm_records', '보전 이력', ('done_on', 'kind', 'content', 'parts', 'downtime_min', 'done_by'), ('-done_on', '-pk')),
+                  Child('downtimes', '비가동', ('started_at', 'ended_at', 'reason', 'duration_min', 'work_order'), ('-started_at', '-pk'))),
         side=('relations', 'files', 'history'),
         order=('code',),
         # 최근 예방보전일은 보전 이력(예방)으로 바뀌는 것이 원칙이나, 이력 없이 쓰던 대장을 위해 직접 고치는 칸도 둔다
@@ -722,6 +724,16 @@ SPECS = {
         # 구분·실시일은 설비의 최근 예방보전일을 바꾸므로 등록 후 고치지 않는다(잘못 넣었으면 새 이력으로 바로잡는다)
         edit=('done_by', 'content', 'parts', 'downtime_min', 'cost'),
         create=('equipment', 'kind', 'done_on', 'done_by', 'content', 'parts', 'downtime_min', 'cost')),
+    'core.downtime': Spec(
+        fields=('equipment', 'reason', 'started_at', 'ended_at', 'duration_min', 'work_order', 'note'),
+        columns=('equipment', 'reason', 'started_at', 'ended_at', 'duration_min', 'work_order'),
+        search=('equipment__code', 'equipment__name', 'note'),
+        tabs=(('open', '진행 중', lambda qs: qs.filter(ended_at__isnull=True)), ALL,
+              ('breakdown', '고장', lambda qs: qs.filter(reason='BREAKDOWN'))),
+        side=('relations', 'files', 'history'),
+        order=('-started_at', '-pk'),
+        edit=('reason', 'started_at', 'ended_at', 'work_order', 'note'),
+        create=('equipment', 'reason', 'started_at', 'ended_at', 'work_order', 'note')),
     # 기준정보: 코드·대상처럼 다른 기록이 가리키는 칸, 외래키, JSON(선택지·매핑)은 관리 화면에서
     'core.partner': Spec(
         sections=(('기본 정보', ('code', 'name', 'is_customer', 'is_supplier', 'is_outsource', 'is_calibrator', 'status', 'active')),

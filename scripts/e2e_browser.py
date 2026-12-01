@@ -1180,6 +1180,21 @@ try:
             ok, page_err = False, str(e)[:120]
         check('발주: 입고 지연 탭 → 발주 상태 → 발주 품목의 입고 LOT', ok, page.url if ok else page_err)
 
+        # 비가동(J1): 진행 중 정지 → 「진행 중」 탭 → 설비 기록 아래 「비가동」 표
+        eq_pk = manage('shell', '-c', (
+            "from core.models import Downtime, Equipment; e = Equipment.objects.create(code='E2E-EQ-D', name='E2E 비가동 설비');"
+            "Downtime.objects.create(equipment=e, reason='BREAKDOWN', note='E2E 정지'); print(e.pk)")).stdout.decode().split()[-1]
+        try:
+            page.goto('/app/r/core/downtime?tab=open')
+            page.get_by_text('E2E-EQ-D').first.wait_for(timeout=5000)
+            page.goto(f'/app/r/core/equipment/{eq_pk}')
+            page.get_by_text('비가동', exact=True).first.wait_for(timeout=5000)
+            page.get_by_text('고장', exact=True).first.wait_for(timeout=5000)
+            ok, page_err = True, ''
+        except Exception as e:
+            ok, page_err = False, str(e)[:120]
+        check('비가동: 진행 중 탭 → 설비 기록의 비가동 표', ok, page.url if ok else page_err)
+
         # 사용자·조직도(W5·P4): 새 부서(오른쪽 창) → 새 사용자 → 관리자 비밀번호 확인 → 조직도 상자에 나타남
         try:
             page.goto('/app/users')

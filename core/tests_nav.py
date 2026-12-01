@@ -35,6 +35,7 @@ class NavTreeTest(TestCase):
         self.assertEqual([items[k]['parent'] for k in ('문서 배포', '기록 보존 기간')], ['문서 체계', '문서 체계'])
         self.assertEqual(items['수주 품목']['parent'], '수주')
         self.assertEqual(items['발주 품목']['parent'], '발주')
+        self.assertEqual(items['비가동']['parent'], '설비·예방보전')
         self.assertEqual(items['교정 이력']['href'], '/app/r/qms/gaugecalibration')
         self.assertNotIn('parent', items['심사 관리'])
         self.assertNotIn('한눈에 보기', items)

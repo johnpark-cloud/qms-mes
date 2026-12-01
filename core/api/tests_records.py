@@ -33,9 +33,10 @@ def mes_fixture():
     ExcelTemplate.objects.create(name='출하성적서', target=ContentType.objects.get_for_model(Shipment),
                                  file=SimpleUploadedFile('t.xlsx', b'x'), mapping={})
     ImportProfile.objects.create(name='품번 양식', target='item', mapping={'code': '코드'})
-    from core.models import Equipment, PmRecord
+    from core.models import Downtime, Equipment, PmRecord
     eq = Equipment.objects.create(code='EQ-1', name='프레스', process=step.process)
     PmRecord.objects.create(equipment=eq, done_on=timezone.localdate(), content='윤활')
+    Downtime.objects.create(equipment=eq, reason=Downtime.BREAKDOWN, work_order=wo)
     return wo
 
 
