@@ -847,6 +847,21 @@ class Document(models.Model):
     doc_type = models.CharField('종류', max_length=50, blank=True, help_text='예: Control Plan, PFMEA, 작업표준서')
     department = models.ForeignKey('core.Department', on_delete=models.PROTECT, null=True, blank=True,
                                    related_name='documents', verbose_name='주관 부서')
+    # 문서 체계(로드맵 B, ISO 9001 7.5): 등급·상위 문서·정기 검토·외부 문서·폐기
+    MANUAL, PROCEDURE, INSTRUCTION, FORM, EXTERNAL = 'MANUAL', 'PROC', 'INST', 'FORM', 'EXT'
+    LEVELS = [(MANUAL, '매뉴얼'), (PROCEDURE, '절차서'), (INSTRUCTION, '지침서'), (FORM, '양식'), (EXTERNAL, '외부 문서')]
+    level = models.CharField('문서 등급', max_length=10, choices=LEVELS, blank=True)
+    parent = models.ForeignKey('self', on_delete=models.PROTECT, null=True, blank=True, related_name='subdocuments',
+                               verbose_name='상위 문서')
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name='+',
+                              verbose_name='문서 담당자')
+    review_months = models.PositiveSmallIntegerField('검토 주기(개월)', default=12,
+                                                     help_text='시행일부터 이 기간마다 문서가 아직 맞는지 검토합니다.')
+    retention_years = models.PositiveSmallIntegerField('기록 보존(년)', null=True, blank=True,
+                                                       help_text='양식이면 채운 기록을 보존할 기간(필수).')
+    issuer = models.CharField('발행처', max_length=100, blank=True, help_text='외부 문서(규격·고객 요구서)면 필수.')
+    ext_version = models.CharField('판번', max_length=30, blank=True, help_text='외부 문서의 판·연도')
+    obsoleted_on = models.DateField('폐기일', null=True, blank=True, help_text='채우면 폐기 문서가 되고 배포본 회수 대상이 됩니다.')
     history = HistoricalRecords()
 
     class Meta:
@@ -855,10 +870,42 @@ class Document(models.Model):
     def __str__(self):
         return f'{self.number} {self.title}'
 
+    def clean(self):
+        errors = {}
+        if self.level == self.EXTERNAL and not self.issuer.strip():
+            errors['issuer'] = '외부 문서는 발행처를 적어야 합니다.'
+        if self.level == self.FORM and not self.retention_years:
+            errors['retention_years'] = '양식은 기록 보존 기간(년)을 적어야 합니다.'
+        if self.review_months is not None and self.review_months < 1:
+            errors['review_months'] = '검토 주기는 1개월 이상이어야 합니다.'
+        up, seen = self.parent, set()
+        while up is not None and up.pk not in seen:
+            if self.pk and up.pk == self.pk:
+                errors['parent'] = '상위 문서가 돌고 돕니다. 자기 자신이나 하위 문서를 상위 문서로 둘 수 없습니다.'
+                break
+            seen.add(up.pk)
+            up = up.parent
+        if errors:
+            raise ValidationError(errors)
+
     @property
     def current_revision(self):
         """최신 승인본 = 승인된 최신 개정."""
         return self.revisions.filter(approved_at__isnull=False).order_by('-approved_at').first()
+
+    @property
+    def status(self):
+        if self.obsoleted_on:
+            return '폐기'
+        if not self.current_revision:
+            return '작성 중'
+        return '개정 중' if self.revisions.filter(approved_at__isnull=True).exists() else '시행'
+
+    @property
+    def next_review_on(self):
+        """다음 정기 검토일 = 최신본 시행일 + 검토 주기. 폐기했거나 시행본이 없으면 없음."""
+        cur = None if self.obsoleted_on else self.current_revision
+        return add_months(cur.effective, self.review_months) if cur and self.review_months else None
 
 
 class DocumentForm(models.Model):
@@ -992,6 +1039,7 @@ class DocumentRevision(Approvable):
                             help_text='본문을 앱에서 쓰면 비워도 됩니다(파일이나 본문 중 하나는 필요).')
     change_note = models.TextField('개정 내용')
     body = models.TextField('본문', blank=True, help_text='비워 두고 파일도 없으면 직전 개정 본문을 복사합니다.')
+    effective_on = models.DateField('시행일', null=True, blank=True, help_text='비워 두면 승인일부터 시행합니다.')
     created_at = models.DateTimeField('등록 일시', default=timezone.now)
     history = HistoricalRecords()
 
@@ -1037,6 +1085,13 @@ class DocumentRevision(Approvable):
         self.fill_body()
         if not self.file and not self.body.strip():
             raise ValidationError({'body': '원본 파일이나 본문 중 하나는 있어야 합니다.'})
+        if self.effective_on and self.approved_at and self.effective_on < timezone.localdate(self.approved_at):
+            raise ValidationError({'effective_on': '시행일은 승인일보다 앞설 수 없습니다.'})
+
+    @property
+    def effective(self):
+        """시행일. 따로 정하지 않았으면 승인일."""
+        return self.effective_on or (timezone.localdate(self.approved_at) if self.approved_at else None)
 
     def save(self, *args, **kwargs):
         self.fill_revision()
@@ -1066,6 +1121,65 @@ class DocumentRead(models.Model):
     def save(self, *args, **kwargs):
         self.clean()
         super().save(*args, **kwargs)
+
+
+class DocumentDistribution(models.Model):
+    """관리본 배포 대장(로드맵 B). 새 개정이 승인되거나 문서를 폐기하면 회수하지 않은 배포본이 할 일에 뜬다."""
+    revision = models.ForeignKey(DocumentRevision, on_delete=models.PROTECT, related_name='distributions',
+                                 verbose_name='문서 개정')
+    department = models.ForeignKey('core.Department', on_delete=models.PROTECT, null=True, blank=True, related_name='+',
+                                   verbose_name='배포 부서')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name='+',
+                             verbose_name='배포 대상자')
+    copy_no = models.CharField('관리본 번호', max_length=30, blank=True)
+    distributed_on = models.DateField('배포일', default=timezone.localdate)
+    withdrawn_on = models.DateField('회수일', null=True, blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '문서 배포'
+
+    def __str__(self):
+        return f'{self.revision} → {self.department or self.user}' + (f' ({self.copy_no})' if self.copy_no else '')
+
+    def clean(self):
+        if not self.department_id and not self.user_id:
+            raise ValidationError('배포 부서나 사람 중 하나는 있어야 합니다.')
+        if self.revision_id and not self.revision.approved_at:
+            raise ValidationError('승인 전 개정은 배포할 수 없습니다.')
+        if self.withdrawn_on and self.withdrawn_on < self.distributed_on:
+            raise ValidationError({'withdrawn_on': '회수일은 배포일보다 앞설 수 없습니다.'})
+
+
+def record_targets():
+    """기록 보존 기간을 정할 대상 = core·qms 업무 기록 종류. 마이그레이션에 목록이 박히지 않게 함수로 둔다."""
+    from django.apps import apps
+    return sorted(((f'{m._meta.app_label}.{m._meta.model_name}', str(m._meta.verbose_name))
+                   for m in apps.get_models() if m._meta.app_label in ('core', 'qms') and not m.__name__.startswith('Historical')),
+                  key=lambda c: c[1])
+
+
+class RetentionRule(models.Model):
+    """기록 보존 기간(IATF 7.5.3.2.1). 기간이 지나도 자동으로 지우지 않는다 — 폐기는 사람이 검토해 처리한다."""
+    KEEP, REVIEW = 'KEEP', 'REVIEW'
+    DISPOSALS = [(KEEP, '보관 계속'), (REVIEW, '폐기 검토')]
+    target = models.CharField('기록 종류', max_length=60, unique=True, choices=record_targets)
+    years = models.PositiveSmallIntegerField('보존 기간(년)')
+    basis = models.CharField('근거', max_length=200, blank=True, help_text='예: IATF 7.5.3.2.1, 고객 요구, 법규')
+    form = models.ForeignKey(Document, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+                             verbose_name='관련 양식')
+    disposal = models.CharField('기간 경과 후', max_length=10, choices=DISPOSALS, default=KEEP)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '기록 보존 기간'
+
+    def __str__(self):
+        return f'{self.get_target_display()} · {self.years}년'
+
+    def clean(self):
+        if self.years is not None and self.years < 1:
+            raise ValidationError({'years': '보존 기간은 1년 이상이어야 합니다.'})
 
 
 # ---------- 심사 대응(C): 규격 조항 마스터 · 조항↔문서↔증적 매트릭스 ----------

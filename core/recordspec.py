@@ -56,6 +56,7 @@ SIGN_FIELDS = frozenset({'approved_by', 'approved_at', 'judgment', 'result', 'de
 LABELS = {'core.hold': {'lot': 'LOT', 'nonconformance': '부적합', 'created_at': '보류 일시', 'released_at': '해제 일시'},
           'qms.capa': {'source_record': '출처 기록', 'status': '상태'},
           'qms.risk': {'level': '등급'},
+          'qms.document': {'status': '상태', 'next_review_on': '다음 검토일'},
           'qms.qualityobjective': {'status': '상태'},
           'qms.customerclaim': {'current_step': '현재 단계', 'containment_due': '봉쇄(D3) 기한', 'root_cause_due': '원인(D4) 기한',
                                 'corrective_due': '대책(D5) 기한', 'closure_due': '종결(D8) 기한', 'step_status': '단계별 기한',
@@ -83,7 +84,7 @@ ROWS = {'core.partner': {'contacts': (('role', '업무'), ('name', '이름'), ('
 
 # 기한 칸: 기록 화면에 남은 날수(D-day)를 붙인다. 종결·완료·폐기·사용 안 함인 기록에는 붙이지 않는다.
 # 고객 클레임 단계 기한(D3~D5)은 단계별 기한 칸이 따로 보여 주므로 종결 기한만 넣는다
-DUE_NAMES = frozenset({'due_date', 'valid_until', 'next_due', 'next_pm', 'closure_due'})
+DUE_NAMES = frozenset({'due_date', 'valid_until', 'next_due', 'next_pm', 'closure_due', 'next_review_on'})
 
 
 def due_of(obj, name):
@@ -122,16 +123,36 @@ def _today():
     return timezone.localdate()
 
 
+def _recalls():
+    from qms.due import document_recalls  # qms.due가 모델을 불러오므로 늦게 부른다
+    return document_recalls()
+
+
 SPECS = {
+    # 문서 체계(로드맵 B, ISO 9001 7.5): 상태·다음 검토일은 모델 계산. 외부 문서 발행처·양식 보존 기간·상위 문서 순환은 Document.clean
     'qms.document': Spec(
-        fields=('number', 'title', 'doc_type', 'department', 'current_revision'),
-        columns=('number', 'title', 'doc_type', 'department'),
-        search=('number', 'title', 'doc_type', 'department__name'),
-        children=(Child('revisions', '개정 이력', ('revision', 'change_note', 'approved_at', 'file'), ('-created_at', '-pk')),
-                  Child('forms', '입력·출력 양식', ('code', 'name', 'direction', 'target'), ('direction', 'sort', 'code'))),
+        sections=(('문서', ('number', 'title', 'level', 'doc_type', 'parent', 'status', 'current_revision')),
+                  ('관리', ('department', 'owner', 'review_months', 'next_review_on', 'retention_years', 'obsoleted_on')),
+                  ('외부 문서', ('issuer', 'ext_version'))),
+        fields=('number', 'title', 'level', 'doc_type', 'parent', 'status', 'current_revision', 'department', 'owner',
+                'review_months', 'next_review_on', 'retention_years', 'obsoleted_on', 'issuer', 'ext_version'),
+        columns=('number', 'title', 'level', 'department', 'status', 'next_review_on'),
+        search=('number', 'title', 'doc_type', 'department__name', 'issuer'),
+        # shortcut: 다음 검토일은 계산 속성이라 파이썬으로 거른다. 문서가 수천 건이 되면 검토일 칸을 저장하도록 바꾼다
+        tabs=(('active', '사용', lambda qs: qs.filter(obsoleted_on__isnull=True)),
+              ('late', '검토 지연', lambda qs: qs.filter(pk__in=[d.pk for d in qs.filter(obsoleted_on__isnull=True)
+                                                              if d.next_review_on and d.next_review_on < _today()])), ALL,
+              ('obsolete', '폐기', lambda qs: qs.filter(obsoleted_on__isnull=False))),
+        overdue='late',
+        children=(Child('revisions', '개정 이력', ('revision', 'change_note', 'approved_at', 'effective_on', 'file'), ('-created_at', '-pk')),
+                  Child('forms', '입력·출력 양식', ('code', 'name', 'direction', 'target'), ('direction', 'sort', 'code')),
+                  Child('subdocuments', '하위 문서', ('number', 'title', 'level'), ('number',)),
+                  Child('clause_links', '관련 규격 조항', ('clause', 'note'), ('clause__pk',))),
         order=('number',),
-        edit=('number', 'title', 'doc_type', 'department'),
-        create=('number', 'title', 'doc_type', 'department')),
+        edit=('number', 'title', 'level', 'doc_type', 'parent', 'department', 'owner', 'review_months', 'retention_years',
+              'obsoleted_on', 'issuer', 'ext_version'),
+        create=('number', 'title', 'level', 'doc_type', 'parent', 'department', 'owner', 'review_months', 'retention_years',
+                'issuer', 'ext_version')),
     'qms.documentform': Spec(
         fields=('document', 'code', 'name', 'direction', 'revision', 'department', 'target', 'sort'),
         columns=('code', 'name', 'direction', 'document', 'department', 'target'),
@@ -149,18 +170,41 @@ SPECS = {
               ('approved', '승인됨', lambda qs: qs.filter(approved_at__isnull=False))),
         order=('-written_on', '-pk')),
     'qms.documentrevision': Spec(
-        fields=('document', 'revision', 'file', 'change_note', 'created_at', 'approved_by', 'approved_at', 'body'),
-        columns=('document', 'revision', 'created_at', 'approved_at'),
+        fields=('document', 'revision', 'file', 'change_note', 'created_at', 'approved_by', 'approved_at', 'effective_on', 'body'),
+        columns=('document', 'revision', 'created_at', 'approved_at', 'effective_on'),
         search=('document__number', 'document__title', 'revision'),
         tabs=(ALL, ('draft', '초안', lambda qs: qs.filter(approved_at__isnull=True)),
               ('approved', '승인됨', lambda qs: qs.filter(approved_at__isnull=False))),
         side=('relations', 'files', 'history'),
         order=('-created_at', '-pk'),
-        children=(Child('reads', '열람 확인', ('user', 'read_at'), ('-read_at', '-pk')),),
-        edit=('revision', 'change_note', 'body'),
-        create=('document', 'revision', 'file', 'change_note', 'body'),
+        children=(Child('reads', '열람 확인', ('user', 'read_at'), ('-read_at', '-pk')),
+                  Child('distributions', '배포', ('department', 'user', 'copy_no', 'distributed_on', 'withdrawn_on'), ('distributed_on', 'pk'))),
+        edit=('revision', 'change_note', 'effective_on', 'body'),
+        create=('document', 'revision', 'file', 'change_note', 'effective_on', 'body'),
         ack=True,
         body='body'),
+    # 관리본 배포 대장: 승인된 개정만(DocumentDistribution.clean). 새 개정 승인·문서 폐기 뒤 회수 안 한 건 = 회수 필요(qms.due.document_recalls)
+    'qms.documentdistribution': Spec(
+        fields=('revision', 'department', 'user', 'copy_no', 'distributed_on', 'withdrawn_on'),
+        columns=('revision', 'department', 'user', 'copy_no', 'distributed_on', 'withdrawn_on'),
+        search=('revision__document__number', 'revision__document__title', 'copy_no', 'department__name', 'user__username'),
+        tabs=(('out', '배포 중', lambda qs: qs.filter(withdrawn_on__isnull=True)),
+              ('recall', '회수 필요', lambda qs: qs.filter(pk__in=[x.pk for x in _recalls()])), ALL,
+              ('withdrawn', '회수됨', lambda qs: qs.filter(withdrawn_on__isnull=False))),
+        overdue='recall',
+        side=('relations', 'files', 'history'),
+        order=('-distributed_on', '-pk'),
+        edit=('department', 'user', 'copy_no', 'distributed_on', 'withdrawn_on'),
+        create=('revision', 'department', 'user', 'copy_no', 'distributed_on')),
+    # 기록 보존 기간(IATF 7.5.3.2.1): 기간이 지나도 자동 삭제하지 않는다
+    'qms.retentionrule': Spec(
+        fields=('target', 'years', 'basis', 'form', 'disposal'),
+        columns=('target', 'years', 'basis', 'form', 'disposal'),
+        search=('target', 'basis'),
+        side=('relations', 'files', 'history'),
+        order=('target',),
+        edit=('target', 'years', 'basis', 'form', 'disposal'),
+        create=('target', 'years', 'basis', 'form', 'disposal')),
     'qms.gauge': Spec(
         sections=(('기본 정보', ('number', 'name', 'kind', 'maker', 'model_no', 'serial_no', 'measuring_range', 'resolution')),
                   ('관리', ('department', 'location', 'owner', 'active')),

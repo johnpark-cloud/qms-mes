@@ -55,6 +55,7 @@ SAMPLES = {
                        'valid_until': '2027-11-20', 'basis': '실기 평가'},
     'qms.customersatisfaction': {'partner': 'P0001', 'surveyed_on': '2026-11-20', 'source': 'SURVEY', 'score': '85',
                                  'delivery': '90', 'comment': '납기 개선 요청'},
+    'qms.retentionrule': {'target': 'core.nonconformance', 'years': '5', 'basis': 'IATF 7.5.3.2.1'},
     'qms.risk': {'kind': 'RISK', 'title': '단일 공급사 의존', 'likelihood': '2', 'impact': '3'},
     'qms.certificate': {'standard': 'ISO9001', 'certifier': '인증기관', 'cert_no': 'C-9',
                         'issued_on': '2026-01-01', 'valid_until': '2029-01-01'},

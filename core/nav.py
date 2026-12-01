@@ -85,7 +85,7 @@ SUB = {'생산실적': '작업지시', 'LOT 추적': 'LOT',
        '체크리스트·증적': '심사 관리', '심사 자료 출력': '심사 관리', '규격·조항': '규격 조항 매트릭스',
        '고객사별 8D 기한': '고객 클레임(8D)', '공급자 시정조치(SCAR)': '공급자 평가',
        '채번 코드값': '채번 규칙', '보전 이력': '설비·예방보전',
-       '문서 관리': '문서 체계', '양식': '문서 체계',
+       '문서 관리': '문서 체계', '양식': '문서 체계', '문서 배포': '문서 체계', '기록 보존 기간': '문서 체계',
        '교육 이력': '역량 매트릭스', '역량 평가': '역량 매트릭스', '고객 만족도': '고객 평가'}
 
 NAV = [
@@ -118,6 +118,8 @@ NAV = [
                     ('문서 체계', 'documents', 'qms.view_document'),
                     ('문서 관리', 'admin:qms_document_changelist', 'qms.view_document'),
                     ('양식', 'admin:qms_documentform_changelist', 'qms.view_documentform'),
+                    ('문서 배포', 'admin:qms_documentdistribution_changelist', 'qms.view_documentdistribution'),
+                    ('기록 보존 기간', 'admin:qms_retentionrule_changelist', 'qms.view_retentionrule'),
                     ('심사 관리', 'admin:qms_internalaudit_changelist', 'qms.view_internalaudit'),
                     ('체크리스트·증적', 'admin:qms_auditchecklist_changelist', 'qms.view_auditchecklist'),
                     ('심사 자료 출력', 'audit_pack', 'core.view_nonconformance'),

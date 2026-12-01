@@ -74,7 +74,11 @@ class RecordsApiTest(TestCase):
         from qms.models import ManagementReview, ManagementReviewAction
         mr = ManagementReview.objects.create(period_start=today, period_end=today, chair=self.root, attendees='대표')
         ManagementReviewAction.objects.create(review=mr, task='검사 인원 충원', owner=self.root, due_date=today)
-        from qms.models import Risk
+        from qms.models import DocumentDistribution, RetentionRule, Risk
+        issued = DocumentRevision.objects.create(document=Document.objects.create(number='QP-02', title='배포 문서'), body='본문',
+                                                 change_note='제정', approved_by=self.root, approved_at=timezone.now())
+        DocumentDistribution.objects.create(revision=issued, user=self.root, copy_no='C-01')
+        self.rule = RetentionRule.objects.create(target='core.nonconformance', years=5)
         Risk.objects.create(title='단일 공급사 의존', likelihood=4, impact=4, action='2차 공급사', owner=self.root, due_date=today)
         from qms.models import ObjectiveResult, QualityObjective
         qo = QualityObjective.objects.create(year=today.year, title='고객 불량 줄이기', target=100, plan='출하검사 강화', owner=self.root,
@@ -130,7 +134,7 @@ class RecordsApiTest(TestCase):
         Gauge.objects.create(number='G-3', name='게이지', last_calibrated=today - datetime.timedelta(days=800))
         self.assertEqual(self.client.get('/api/records/qms.gauge/').json()['overdue']['count'], 1)
         self.assertEqual(self.client.get('/api/records/qms.qualification/').json()['overdue'], {'tab': 'expired', 'count': 1})
-        self.assertNotIn('overdue', self.client.get('/api/records/qms.document/').json())
+        self.assertNotIn('overdue', self.client.get('/api/records/qms.retentionrule/').json())
         for label, spec in recordspec.SPECS.items():  # 지연 탭이 실제 탭이고 쿼리가 돈다
             if spec.overdue:
                 self.assertIn(spec.overdue, [k for k, _, _ in spec.tabs], label)
@@ -213,7 +217,7 @@ class RecordsApiTest(TestCase):
         self.assertEqual(d['sections'][0]['label'], '자격 내용')
         self.assertEqual(next(f for f in d['fields'] if f['key'] == 'valid_until')['due'], -1)
         self.assertNotIn('due', next(f for f in d['fields'] if f['key'] == 'basis'))
-        d = self.client.get(f'/api/records/qms.document/{self.doc.pk}/').json()
+        d = self.client.get(f'/api/records/qms.retentionrule/{self.rule.pk}/').json()
         self.assertEqual(d['sections'], [{'label': '기본 정보', 'keys': [f['key'] for f in d['fields']]}])
 
     def test_due_hidden_when_done(self):

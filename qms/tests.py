@@ -1446,7 +1446,7 @@ class DocumentNumberingTest(TestCase):
         self.rule = {r.name: r for r in NumberRule.objects.all()}
 
     def post(self, rule=None, **data):
-        body = {'number': '', 'title': 'x', 'doc_type': '', 'number_rule': rule.pk if rule else '',
+        body = {'number': '', 'title': 'x', 'doc_type': '', 'number_rule': rule.pk if rule else '', 'review_months': 12,
                 'revisions-TOTAL_FORMS': 0, 'revisions-INITIAL_FORMS': 0, 'revisions-MIN_NUM_FORMS': 0,
                 'revisions-MAX_NUM_FORMS': 1000, **data}
         return self.client.post(f'{self.ADD}?rule={rule.pk}' if rule else self.ADD, body)

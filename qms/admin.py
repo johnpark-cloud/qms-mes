@@ -19,9 +19,9 @@ from core.relations import trace_url
 from core.rules import child_editable
 
 from .models import (AuditChecklist, AuditFinding, AuditItem, Capa, Certificate, ChangeRequest, Characteristic, Clause, ClauseDocument, ControlPlan,
-                     ControlPlanLine, CustomerClaim, CustomerRule, Document, DocumentForm, DocumentRevision, FormRecord, Evidence, ExcelTemplate, Gauge,
+                     ControlPlanLine, CustomerClaim, CustomerRule, Document, DocumentDistribution, DocumentForm, DocumentRevision, FormRecord, Evidence, ExcelTemplate, Gauge,
                      GaugeCalibration, MsaStudy,
-                     Inspection, InspectionSpec, InternalAudit, ManagementReview, ManagementReviewAction, Measurement, Memo, MemoPhoto, PpapElement, PpapSubmission, ObjectiveResult, Qualification, QualityObjective, Risk, Scar, Standard,
+                     Inspection, InspectionSpec, InternalAudit, ManagementReview, ManagementReviewAction, Measurement, Memo, MemoPhoto, PpapElement, PpapSubmission, ObjectiveResult, Qualification, QualityObjective, RetentionRule, Risk, Scar, Standard,
                      Competency, CustomerSatisfaction, Training, TrainingAttendance)
 from .rules import NotApproved, make_specs_from_plan, new_spec_revision
 from .similar import similar_html
@@ -540,10 +540,10 @@ class RevisionInline(admin.TabularInline):
 
 @admin.register(Document)
 class DocumentAdmin(BaseAdmin):
-    list_display = ['number_display', 'title', 'doc_type', 'current_revision']
+    list_display = ['number_display', 'title', 'level', 'doc_type', 'current_revision']
     list_display_links = ['number_display']
     search_fields = ['number', 'title']
-    list_filter = ['doc_type']
+    list_filter = ['level', 'doc_type']
     inlines = [RevisionInline]
 
     class Media:
@@ -663,6 +663,19 @@ class DocumentRevisionAdmin(ApprovalAdminMixin, BaseAdmin):
     list_display = ['document', 'revision', 'created_at', 'is_approved']
     search_fields = ['document__number', 'document__title']
     autocomplete_fields = ['document']
+
+
+@admin.register(DocumentDistribution)
+class DocumentDistributionAdmin(BaseAdmin):
+    list_display = ['revision', 'department', 'user', 'copy_no', 'distributed_on', 'withdrawn_on']
+    search_fields = ['revision__document__number', 'revision__document__title', 'copy_no']
+    autocomplete_fields = ['revision']
+
+
+@admin.register(RetentionRule)
+class RetentionRuleAdmin(BaseAdmin):
+    list_display = ['target', 'years', 'basis', 'form', 'disposal']
+    search_fields = ['target', 'basis']
 
 
 class EvidenceInline(admin.TabularInline):

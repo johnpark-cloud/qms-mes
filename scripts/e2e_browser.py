@@ -1064,6 +1064,30 @@ try:
             ok, page_err = False, str(e)[:120]
         check('리스크·기회 새로 만들기 → 점수·등급(보통)', ok, page.url if ok else page_err)
 
+        # 문서 체계(B): 승인된 옛 개정 배포본 + 새 개정 승인 → 문서 화면 상태 「시행」·다음 검토일, 배포는 「회수 필요」
+        dist_pk = manage('shell', '-c', (
+            "from django.contrib.auth import get_user_model; from django.utils import timezone;"
+            "from qms.models import Document, DocumentDistribution, DocumentRevision;"
+            "u = get_user_model().objects.get(username='boss');"
+            "d = Document.objects.create(number='E2E-QP-B', title='E2E 문서 관리 절차서', level='PROC', review_months=12);"
+            "old = DocumentRevision.objects.create(document=d, change_note='제정', body='본문');"
+            "DocumentRevision.objects.filter(pk=old.pk).update(approved_by=u, approved_at=timezone.now());"
+            "c = DocumentDistribution.objects.create(revision=old, user=u, copy_no='E2E-C1');"
+            "new = DocumentRevision.objects.create(document=d, change_note='개정', body='본문2');"
+            "DocumentRevision.objects.filter(pk=new.pk).update(approved_by=u, approved_at=timezone.now()); print(d.pk, c.pk)")
+        ).stdout.decode().split()[-2:]
+        try:
+            page.goto(f'/app/r/qms/document/{dist_pk[0]}')
+            page.get_by_text('다음 검토일').first.wait_for(timeout=5000)
+            page.get_by_text('시행', exact=True).first.wait_for(timeout=5000)
+            page.goto('/app/r/qms/documentdistribution')
+            page.get_by_text('회수 필요').first.click()
+            page.get_by_text('E2E-C1').first.wait_for(timeout=5000)
+            ok, page_err = True, ''
+        except Exception as e:
+            ok, page_err = False, str(e)[:120]
+        check('문서 체계 → 시행·다음 검토일, 옛 배포본 회수 필요', ok, page.url if ok else page_err)
+
         # 품질목표(H2): 목표(2건 이하) + 월 실적 5건 → 기록 화면 상태 「미달」, 월 실적 표
         obj_pk = manage('shell', '-c', (
             "from django.contrib.auth import get_user_model; from django.utils import timezone;"

@@ -2,7 +2,7 @@
 import datetime
 
 from django.contrib.contenttypes.models import ContentType
-from django.db.models import Exists, OuterRef, Subquery
+from django.db.models import Exists, OuterRef, Q, Subquery
 from django.utils import timezone
 
 from core.models import EditRequest, Equipment, Hold, Nonconformance, PartnerCertificate
@@ -10,7 +10,7 @@ from core.modules import active_set
 
 from . import spc
 from .training import latest_competencies
-from .models import (AuditFinding, Capa, Certificate, ChangeRequest, Characteristic, ControlPlan, CustomerClaim, DocumentRead, DocumentRevision, Gauge,
+from .models import (AuditFinding, Capa, Certificate, ChangeRequest, Characteristic, ControlPlan, CustomerClaim, Document, DocumentDistribution, DocumentRead, DocumentRevision, Gauge,
                      Inspection, InspectionSpec, InternalAudit, Memo, MsaStudy, PpapSubmission, Qualification, Risk, Scar)
 
 
@@ -21,7 +21,7 @@ DUE_MODULE = {
     'pending_specs': 'qms_inspection', 'pending_plans': 'qms_inspection', 'first_articles': 'qms_change',
     'pending_changes': 'qms_change', 'pending_docs': 'qms_document', 'unread_docs': 'qms_document', 'repeat_ncs': 'qms_capa',
     'equipment_pm': 'mes', 'certificates': 'qms_audit', 'sampling': 'qms_inspection', 'msa_rejects': 'qms_inspection',
-    'risks': 'qms_review', 'competencies': 'qms_training',
+    'risks': 'qms_review', 'competencies': 'qms_training', 'doc_reviews': 'qms_document', 'doc_recalls': 'qms_document',
 }
 UNREAD_DAYS = 30  # 문서 열람 확인: 승인 뒤 이 기간 안의 최신본만 할 일에 띄운다(오래된 문서까지 쌓이지 않게)
 REPEAT_COUNT, REPEAT_DAYS = 3, 90  # 같은 품번·같은 부적합 유형이 90일 안에 CAPA 없이 3건이면 CAPA를 제안한다
@@ -78,6 +78,8 @@ def due_items(approver=False, user=None):
         'sampling': sampling_suggestions(now),
         'msa_rejects': msa_rejects(),
         'unread_docs': unread_documents(user, now) if user is not None else [],
+        'doc_reviews': document_reviews(today),
+        'doc_recalls': document_recalls(),
         'first_articles': list(ChangeRequest.objects.filter(approved_at__isnull=False, effective_at__lte=now).annotate(
             fa=Exists(Inspection.objects.filter(lot__item=OuterRef('item'), result=Inspection.PASS,
                                                 inspected_at__gte=OuterRef('effective_at')))).filter(fa=False)
@@ -142,6 +144,25 @@ def unread_documents(user, now):
     mine = DocumentRead.objects.filter(revision=OuterRef('pk'), user=user)
     return list(DocumentRevision.objects.filter(approved_at__gte=now - datetime.timedelta(days=UNREAD_DAYS))
                 .exclude(Exists(newer)).exclude(Exists(mine)).select_related('document').order_by('-approved_at', '-pk'))
+
+
+REVIEW_DAYS = 30  # 문서 정기 검토: 검토일 30일 전부터 띄운다
+
+
+def document_reviews(today):
+    """정기 검토일이 30일 안이거나 지난 시행 문서(폐기 제외), 검토일 순."""
+    # shortcut: 문서마다 최신본을 따로 조회한다. 문서가 수천 건이 되면 서브쿼리로 바꾼다
+    docs = Document.objects.filter(obsoleted_on__isnull=True, revisions__approved_at__isnull=False).distinct()
+    rows = [d for d in docs if d.next_review_on and d.next_review_on <= today + datetime.timedelta(days=REVIEW_DAYS)]
+    return sorted(rows, key=lambda d: (d.next_review_on, d.pk))
+
+
+def document_recalls():
+    """회수할 배포본: 아직 회수하지 않았는데 문서가 폐기됐거나 더 새 개정이 승인된 것."""
+    newer = DocumentRevision.objects.filter(document=OuterRef('revision__document'), approved_at__gt=OuterRef('revision__approved_at'))
+    return list(DocumentDistribution.objects.filter(withdrawn_on__isnull=True)
+                .filter(Q(revision__document__obsoleted_on__isnull=False) | Q(Exists(newer)))
+                .select_related('revision__document', 'department', 'user').order_by('distributed_on', 'pk'))
 
 
 def sampling_suggestions(now=None):
@@ -232,6 +253,8 @@ def digest(d):
         ('계측기 교정', [f'{g} · 교정 기한 {g.next_due}' for g in d['gauges']]),
         ('공급자 인증 만료', [f'{c.partner} · {c.get_standard_display()} · {c.valid_until}' for c in d['partner_certs']]),
         ('리스크·기회 대응 기한', [f'{r} · {r.owner or "담당 미지정"} · 기한 {r.due_date}' for r in d['risks']]),
+        ('문서 정기 검토', [f'{x} · 검토일 {x.next_review_on}' for x in d['doc_reviews']]),
+        ('문서 배포본 회수', [f'{x} · 배포 {x.distributed_on}' for x in d['doc_recalls']]),
         ('회사 인증서 만료', [f'{c} · {c.certifier} · {c.valid_until}' for c in d['certificates']]),
         ('검사원 자격 만료', [f'{q.user} · {q.get_inspection_type_display()} · {q.valid_until}' for q in d['qualifications']]),
         ('역량 평가 만료', [f'{c.employee} · {c.column} · {c.valid_until}' for c in d['competencies']]),
