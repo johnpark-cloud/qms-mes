@@ -5,7 +5,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.db.models import Exists, OuterRef, Q, Subquery
 from django.utils import timezone
 
-from core.models import EditRequest, Equipment, Hold, Nonconformance, PartnerCertificate
+from core.models import EditRequest, Equipment, Hold, Nonconformance, PartnerCertificate, SalesOrderLine
 from core.modules import active_set
 
 from . import spc
@@ -22,7 +22,9 @@ DUE_MODULE = {
     'pending_changes': 'qms_change', 'pending_docs': 'qms_document', 'unread_docs': 'qms_document', 'repeat_ncs': 'qms_capa',
     'equipment_pm': 'mes', 'certificates': 'qms_audit', 'sampling': 'qms_inspection', 'msa_rejects': 'qms_inspection',
     'risks': 'qms_review', 'competencies': 'qms_training', 'doc_reviews': 'qms_document', 'doc_recalls': 'qms_document',
+    'so_lines': 'erp',
 }
+SO_DAYS = 7  # 수주 납기: 다 출하하지 못한 줄을 납기 7일 전부터 할 일에 띄운다
 UNREAD_DAYS = 30  # 문서 열람 확인: 승인 뒤 이 기간 안의 최신본만 할 일에 띄운다(오래된 문서까지 쌓이지 않게)
 REPEAT_COUNT, REPEAT_DAYS = 3, 90  # 같은 품번·같은 부적합 유형이 90일 안에 CAPA 없이 3건이면 CAPA를 제안한다
 TIGHTEN_OF, TIGHTEN_FAILS, REDUCE_RUN = 5, 2, 10  # 샘플링 전환(ISO 2859-1 참고): 최근 5 LOT 중 2건 불합격 → 강화, 10 LOT 연속 합격 → 완화
@@ -80,6 +82,8 @@ def due_items(approver=False, user=None):
         'unread_docs': unread_documents(user, now) if user is not None else [],
         'doc_reviews': document_reviews(today),
         'doc_recalls': document_recalls(),
+        'so_lines': list(SalesOrderLine.open_lines().filter(due_on__lte=today + datetime.timedelta(days=SO_DAYS))
+                         .select_related('order__customer', 'item').order_by('due_on', 'pk')),
         'first_articles': list(ChangeRequest.objects.filter(approved_at__isnull=False, effective_at__lte=now).annotate(
             fa=Exists(Inspection.objects.filter(lot__item=OuterRef('item'), result=Inspection.PASS,
                                                 inspected_at__gte=OuterRef('effective_at')))).filter(fa=False)
@@ -255,6 +259,8 @@ def digest(d):
         ('리스크·기회 대응 기한', [f'{r} · {r.owner or "담당 미지정"} · 기한 {r.due_date}' for r in d['risks']]),
         ('문서 정기 검토', [f'{x} · 검토일 {x.next_review_on}' for x in d['doc_reviews']]),
         ('문서 배포본 회수', [f'{x} · 배포 {x.distributed_on}' for x in d['doc_recalls']]),
+        ('수주 납기', [f'{x} · {x.order.customer} · 납기 {x.due_on} · 출하 {x.shipped.normalize():f}/{x.qty.normalize():f}'
+                   for x in d['so_lines']]),
         ('회사 인증서 만료', [f'{c} · {c.certifier} · {c.valid_until}' for c in d['certificates']]),
         ('검사원 자격 만료', [f'{q.user} · {q.get_inspection_type_display()} · {q.valid_until}' for q in d['qualifications']]),
         ('역량 평가 만료', [f'{c.employee} · {c.column} · {c.valid_until}' for c in d['competencies']]),

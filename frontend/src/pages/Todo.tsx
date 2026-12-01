@@ -61,6 +61,7 @@ const SECTIONS: { title: string; note: string; rows: (d: any) => Row[] }[] = [
   { title: '문서 열람 확인', note: '최근 30일 승인 · 안 읽음', rows: (d) => (d.unread_docs ?? []).map((r: any) => ({ label: r.label, href: r.href, meta: `${dayjs(r.approved_at).format('YYYY-MM-DD')} 승인` })) },
   { title: '문서 정기 검토', note: '30일 이내·지남', rows: (d) => (d.doc_reviews ?? []).map((x: any) => ({ label: x.label, href: x.href, meta: `검토 ${x.next_review_on} ${x.overdue ? '지남' : '임박'}`, tone: x.overdue ? 'negative' : 'critical' })) },
   { title: '문서 배포본 회수', note: '새 개정 승인·폐기 뒤 회수 안 함', rows: (d) => (d.doc_recalls ?? []).map((x: any) => ({ label: x.label, href: x.href, meta: `${x.distributed_on} 배포`, tone: 'negative' })) },
+  { title: '수주 납기', note: '7일 이내·지남, 미출하', rows: (d) => (d.so_lines ?? []).map((x: any) => ({ label: x.label, href: x.href, meta: `납기 ${x.due} · 출하 ${x.shipped}${x.overdue ? ' 지연' : ''}`, tone: x.overdue ? 'negative' : 'critical' })) },
   { title: '반복 부적합', note: 'CAPA 제안 · 같은 품번·유형 90일 3건', rows: (d) => (d.repeat_ncs ?? []).map((g: any) => ({ label: g.label, href: g.href, meta: `CAPA 없이 ${g.count}건 · CAPA 만들기`, tone: 'negative' })) },
   { title: 'PPAP 제출 기한', note: '14일 이내', rows: (d) => d.ppaps.map((p: any) => ({ label: p.label, href: p.href, meta: p.overdue ? `${p.due_date} 초과` : p.due_date, tone: p.overdue ? 'negative' : null })) },
   { title: '승인 대기', note: '품질팀장 서명', rows: (d) => d.approvals.map((a: any) => ({ label: a.label, href: a.href, meta: a.kind })) },

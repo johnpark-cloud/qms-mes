@@ -86,13 +86,15 @@ SUB = {'생산실적': '작업지시', 'LOT 추적': 'LOT',
        '고객사별 8D 기한': '고객 클레임(8D)', '공급자 시정조치(SCAR)': '공급자 평가',
        '채번 코드값': '채번 규칙', '보전 이력': '설비·예방보전',
        '문서 관리': '문서 체계', '양식': '문서 체계', '문서 배포': '문서 체계', '기록 보존 기간': '문서 체계',
-       '교육 이력': '역량 매트릭스', '역량 평가': '역량 매트릭스', '고객 만족도': '고객 평가'}
+       '수주 품목': '수주', '교육 이력': '역량 매트릭스', '역량 평가': '역량 매트릭스', '고객 만족도': '고객 평가'}
 
 NAV = [
     ('통합 업무 홈', [('내 할 일', 'todo', None),
                 ('공장 종합현황', 'overview', None),
                 ('미분류 메모', 'memo_inbox', 'qms.view_memo'),
                 ('연차·급여', 'me', None)]),
+    ('영업·구매 (ERP)', [('수주', 'admin:core_salesorder_changelist', 'core.view_salesorder'),
+                    ('수주 품목', 'admin:core_salesorderline_changelist', 'core.view_salesorderline')]),
     ('생산관리 (MES)', [('작업지시', 'admin:core_workorder_changelist', 'core.view_workorder'),
                    ('생산실적', 'admin:core_workresult_changelist', 'core.view_workresult'),
                    ('LOT', 'admin:core_lot_changelist', 'core.view_lot'),

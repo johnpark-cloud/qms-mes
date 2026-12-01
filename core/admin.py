@@ -13,8 +13,8 @@ from django.utils.html import format_html, format_html_join
 from simple_history.admin import SimpleHistoryAdmin
 
 from .models import (Attachment, BomLine, CodeValue, Department, Equipment, FieldDef, Hold, ImportProfile, Item, Lot, LotLink, Nonconformance,
-                     ModuleSwitch, NonconformancePhoto, NumberRule, Partner, PartnerCertificate, PmRecord, Process, Project, RevisionLog, RoutingStep, Shipment,
-                     WorkOrder, WorkResult)
+                     ModuleSwitch, NonconformancePhoto, NumberRule, Partner, PartnerCertificate, PmRecord, Process, Project, RevisionLog, RoutingStep,
+                     SalesOrder, SalesOrderLine, Shipment, WorkOrder, WorkResult)
 from .records import blockers, can_edit_locked, delete_record, is_locked
 from .recordspec import url_for
 from .rules import LOCKED_MSG, begin_edit, child_editable, finish_edit, missing_message, nc_locked_fields, sign_disposition
@@ -456,11 +456,11 @@ class WorkOrderAdmin(BaseAdmin):
     list_display = ['number', 'item', 'process', 'planned_qty', 'due_date', 'status', 'progress_display']
     list_filter = ['status', 'process']
     search_fields = ['number', 'item__code']
-    autocomplete_fields = ['item', 'process']
+    autocomplete_fields = ['item', 'process', 'so_line']
     readonly_fields = ['progress_display']
     fieldsets = [
         (None, {'fields': ['number', 'item', 'planned_qty']}),
-        ('추가 정보', {'classes': ['collapse'], 'fields': ['process', 'due_date', 'status', 'progress_display']}),
+        ('추가 정보', {'classes': ['collapse'], 'fields': ['process', 'so_line', 'due_date', 'status', 'progress_display']}),
     ]
     inlines = [WorkResultInline]
 
@@ -663,11 +663,33 @@ class HoldAdmin(BaseAdmin):
 class ShipmentAdmin(ReportLinksMixin, BaseAdmin):
     list_display = ['lot', 'customer', 'qty', 'shipped_at', 'due_date', 'premium_freight']
     search_fields = ['lot__number', 'customer']
-    autocomplete_fields = ['lot', 'partner']
+    autocomplete_fields = ['lot', 'partner', 'so_line']
     readonly_fields = ['report_links']  # 인쇄 = 출하성적서, 고객 엑셀 양식은 매핑 {"A10": "coa_rows"}
 
     def related(self, obj):
         return obj.lot, [('부적합', Nonconformance.objects.filter(lot_id=obj.lot_id), f'lot__id__exact={obj.lot_id}')]
+
+
+class SalesOrderLineInline(admin.TabularInline):
+    model = SalesOrderLine
+    extra = 0
+    autocomplete_fields = ['item']
+    fields = ['line_no', 'item', 'qty', 'unit_price', 'requested_on', 'promised_on']
+
+
+@admin.register(SalesOrder)
+class SalesOrderAdmin(BaseAdmin):
+    list_display = ['number', 'customer', 'customer_po_no', 'ordered_on', 'cancelled_on']
+    search_fields = ['number', 'customer__name', 'customer_po_no']
+    autocomplete_fields = ['customer']
+    inlines = [SalesOrderLineInline]
+
+
+@admin.register(SalesOrderLine)
+class SalesOrderLineAdmin(BaseAdmin):
+    list_display = ['order', 'line_no', 'item', 'qty', 'requested_on', 'promised_on']
+    search_fields = ['order__number', 'item__code', 'item__name']
+    autocomplete_fields = ['order', 'item']
 
 
 @admin.register(RevisionLog)

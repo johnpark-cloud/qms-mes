@@ -1,6 +1,7 @@
 import datetime
 import os
 import re
+from decimal import Decimal
 
 from django.apps import apps
 from django.conf import settings
@@ -8,9 +9,10 @@ from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.storage import FileSystemStorage
-from django.core.validators import RegexValidator
+from django.core.validators import MinValueValidator, RegexValidator
 from django.db import IntegrityError, models, transaction
 from django.db.models import ProtectedError
+from django.db.models.functions import Coalesce
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
 from django.utils import timezone
@@ -264,6 +266,8 @@ class WorkOrder(models.Model):
     planned_qty = models.DecimalField('계획 수량', max_digits=12, decimal_places=3)
     due_date = models.DateField('납기', null=True, blank=True)
     status = models.CharField('상태', max_length=8, choices=STATUSES, default=PLANNED)
+    so_line = models.ForeignKey('core.SalesOrderLine', on_delete=models.PROTECT, null=True, blank=True,
+                                related_name='work_orders', verbose_name='수주 품목', help_text='납기를 비우면 수주 납기를 쓴다')
     history = HistoricalRecords()
 
     class Meta:
@@ -280,6 +284,16 @@ class WorkOrder(models.Model):
             return None
         good = self.results.filter(step=last).aggregate(s=models.Sum('good_qty'))['s'] or 0
         return float(good) / float(self.planned_qty) * 100
+
+    def clean(self):
+        if self.so_line_id and self.item_id and self.so_line.item_id != self.item_id:
+            raise ValidationError({'so_line': '수주 품목과 작업지시 품목이 다릅니다.'})
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        if self.so_line_id and not self.due_date:
+            self.due_date = self.so_line.due
+        super().save(*args, **kwargs)
 
 
 class RoutingStep(models.Model):
@@ -672,12 +686,14 @@ class Hold(models.Model):
 
 class Shipment(models.Model):
     lot = models.ForeignKey(Lot, on_delete=models.PROTECT, related_name='shipments', verbose_name='LOT')
-    customer = models.CharField('고객사', max_length=100)
+    customer = models.CharField('고객사', max_length=100, blank=True, help_text='비우면 거래처·수주 고객 이름')
+    so_line = models.ForeignKey('core.SalesOrderLine', on_delete=models.PROTECT, null=True, blank=True,
+                                related_name='shipments', verbose_name='수주 품목')
     partner = models.ForeignKey('core.Partner', on_delete=models.PROTECT, null=True, blank=True, related_name='shipments',
                                 limit_choices_to={'is_customer': True}, verbose_name='거래처')
     qty = models.DecimalField('수량', max_digits=12, decimal_places=3)
     shipped_at = models.DateTimeField('출하 일시', default=timezone.now)
-    due_date = models.DateField('약속 납기', null=True, blank=True, help_text='비우면 LOT 작업지시의 납기로 납기 준수율(OTD)을 잰다')
+    due_date = models.DateField('약속 납기', null=True, blank=True, help_text='비우면 수주 납기, 그다음 LOT 작업지시 납기로 납기 준수율(OTD)을 잰다')
     premium_freight = models.BooleanField('특별 운송', default=False, help_text='납기를 맞추려고 쓴 긴급·항공 운송(IATF 9.1.2.1)')
     history = HistoricalRecords()
 
@@ -689,9 +705,11 @@ class Shipment(models.Model):
 
     @property
     def due(self):
-        """납기: 약속 납기, 없으면 LOT 작업지시 납기."""
+        """납기: 약속 납기, 없으면 수주 납기, 없으면 LOT 작업지시 납기."""
+        if self.due_date or self.so_line_id:
+            return self.due_date or self.so_line.due
         wo = self.lot.work_order if self.lot_id else None
-        return self.due_date or (wo.due_date if wo else None)
+        return wo.due_date if wo else None
 
     @property
     def on_time(self):
@@ -758,6 +776,16 @@ class Shipment(models.Model):
             waiting = apps.get_model('qms', 'ChangeRequest').awaiting_first_article(self.lot.item)
             if waiting:
                 raise ValidationError(f'[4M 변경] {", ".join(c.number for c in waiting)}: 초품 검사 합격 전이라 출하할 수 없습니다.')
+        if self.so_line_id:
+            if self.lot_id and self.lot.item_id != self.so_line.item_id:
+                raise ValidationError({'so_line': '수주 품목과 LOT 품목이 다릅니다.'})
+            if self.so_line.order.cancelled_on and lot_changed(self, 'so_line_id'):
+                raise ValidationError({'so_line': '취소된 수주로 출하할 수 없습니다.'})
+            self.partner = self.partner or self.so_line.order.customer
+        if not self.customer and self.partner_id:
+            self.customer = self.partner.name
+        if not self.customer:
+            raise ValidationError({'customer': '고객사를 넣거나 거래처·수주 품목을 고르세요.'})
 
     def save(self, *args, **kwargs):
         self.clean()
@@ -1099,6 +1127,113 @@ class Project(MasterModel):
         super().save(*args, **kwargs)
 
     next_code = classmethod(Partner.next_code.__func__)  # 같은 방식, 머리글자만 PJ
+
+
+def _daily_number(model, prefix):
+    """PREFIX-YYMMDD-001: 날짜별 순번(_nc_number와 같은 방식)."""
+    head = timezone.localtime().strftime(f'{prefix}-%y%m%d-')
+    last = model.objects.filter(number__startswith=head).order_by('-number').values_list('number', flat=True).first()
+    return f'{head}{int(last[-3:]) + 1 if last else 1:03d}'
+
+
+class SalesOrder(models.Model):
+    """수주(ISO 9001 8.2 고객 요구사항): 고객 주문 머리. 품목·수량·납기는 줄(SalesOrderLine)에 둔다. 상태는 계산한다."""
+    number = models.CharField('수주 번호', max_length=30, unique=True, blank=True, help_text='비우면 SO-YYMMDD-001로 매긴다')
+    customer = models.ForeignKey(Partner, on_delete=models.PROTECT, related_name='sales_orders',
+                                 limit_choices_to={'is_customer': True}, verbose_name='고객사')
+    customer_po_no = models.CharField('고객 발주 번호', max_length=60, blank=True)
+    ordered_on = models.DateField('수주일', default=timezone.localdate)
+    sales_rep = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                  related_name='+', verbose_name='영업 담당')
+    cancelled_on = models.DateField('취소일', null=True, blank=True, help_text='넣으면 이 수주로 더 출하할 수 없다')
+    note = models.TextField('비고', blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '수주'
+        ordering = ['-ordered_on', '-pk']
+
+    def __str__(self):
+        return f'{self.number} {self.customer}' if self.customer_id else self.number
+
+    @property
+    def status(self):
+        """취소 > 완료(모든 줄 출하 ≥ 수주) > 일부 출하 > 생산 중(작업지시 있음) > 접수."""
+        if self.cancelled_on:
+            return '취소'
+        lines = list(self.lines.all())
+        shipped = [ln.shipped_qty for ln in lines]
+        if lines and all(s >= ln.qty for s, ln in zip(shipped, lines)):
+            return '완료'
+        if any(shipped):
+            return '일부 출하'
+        if any(ln.work_orders.exists() for ln in lines):
+            return '생산 중'
+        return '접수'
+
+    def clean(self):
+        # 새 수주만 본다: 거래가 중지돼도 이미 받은 수주의 정정·출하 기록은 막지 않는다
+        if self.customer_id and (self._state.adding or lot_changed(self, 'customer_id')):
+            if not self.customer.is_customer:
+                raise ValidationError({'customer': '고객으로 표시된 거래처만 수주할 수 있습니다.'})
+            if self.customer.status == Partner.SUSPENDED:
+                raise ValidationError({'customer': '거래 중지된 고객입니다.'})
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        if not self.number:
+            self.number = _daily_number(SalesOrder, 'SO')
+        super().save(*args, **kwargs)
+
+
+class SalesOrderLine(models.Model):
+    """수주 품목 줄: 품목·수량·납기. 작업지시·출하가 이 줄을 가리켜 납기와 출하 진도를 잰다."""
+    order = models.ForeignKey(SalesOrder, on_delete=models.CASCADE, related_name='lines', verbose_name='수주')
+    line_no = models.PositiveSmallIntegerField('줄 번호', blank=True, help_text='비우면 다음 번호')
+    item = models.ForeignKey(Item, on_delete=models.PROTECT, related_name='sales_lines', verbose_name='품목')
+    qty = models.DecimalField('수주 수량', max_digits=12, decimal_places=3, validators=[MinValueValidator(Decimal('0.001'))])
+    unit_price = models.DecimalField('단가', max_digits=14, decimal_places=2, null=True, blank=True)
+    requested_on = models.DateField('요청 납기')
+    promised_on = models.DateField('약속 납기', null=True, blank=True, help_text='고객과 다시 약속한 납기. 있으면 요청 납기 대신 쓴다')
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '수주 품목'
+        ordering = ['order', 'line_no']
+        constraints = [models.UniqueConstraint(fields=['order', 'line_no'], name='uniq_so_line')]
+
+    def __str__(self):
+        return f'{self.order.number}-{self.line_no} {self.item.code}'
+
+    @property
+    def due(self):
+        return self.promised_on or self.requested_on
+
+    @classmethod
+    def open_lines(cls):
+        """출하를 다 못 한 줄(취소 수주 제외). due_on = 약속 납기, 없으면 요청 납기."""
+        zero = models.Value(Decimal('0'), output_field=models.DecimalField(max_digits=12, decimal_places=3))
+        return (cls.objects.filter(order__cancelled_on__isnull=True)
+                .annotate(due_on=Coalesce('promised_on', 'requested_on'), shipped=Coalesce(models.Sum('shipments__qty'), zero))
+                .filter(shipped__lt=models.F('qty')))
+
+    @property
+    def shipped_qty(self):
+        return self.shipments.aggregate(s=models.Sum('qty'))['s'] or Decimal('0')
+
+    @property
+    def otd(self):
+        """마지막 출하일이 납기 안이면 정시. 다 내보내지 않았으면 미출하."""
+        if self.shipped_qty < self.qty:
+            return '미출하'
+        last = self.shipments.aggregate(m=models.Max('shipped_at'))['m']
+        return '정시' if timezone.localtime(last).date() <= self.due else '지연'
+
+    def save(self, *args, **kwargs):
+        if not self.line_no:
+            last = SalesOrderLine.objects.filter(order_id=self.order_id).aggregate(m=models.Max('line_no'))['m']
+            self.line_no = (last or 0) + 1
+        super().save(*args, **kwargs)
 
 
 def extra_targets():

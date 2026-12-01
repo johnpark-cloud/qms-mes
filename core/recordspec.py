@@ -56,6 +56,8 @@ SIGN_FIELDS = frozenset({'approved_by', 'approved_at', 'judgment', 'result', 'de
 LABELS = {'core.hold': {'lot': 'LOT', 'nonconformance': '부적합', 'created_at': '보류 일시', 'released_at': '해제 일시'},
           'qms.capa': {'source_record': '출처 기록', 'status': '상태'},
           'qms.risk': {'level': '등급'},
+          'core.salesorder': {'status': '상태'},
+          'core.salesorderline': {'due': '납기', 'shipped_qty': '출하 수량', 'otd': '납기 준수'},
           'qms.document': {'status': '상태', 'next_review_on': '다음 검토일'},
           'qms.qualityobjective': {'status': '상태'},
           'qms.customerclaim': {'current_step': '현재 단계', 'containment_due': '봉쇄(D3) 기한', 'root_cause_due': '원인(D4) 기한',
@@ -121,6 +123,10 @@ def sign_fields(spec):
 
 def _today():
     return timezone.localdate()
+
+
+def _open_lines():
+    return apps.get_model('core', 'SalesOrderLine').open_lines()
 
 
 def _recalls():
@@ -585,8 +591,8 @@ SPECS = {
     # 작업지시·실적·출하(REC-11): LOT·작업지시·공정 같은 외래키는 관리 화면에서만 — 보류·4M 인터록(모델 clean/save)이 그대로 막는다.
     # 새 등록도 관리 화면 추가 폼. 기록 화면은 수량·납기 정정만(모델 clean: 양품+불량 ≤ 투입, 이전 공정 실적)
     'core.workorder': Spec(
-        sections=(('작업지시', ('number', 'item', 'process', 'status')), ('계획·진도', ('planned_qty', 'due_date', 'progress'))),
-        fields=('number', 'item', 'process', 'planned_qty', 'due_date', 'status', 'progress'),
+        sections=(('작업지시', ('number', 'item', 'process', 'status', 'so_line')), ('계획·진도', ('planned_qty', 'due_date', 'progress'))),
+        fields=('number', 'item', 'process', 'planned_qty', 'due_date', 'status', 'progress', 'so_line'),
         columns=('number', 'item', 'planned_qty', 'due_date', 'status'),
         search=('number', 'item__code', 'item__name'),
         tabs=(('open', '진행', lambda qs: qs.exclude(status='DONE')),
@@ -596,8 +602,8 @@ SPECS = {
         children=(Child('results', '작업 실적', ('step', 'lot', 'input_qty', 'good_qty', 'defect_qty', 'started_at'),
                         ('step__seq', 'started_at')),
                   Child('lots', 'LOT', ('number', 'qty', 'created_at'), ('-created_at', '-pk'))),
-        edit=('planned_qty', 'due_date', 'status', 'process'),
-        create=('number', 'item', 'process', 'planned_qty', 'due_date')),
+        edit=('planned_qty', 'due_date', 'status', 'process', 'so_line'),
+        create=('number', 'item', 'process', 'planned_qty', 'due_date', 'so_line')),
     'core.workresult': Spec(
         fields=('work_order', 'step', 'lot', 'input_qty', 'good_qty', 'defect_qty', 'operator', 'started_at', 'ended_at'),
         columns=('work_order', 'step', 'lot', 'good_qty', 'defect_qty', 'started_at'),
@@ -606,12 +612,41 @@ SPECS = {
         edit=('input_qty', 'good_qty', 'defect_qty', 'operator', 'started_at', 'ended_at'),
         create=('work_order', 'step', 'lot', 'input_qty', 'good_qty', 'defect_qty')),
     'core.shipment': Spec(
-        fields=('lot', 'customer', 'partner', 'qty', 'shipped_at', 'due_date', 'premium_freight'),
+        fields=('lot', 'so_line', 'customer', 'partner', 'qty', 'shipped_at', 'due_date', 'premium_freight'),
         columns=('lot', 'customer', 'qty', 'shipped_at', 'due_date', 'outgoing_result'),
-        search=('lot__number', 'customer'),
+        search=('lot__number', 'customer', 'so_line__order__number'),
         order=('-shipped_at', '-pk'),
         edit=('customer', 'qty', 'partner', 'shipped_at', 'due_date', 'premium_freight'),
-        create=('lot', 'partner', 'customer', 'qty', 'due_date', 'premium_freight')),
+        create=('lot', 'so_line', 'partner', 'customer', 'qty', 'due_date', 'premium_freight')),
+    # 수주(ERP I1, ISO 9001 8.2): 상태는 줄의 작업지시·출하로 계산(SalesOrder.status). 취소 수주로는 출하하지 못한다(Shipment.clean)
+    'core.salesorder': Spec(
+        sections=(('수주', ('number', 'customer', 'customer_po_no', 'ordered_on', 'sales_rep', 'status')),
+                  ('취소·비고', ('cancelled_on', 'note'))),
+        fields=('number', 'customer', 'customer_po_no', 'ordered_on', 'sales_rep', 'status', 'cancelled_on', 'note'),
+        columns=('number', 'customer', 'customer_po_no', 'ordered_on', 'status'),
+        search=('number', 'customer__name', 'customer_po_no'),
+        # shortcut: 상태가 계산 속성이라 파이썬으로 거른다. 수주가 수천 건이 되면 상태 칸을 저장하도록 바꾼다
+        tabs=(('open', '진행', lambda qs: qs.filter(pk__in=[o.pk for o in qs.filter(cancelled_on__isnull=True) if o.status != '완료'])),
+              ('late', '납기 지연', lambda qs: qs.filter(pk__in=[x.order_id for x in _open_lines().filter(due_on__lt=_today())])), ALL,
+              ('done', '완료', lambda qs: qs.filter(pk__in=[o.pk for o in qs.filter(cancelled_on__isnull=True) if o.status == '완료'])),
+              ('cancelled', '취소', lambda qs: qs.filter(cancelled_on__isnull=False))),
+        overdue='late',
+        children=(Child('lines', '수주 품목', ('line_no', 'item', 'qty', 'due', 'shipped_qty', 'otd'), ('line_no',)),),
+        order=('-ordered_on', '-pk'),
+        edit=('customer_po_no', 'ordered_on', 'sales_rep', 'cancelled_on', 'note'),
+        create=('number', 'customer', 'customer_po_no', 'ordered_on', 'sales_rep', 'note')),
+    'core.salesorderline': Spec(
+        fields=('order', 'line_no', 'item', 'qty', 'unit_price', 'requested_on', 'promised_on', 'due', 'shipped_qty', 'otd'),
+        columns=('order', 'line_no', 'item', 'qty', 'shipped_qty', 'due', 'otd'),
+        search=('order__number', 'order__customer__name', 'item__code', 'item__name'),
+        tabs=(('open', '미출하', lambda qs: qs.filter(pk__in=[x.pk for x in _open_lines()])),
+              ('late', '납기 지연', lambda qs: qs.filter(pk__in=[x.pk for x in _open_lines().filter(due_on__lt=_today())])), ALL),
+        overdue='late',
+        children=(Child('work_orders', '작업지시', ('number', 'planned_qty', 'due_date', 'status'), ('-pk',)),
+                  Child('shipments', '출하', ('lot', 'qty', 'shipped_at'), ('-shipped_at', '-pk'))),
+        order=('-order__ordered_on', 'order', 'line_no'),
+        edit=('qty', 'unit_price', 'requested_on', 'promised_on'),
+        create=('order', 'item', 'qty', 'unit_price', 'requested_on', 'promised_on')),
     'qms.customersatisfaction': Spec(
         sections=(('평가', ('partner', 'surveyed_on', 'source', 'score')),
                   ('세부 점수', ('quality', 'delivery', 'response')),

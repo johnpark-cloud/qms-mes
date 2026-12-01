@@ -93,6 +93,9 @@ class RecordsApiTest(TestCase):
         from core.models import Partner
         from qms.models import CustomerSatisfaction
         CustomerSatisfaction.objects.create(partner=Partner.objects.create(code='CS', name='고객C', is_customer=True), surveyed_on=today, source='SURVEY', score=85)
+        from core.models import SalesOrder, SalesOrderLine
+        so = SalesOrder.objects.create(customer=Partner.objects.get(code='CS'))
+        SalesOrderLine.objects.create(order=so, item=self.lot.item, qty=10, requested_on=today)
         from qms.models import DocumentForm, FormRecord
         f = DocumentForm.objects.create(document=self.doc, code='QP-01-01', name='검사 의뢰서', direction=DocumentForm.IN)
         FormRecord.objects.create(form=f, author=self.root)

@@ -1144,6 +1144,23 @@ try:
             ok, page_err = False, str(e)[:120]
         check('고객 평가: 납기 준수율·특별 운송·만족도 표', ok, page.url if ok else page_err)
 
+        # 수주(I1): 납기 지난 미출하 줄 → 수주 「납기 지연」 탭 → 수주 기록에 상태 「접수」·품목 줄
+        so_no = manage('shell', '-c', (
+            "import datetime; from django.utils import timezone; from core.models import Item, Partner, SalesOrder, SalesOrderLine;"
+            "t = timezone.localdate(); p = Partner.objects.create(name='E2E 수주고객', is_customer=True);"
+            "i = Item.objects.create(code='E2E-SO', name='E2E 수주품', item_type='FIN');"
+            "so = SalesOrder.objects.create(customer=p, customer_po_no='E2E-PO-1');"
+            "SalesOrderLine.objects.create(order=so, item=i, qty=10, requested_on=t - datetime.timedelta(days=1)); print(so.number)")).stdout.decode().split()[-1]
+        try:
+            page.goto('/app/r/core/salesorder?tab=late')
+            page.get_by_text(so_no).first.click(timeout=5000)
+            page.get_by_text('접수', exact=True).first.wait_for(timeout=5000)
+            page.get_by_text('E2E-SO').first.wait_for(timeout=5000)
+            ok, page_err = True, ''
+        except Exception as e:
+            ok, page_err = False, str(e)[:120]
+        check('수주: 납기 지연 탭 → 수주 기록 상태·품목 줄', ok, page.url if ok else page_err)
+
         # 사용자·조직도(W5·P4): 새 부서(오른쪽 창) → 새 사용자 → 관리자 비밀번호 확인 → 조직도 상자에 나타남
         try:
             page.goto('/app/users')
