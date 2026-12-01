@@ -1161,6 +1161,25 @@ try:
             ok, page_err = False, str(e)[:120]
         check('수주: 납기 지연 탭 → 수주 기록 상태·품목 줄', ok, page.url if ok else page_err)
 
+        # 발주·입고(I2): 입고 납기 지난 줄 + 일부 입고 LOT → 「입고 지연」 탭 → 발주 상태 「일부 입고」 → 발주 품목 기록의 입고 LOT
+        po_no, pol_pk = manage('shell', '-c', (
+            "import datetime; from django.utils import timezone; from core.models import Item, Lot, Partner, PurchaseOrder, PurchaseOrderLine;"
+            "t = timezone.localdate(); p = Partner.objects.create(name='E2E 공급사', is_supplier=True);"
+            "i = Item.objects.create(code='E2E-PO', name='E2E 구매품', item_type='RAW');"
+            "po = PurchaseOrder.objects.create(supplier=p);"
+            "ln = PurchaseOrderLine.objects.create(order=po, item=i, qty=10, due_on=t - datetime.timedelta(days=1));"
+            "Lot.objects.create(number='E2E-POL-1', item=i, qty=4, po_line=ln); print(po.number, ln.pk)")).stdout.decode().split()[-2:]
+        try:
+            page.goto('/app/r/core/purchaseorder?tab=late')
+            page.get_by_text(po_no).first.click(timeout=5000)
+            page.get_by_text('일부 입고', exact=True).first.wait_for(timeout=5000)
+            page.goto(f'/app/r/core/purchaseorderline/{pol_pk}')
+            page.get_by_text('E2E-POL-1').first.wait_for(timeout=5000)
+            ok, page_err = True, ''
+        except Exception as e:
+            ok, page_err = False, str(e)[:120]
+        check('발주: 입고 지연 탭 → 발주 상태 → 발주 품목의 입고 LOT', ok, page.url if ok else page_err)
+
         # 사용자·조직도(W5·P4): 새 부서(오른쪽 창) → 새 사용자 → 관리자 비밀번호 확인 → 조직도 상자에 나타남
         try:
             page.goto('/app/users')

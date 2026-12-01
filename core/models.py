@@ -398,6 +398,8 @@ class Lot(models.Model):
     supplier = models.CharField('공급자', max_length=100, blank=True, help_text='구매 자재 LOT이면 입력 (공급자 성적표에 사용)')
     partner = models.ForeignKey('core.Partner', on_delete=models.PROTECT, null=True, blank=True, related_name='lots',
                                 limit_choices_to={'is_supplier': True}, verbose_name='거래처')
+    po_line = models.ForeignKey('core.PurchaseOrderLine', on_delete=models.PROTECT, null=True, blank=True,
+                                related_name='lots', verbose_name='발주 품목', help_text='구매 자재 입고면 발주 품목을 고른다')
     created_at = models.DateTimeField('생성', default=timezone.now)
     history = HistoricalRecords()
 
@@ -406,6 +408,25 @@ class Lot(models.Model):
 
     def __str__(self):
         return self.number
+
+    def clean(self):
+        if self.po_line_id:
+            if self.item_id and self.po_line.item_id != self.item_id:
+                raise ValidationError({'po_line': '발주 품목과 LOT 품목이 다릅니다.'})
+            if self.po_line.order.cancelled_on and lot_changed(self, 'po_line_id'):
+                raise ValidationError({'po_line': '취소된 발주로 입고할 수 없습니다.'})
+            self.partner = self.partner or self.po_line.order.supplier
+            self.supplier = self.supplier or self.partner.name[:100]
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        super().save(*args, **kwargs)
+
+    @property
+    def incoming_result(self):
+        """발주 품목의 입고 LOT 열: 최근 수입검사 판정(없으면 빈칸)."""
+        insp = self.latest_inspection('INCOMING')
+        return result_text(insp) if insp else ''
 
     @property
     def on_hold(self):
@@ -1232,6 +1253,86 @@ class SalesOrderLine(models.Model):
     def save(self, *args, **kwargs):
         if not self.line_no:
             last = SalesOrderLine.objects.filter(order_id=self.order_id).aggregate(m=models.Max('line_no'))['m']
+            self.line_no = (last or 0) + 1
+        super().save(*args, **kwargs)
+
+
+class PurchaseOrder(models.Model):
+    """발주(ISO 9001 8.4 외부 제공 프로세스): 공급자 주문 머리. 품목·수량·납기는 줄에, 입고는 줄을 가리키는 LOT이다. 상태는 계산한다."""
+    number = models.CharField('발주 번호', max_length=30, unique=True, blank=True, help_text='비우면 PO-YYMMDD-001로 매긴다')
+    supplier = models.ForeignKey(Partner, on_delete=models.PROTECT, related_name='purchase_orders',
+                                 limit_choices_to=models.Q(is_supplier=True) | models.Q(is_outsource=True), verbose_name='공급자')
+    ordered_on = models.DateField('발주일', default=timezone.localdate)
+    buyer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                              related_name='+', verbose_name='구매 담당')
+    cancelled_on = models.DateField('취소일', null=True, blank=True, help_text='넣으면 이 발주로 더 입고할 수 없다')
+    note = models.TextField('비고', blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '발주'
+        ordering = ['-ordered_on', '-pk']
+
+    def __str__(self):
+        return f'{self.number} {self.supplier}' if self.supplier_id else self.number
+
+    @property
+    def status(self):
+        """취소 > 완료(모든 줄 입고 ≥ 발주) > 일부 입고 > 발주."""
+        if self.cancelled_on:
+            return '취소'
+        got = [(ln.received_qty, ln.qty) for ln in self.lines.all()]
+        if got and all(r >= q for r, q in got):
+            return '완료'
+        return '일부 입고' if any(r for r, _ in got) else '발주'
+
+    def clean(self):
+        # 새 발주만 본다: 거래가 중지돼도 이미 낸 발주의 정정·입고 기록은 막지 않는다
+        if self.supplier_id and (self._state.adding or lot_changed(self, 'supplier_id')):
+            if not (self.supplier.is_supplier or self.supplier.is_outsource):
+                raise ValidationError({'supplier': '공급자·외주처로 표시된 거래처에만 발주할 수 있습니다.'})
+            if self.supplier.status == Partner.SUSPENDED:
+                raise ValidationError({'supplier': '거래 중지된 공급자입니다.'})
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        if not self.number:
+            self.number = _daily_number(PurchaseOrder, 'PO')
+        super().save(*args, **kwargs)
+
+
+class PurchaseOrderLine(models.Model):
+    """발주 품목 줄: 품목·수량·납기. 입고 LOT이 이 줄을 가리켜 입고 진도와 납기를 잰다."""
+    order = models.ForeignKey(PurchaseOrder, on_delete=models.CASCADE, related_name='lines', verbose_name='발주')
+    line_no = models.PositiveSmallIntegerField('줄 번호', blank=True, help_text='비우면 다음 번호')
+    item = models.ForeignKey(Item, on_delete=models.PROTECT, related_name='purchase_lines', verbose_name='품목')
+    qty = models.DecimalField('발주 수량', max_digits=12, decimal_places=3, validators=[MinValueValidator(Decimal('0.001'))])
+    unit_price = models.DecimalField('단가', max_digits=14, decimal_places=2, null=True, blank=True)
+    due_on = models.DateField('입고 납기')
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '발주 품목'
+        ordering = ['order', 'line_no']
+        constraints = [models.UniqueConstraint(fields=['order', 'line_no'], name='uniq_po_line')]
+
+    def __str__(self):
+        return f'{self.order.number}-{self.line_no} {self.item.code}'
+
+    @classmethod
+    def open_lines(cls):
+        """입고를 다 못 받은 줄(취소 발주 제외). received = 입고 LOT 수량 합."""
+        zero = models.Value(Decimal('0'), output_field=models.DecimalField(max_digits=12, decimal_places=3))
+        return (cls.objects.filter(order__cancelled_on__isnull=True)
+                .annotate(received=Coalesce(models.Sum('lots__qty'), zero)).filter(received__lt=models.F('qty')))
+
+    @property
+    def received_qty(self):
+        return self.lots.aggregate(s=models.Sum('qty'))['s'] or Decimal('0')
+
+    def save(self, *args, **kwargs):
+        if not self.line_no:
+            last = PurchaseOrderLine.objects.filter(order_id=self.order_id).aggregate(m=models.Max('line_no'))['m']
             self.line_no = (last or 0) + 1
         super().save(*args, **kwargs)
 

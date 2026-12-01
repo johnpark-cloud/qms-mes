@@ -58,6 +58,9 @@ LABELS = {'core.hold': {'lot': 'LOT', 'nonconformance': '부적합', 'created_at
           'qms.risk': {'level': '등급'},
           'core.salesorder': {'status': '상태'},
           'core.salesorderline': {'due': '납기', 'shipped_qty': '출하 수량', 'otd': '납기 준수'},
+          'core.purchaseorder': {'status': '상태'},
+          'core.purchaseorderline': {'received_qty': '입고 수량'},
+          'core.lot': {'incoming_result': '수입검사'},
           'qms.document': {'status': '상태', 'next_review_on': '다음 검토일'},
           'qms.qualityobjective': {'status': '상태'},
           'qms.customerclaim': {'current_step': '현재 단계', 'containment_due': '봉쇄(D3) 기한', 'root_cause_due': '원인(D4) 기한',
@@ -127,6 +130,10 @@ def _today():
 
 def _open_lines():
     return apps.get_model('core', 'SalesOrderLine').open_lines()
+
+
+def _open_po_lines():
+    return apps.get_model('core', 'PurchaseOrderLine').open_lines()
 
 
 def _recalls():
@@ -272,7 +279,7 @@ SPECS = {
         create=('user', 'inspection_type', 'valid_until', 'basis'),
         sections=(('자격 내용', ('user', 'inspection_type', 'basis')), ('유효·근거', ('valid_until', 'record')))),
     'core.lot': Spec(
-        fields=('number', 'item', 'work_order', 'is_serial', 'qty', 'supplier', 'partner', 'created_at'),
+        fields=('number', 'item', 'work_order', 'is_serial', 'qty', 'supplier', 'partner', 'po_line', 'created_at'),
         columns=('number', 'item', 'qty', 'supplier', 'created_at'),
         search=('number', 'item__code', 'supplier'),
         tabs=(ALL, ('hold', '보류 중', lambda qs: qs.filter(holds__released_at__isnull=True).distinct())),
@@ -280,7 +287,7 @@ SPECS = {
                   Child('holds', '보류', ('nonconformance', 'created_at', 'released_at'), ('-created_at', '-pk'))),
         order=('-created_at', '-pk'),
         edit=('number', 'is_serial', 'qty', 'supplier', 'work_order', 'partner'),
-        create=('number', 'item', 'qty', 'supplier', 'partner', 'work_order', 'is_serial')),
+        create=('number', 'item', 'qty', 'po_line', 'supplier', 'partner', 'work_order', 'is_serial')),
     'core.nonconformance': Spec(
         sections=(('발생', ('number', 'origin', 'lot', 'process', 'detected_by', 'detected_at', 'special_char')),
                   ('불량 내용', ('defect_type', 'defect_qty', 'inspected_qty', 'measured_value', 'description')),
@@ -647,6 +654,33 @@ SPECS = {
         order=('-order__ordered_on', 'order', 'line_no'),
         edit=('qty', 'unit_price', 'requested_on', 'promised_on'),
         create=('order', 'item', 'qty', 'unit_price', 'requested_on', 'promised_on')),
+    # 발주·입고(ERP I2, ISO 9001 8.4): 입고 = 발주 품목을 가리키는 LOT(Lot.clean이 품목 일치·취소 발주를 막고 공급자를 채운다)
+    'core.purchaseorder': Spec(
+        sections=(('발주', ('number', 'supplier', 'ordered_on', 'buyer', 'status')), ('취소·비고', ('cancelled_on', 'note'))),
+        fields=('number', 'supplier', 'ordered_on', 'buyer', 'status', 'cancelled_on', 'note'),
+        columns=('number', 'supplier', 'ordered_on', 'status'),
+        search=('number', 'supplier__name'),
+        # shortcut: 상태가 계산 속성이라 파이썬으로 거른다(수주와 같음). 발주가 수천 건이 되면 상태 칸을 저장하도록 바꾼다
+        tabs=(('open', '진행', lambda qs: qs.filter(pk__in=[o.pk for o in qs.filter(cancelled_on__isnull=True) if o.status != '완료'])),
+              ('late', '입고 지연', lambda qs: qs.filter(pk__in=[x.order_id for x in _open_po_lines().filter(due_on__lt=_today())])), ALL,
+              ('done', '완료', lambda qs: qs.filter(pk__in=[o.pk for o in qs.filter(cancelled_on__isnull=True) if o.status == '완료'])),
+              ('cancelled', '취소', lambda qs: qs.filter(cancelled_on__isnull=False))),
+        overdue='late',
+        children=(Child('lines', '발주 품목', ('line_no', 'item', 'qty', 'due_on', 'received_qty'), ('line_no',)),),
+        order=('-ordered_on', '-pk'),
+        edit=('ordered_on', 'buyer', 'cancelled_on', 'note'),
+        create=('number', 'supplier', 'ordered_on', 'buyer', 'note')),
+    'core.purchaseorderline': Spec(
+        fields=('order', 'line_no', 'item', 'qty', 'unit_price', 'due_on', 'received_qty'),
+        columns=('order', 'line_no', 'item', 'qty', 'received_qty', 'due_on'),
+        search=('order__number', 'order__supplier__name', 'item__code', 'item__name'),
+        tabs=(('open', '미입고', lambda qs: qs.filter(pk__in=[x.pk for x in _open_po_lines()])),
+              ('late', '입고 지연', lambda qs: qs.filter(pk__in=[x.pk for x in _open_po_lines().filter(due_on__lt=_today())])), ALL),
+        overdue='late',
+        children=(Child('lots', '입고 LOT', ('number', 'qty', 'created_at', 'incoming_result'), ('-created_at', '-pk')),),
+        order=('-order__ordered_on', 'order', 'line_no'),
+        edit=('qty', 'unit_price', 'due_on'),
+        create=('order', 'item', 'qty', 'unit_price', 'due_on')),
     'qms.customersatisfaction': Spec(
         sections=(('평가', ('partner', 'surveyed_on', 'source', 'score')),
                   ('세부 점수', ('quality', 'delivery', 'response')),
