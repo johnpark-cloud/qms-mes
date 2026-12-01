@@ -661,7 +661,7 @@ class HoldAdmin(BaseAdmin):
 
 @admin.register(Shipment)
 class ShipmentAdmin(ReportLinksMixin, BaseAdmin):
-    list_display = ['lot', 'customer', 'qty', 'shipped_at']
+    list_display = ['lot', 'customer', 'qty', 'shipped_at', 'due_date', 'premium_freight']
     search_fields = ['lot__number', 'customer']
     autocomplete_fields = ['lot', 'partner']
     readonly_fields = ['report_links']  # 인쇄 = 출하성적서, 고객 엑셀 양식은 매핑 {"A10": "coa_rows"}

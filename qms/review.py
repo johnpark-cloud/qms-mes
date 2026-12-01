@@ -4,9 +4,10 @@ import datetime
 from django.utils import timezone
 
 from core import modules
-from core.models import Nonconformance, Partner
+from core.models import Nonconformance, Partner, Shipment
 
-from .models import AuditFinding, Capa, CustomerClaim, Gauge, Inspection, InternalAudit, ManagementReview, QualityObjective, Risk
+from .kpi import otd
+from .models import AuditFinding, Capa, CustomerClaim, CustomerSatisfaction, Gauge, Inspection, InternalAudit, ManagementReview, QualityObjective, Risk
 
 
 def _aware(day, end=False):
@@ -44,6 +45,25 @@ def performance(start, end):
     if modules.active('qms_review'):
         lines += objectives(end.year)
     return '\n'.join(lines)
+
+
+def customer_feedback(start, end):
+    """검토 기간 고객 만족도·납기 준수율 요약(9.3.2 c 1, IATF 9.1.2.1). 고객만족 모듈이 꺼졌거나 자료가 없으면 빈 글."""
+    if not modules.active('qms_customer'):
+        return ''
+    lines = []
+    sats = list(CustomerSatisfaction.objects.filter(surveyed_on__gte=start, surveyed_on__lte=end).select_related('partner'))
+    if sats:
+        low = min(sats, key=lambda x: x.score)
+        avg = sum(x.score for x in sats) / len(sats)
+        lines.append(f'· 고객 만족도: 평가 {len(sats)}건, 평균 {avg:.1f}점 (최저 {low.partner.name} {_num(low.score)}점)')
+    ships = list(Shipment.objects.filter(shipped_at__gte=_aware(start), shipped_at__lt=_aware(end, end=True))
+                 .select_related('lot__work_order'))
+    if ships:
+        rate, n = otd(ships)
+        late = f'{rate:.1f}% (납기 있는 출하 {n}건)' if rate is not None else '납기 자료 없음'
+        lines.append(f'· 납기 준수율(OTD) {late}, 출하 {len(ships)}건, 특별 운송 {sum(s.premium_freight for s in ships)}건')
+    return '\n'.join([f'검토 기간 {start} ~ {end}'] + lines) if lines else ''
 
 
 def _num(d):

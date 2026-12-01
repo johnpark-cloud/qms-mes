@@ -1,4 +1,4 @@
-"""품질 KPI와 공급자 성적표 계산. 화면(views.kpi, views.suppliers)과 테스트가 함께 쓴다."""
+"""품질 KPI와 공급자·고객 성적표 계산. 화면(views.kpi, views.suppliers)과 테스트가 함께 쓴다."""
 import datetime
 from collections import defaultdict
 from decimal import Decimal
@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from core.models import Lot, Nonconformance, Partner, Shipment, WorkResult, is_approver
 
-from .models import CustomerClaim, Inspection, InspectionSpec, Scar
+from .models import CustomerClaim, CustomerSatisfaction, Inspection, InspectionSpec, Scar
 
 # 부서 = 역할 그룹 묶음. 부서를 늘릴 때 여기에 그룹을 더한다(예: '생산': ('생산팀',)).
 DEPARTMENTS = {'품질': ('품질엔지니어', '품질팀장', '검사원')}
@@ -65,6 +65,12 @@ def _containment_on_time(claim):
     return False if timezone.now() > claim.containment_due else None
 
 
+def otd(shipments):
+    """납기 준수율(%) = 납기 안에 나간 출하 ÷ 납기를 아는 출하. (준수율, 집계 건수). 집계할 출하가 없으면 (None, 0)."""
+    judged = [s.on_time for s in shipments if s.on_time is not None]
+    return (100 * sum(judged) / len(judged) if judged else None), len(judged)
+
+
 def monthly(months=6, today=None):
     starts = month_starts(months, today)
     fpy = _first_pass()
@@ -72,7 +78,8 @@ def monthly(months=6, today=None):
     for i, start in enumerate(starts):
         end = starts[i + 1] if i + 1 < len(starts) else (start + datetime.timedelta(days=32)).replace(day=1)
         lo, hi = _aware(start), _aware(end)
-        shipped = Shipment.objects.filter(shipped_at__gte=lo, shipped_at__lt=hi).aggregate(s=Sum('qty'))['s'] or 0
+        ships = Shipment.objects.filter(shipped_at__gte=lo, shipped_at__lt=hi).select_related('lot__work_order')
+        shipped = ships.aggregate(s=Sum('qty'))['s'] or 0
         claims = list(CustomerClaim.objects.filter(received_at__gte=lo, received_at__lt=hi))
         claim_qty = sum((c.defect_qty for c in claims), Decimal(0))
         on_time = [x for x in map(_containment_on_time, claims) if x is not None]
@@ -85,6 +92,7 @@ def monthly(months=6, today=None):
             'fpy': 100 * sum(passes) / len(passes) if passes else None,
             'copq': Nonconformance.objects.filter(detected_at__gte=lo, detected_at__lt=hi).aggregate(s=Sum('cost'))['s'] or 0,
             'd3_on_time': 100 * sum(on_time) / len(on_time) if on_time else None,
+            'otd': otd(ships)[0],
         })
     return rows
 
@@ -160,4 +168,30 @@ def suppliers(months=6):
         partner = Partner.objects.filter(name=name, is_supplier=True).first()
         out[-1].update(partner=partner and partner.pk, grade=partner.grade if partner else '',
                        status=partner.get_status_display() if partner else '', suggested=suggest_grade(out[-1]))
+    return out
+
+
+def customers(months=6):
+    """고객 성적표(IATF 9.1.2.1): 고객사 이름별 출하·납기 준수율·특별 운송·클레임·PPM·최근 만족도 점수."""
+    since = _aware(month_starts(months)[0])
+    ships = Shipment.objects.filter(shipped_at__gte=since).select_related('lot__work_order')
+    claims = CustomerClaim.objects.filter(received_at__gte=since)
+    by_ship, by_claim = defaultdict(list), defaultdict(list)
+    for s in ships:
+        by_ship[s.customer].append(s)
+    for c in claims:
+        by_claim[c.customer].append(c)
+    out = []
+    for name in sorted(set(by_ship) | set(by_claim)):
+        rows = by_ship[name]
+        shipped = sum((s.qty for s in rows), Decimal(0))
+        rate, n = otd(rows)
+        partner = Partner.objects.filter(name=name, is_customer=True).first()
+        latest = CustomerSatisfaction.objects.filter(partner=partner).first() if partner else None
+        out.append({
+            'name': name, 'partner': partner and partner.pk, 'shipments': len(rows), 'shipped': shipped,
+            'otd': rate, 'otd_n': n, 'premium': sum(s.premium_freight for s in rows), 'claims': len(by_claim[name]),
+            'ppm': _ppm(sum((c.defect_qty for c in by_claim[name]), Decimal(0)), shipped),
+            'satisfaction': latest and latest.score, 'surveyed_on': latest and latest.surveyed_on,
+        })
     return out

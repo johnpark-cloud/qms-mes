@@ -45,6 +45,7 @@ MODULES = {
                                                  'qms.qualityobjective', 'qms.objectiveresult')),
     'qms_training': Module('교육·역량', ('qms.training', 'qms.trainingattendance', 'qms.competency'),
                            ('skills/', 'api/qms/training/')),
+    'qms_customer': Module('고객만족·납기(OTD)', ('qms.customersatisfaction',), ('customers/', 'api/qms/customers/')),
 }
 
 BASE_MODELS = (

@@ -86,6 +86,9 @@ class RecordsApiTest(TestCase):
         TrainingAttendance.objects.create(training=tr, employee=self.root, score=90)
         Competency.objects.create(employee=self.root, process=Process.objects.get_or_create(code='P-TR', name='교육 공정')[0], level=3,
                                   assessed_on=today, assessor=self.root, valid_until=today)
+        from core.models import Partner
+        from qms.models import CustomerSatisfaction
+        CustomerSatisfaction.objects.create(partner=Partner.objects.create(code='CS', name='고객C', is_customer=True), surveyed_on=today, source='SURVEY', score=85)
         from qms.models import DocumentForm, FormRecord
         f = DocumentForm.objects.create(document=self.doc, code='QP-01-01', name='검사 의뢰서', direction=DocumentForm.IN)
         FormRecord.objects.create(form=f, author=self.root)

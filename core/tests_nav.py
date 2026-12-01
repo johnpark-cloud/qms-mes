@@ -30,6 +30,8 @@ class NavTreeTest(TestCase):
         self.assertEqual(items['체크리스트·증적']['parent'], '심사 관리')
         self.assertEqual(items['심사 자료 출력']['parent'], '심사 관리')
         self.assertEqual(items['생산실적']['parent'], '작업지시')
+        self.assertEqual([items[k]['parent'] for k in ('교육 이력', '역량 평가', '고객 만족도')],
+                         ['역량 매트릭스', '역량 매트릭스', '고객 평가'])  # 새 메뉴도 한 화면 탭으로 묶는다
         self.assertEqual(items['교정 이력']['href'], '/app/r/qms/gaugecalibration')
         self.assertNotIn('parent', items['심사 관리'])
         self.assertNotIn('한눈에 보기', items)

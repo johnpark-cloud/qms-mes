@@ -1101,6 +1101,25 @@ try:
             ok, page_err = False, str(e)[:120]
         check('역량 매트릭스 만료 칸 · 교육 기록 참석자 표', ok, page.url if ok else page_err)
 
+        # 고객만족·OTD(H4): 납기 지난 출하 + 만족도 65점 → 고객 평가 표에 OTD 0 (1건)·만족도 65
+        manage('shell', '-c', (
+            "import datetime; from django.utils import timezone; from core.models import Item, Lot, Partner, Shipment;"
+            "from qms.models import CustomerSatisfaction; t = timezone.localdate();"
+            "p = Partner.objects.create(name='E2E OTD고객', is_customer=True);"
+            "i = Item.objects.create(code='E2E-OTD', name='E2E 납기품', item_type='FIN');"
+            "Shipment.objects.create(lot=Lot.objects.create(number='E2E-OTD-1', item=i), customer=p.name, partner=p, qty=5,"
+            " due_date=t - datetime.timedelta(days=3), premium_freight=True);"
+            "CustomerSatisfaction.objects.create(partner=p, surveyed_on=t, source='SURVEY', score=65)"))
+        try:
+            page.goto('/app/customers')
+            row = page.locator('tr', has_text='E2E OTD고객')
+            row.wait_for(timeout=5000)
+            ok = '0 (1건)' in row.inner_text() and '65 ' in row.inner_text()
+            page_err = '' if ok else row.inner_text()[:120]
+        except Exception as e:
+            ok, page_err = False, str(e)[:120]
+        check('고객 평가: 납기 준수율·특별 운송·만족도 표', ok, page.url if ok else page_err)
+
         # 사용자·조직도(W5·P4): 새 부서(오른쪽 창) → 새 사용자 → 관리자 비밀번호 확인 → 조직도 상자에 나타남
         try:
             page.goto('/app/users')

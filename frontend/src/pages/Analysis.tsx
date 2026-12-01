@@ -4,7 +4,7 @@ import type { ColumnsType } from 'antd/es/table'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ApiError, api } from '../api/client'
 
-/** 분석 화면: 품질 KPI(/app/kpi)·공급자 평가(/app/suppliers)·SPC 관리도(/app/spc/:id). 계산은 서버(qms/kpi.py·spc.py) */
+/** 분석 화면: 품질 KPI(/app/kpi)·공급자 평가(/app/suppliers)·고객 평가(/app/customers)·SPC 관리도(/app/spc/:id). 계산은 서버(qms/kpi.py·spc.py) */
 
 const n = (v: number | null | undefined, d = 1) => (v == null ? '—' : v.toLocaleString('ko-KR', { maximumFractionDigits: d }))
 
@@ -24,7 +24,7 @@ function Err({ e }: { e: unknown }) {
   return e ? <Alert type="error" showIcon title={e instanceof ApiError ? e.detail : '불러오지 못했습니다.'} style={{ marginBottom: 16 }} /> : null
 }
 
-interface KpiRow { month: string; shipped: number | null; claims: number; ppm: number | null; fpy: number | null; d3_on_time: number | null; copq: number | null }
+interface KpiRow { month: string; shipped: number | null; claims: number; ppm: number | null; fpy: number | null; d3_on_time: number | null; otd: number | null; copq: number | null }
 interface Pareto { defect_type: string; n: number; qty: number | null; share: number; cum: number }
 interface Yield { process: string; n: number; input: number | null; good: number | null; defect: number | null; yield: number | null }
 interface KpiData { months: number; show: { quality: boolean; yield: boolean }; rows: KpiRow[]; pareto: Pareto[]; yields: Yield[] }
@@ -41,6 +41,7 @@ export function Kpi() {
     { title: '고객 PPM', dataIndex: 'ppm', align: 'right', render: (v) => n(v, 0) },
     { title: '직행률(%)', dataIndex: 'fpy', align: 'right', render: (v) => n(v) },
     { title: '8D 봉쇄 기한 준수(%)', dataIndex: 'd3_on_time', align: 'right', render: (v) => n(v) },
+    { title: '납기 준수(OTD %)', dataIndex: 'otd', align: 'right', render: (v) => n(v) },
     { title: '실패비용(원)', dataIndex: 'copq', align: 'right', render: (v) => n(v, 0) },
   ]
   return (
@@ -49,6 +50,7 @@ export function Kpi() {
       <Space style={{ marginBottom: 16 }} wrap>
         <Months value={months} onChange={setMonths} />
         <Link to="/suppliers"><Button>공급자 평가</Button></Link>
+        <Link to="/customers"><Button>고객 평가</Button></Link>
       </Space>
       <Err e={q.error} />
       {q.isLoading && <Spin />}
@@ -139,6 +141,43 @@ export function Suppliers() {
       ]} />
       <p style={{ marginTop: 8, color: 'var(--sapContent_LabelColor, #556b82)' }}>
         제안 등급: A 불합격률 1% 이하·PPM 100 이하·SCAR 회신 90% 이상, B 3%·500·80%, C 10%·2000, 그 밖은 D. 등급 C·D나 조건부 승인·거래 중지 공급자의 LOT은 수입검사 화면에 강화 검사 안내가 뜹니다.
+      </p>
+    </>
+  )
+}
+
+interface CusRow {
+  name: string; partner: number | null; shipments: number; shipped: number | null; otd: number | null; otd_n: number
+  premium: number; claims: number; ppm: number | null; satisfaction: number | null; surveyed_on: string | null
+}
+
+export function Customers() {
+  const [months, setMonths] = useMonths()
+  const q = useQuery({ queryKey: ['customers', months], queryFn: () => api<{ rows: CusRow[] }>(`/api/qms/customers/?months=${months}`) })
+  const warn = (bad: boolean, text: string) => (bad ? <Tag color="error">{text}</Tag> : text)
+  return (
+    <>
+      <h1 className="page-title">고객 평가</h1>
+      <Space style={{ marginBottom: 16 }} wrap>
+        <Months value={months} onChange={setMonths} />
+        <Link to="/r/qms/customersatisfaction/new"><Button type="primary">만족도 평가 등록</Button></Link>
+        <Link to="/r/core/shipment"><Button>출하 목록</Button></Link>
+      </Space>
+      <Err e={q.error} />
+      <Table rowKey="name" size="small" loading={q.isLoading} pagination={false} dataSource={q.data?.rows} scroll={{ x: true }} columns={[
+        { title: '고객사', dataIndex: 'name', render: (v, r) => r.partner ? <Link to={`/r/core/partner/${r.partner}`}>{v}</Link> : <>{v} <Tag>거래처 미등록</Tag></> },
+        { title: '출하', dataIndex: 'shipments', align: 'right' },
+        { title: '출하 수량', dataIndex: 'shipped', align: 'right', render: (v) => n(v, 0) },
+        { title: '납기 준수(OTD %)', dataIndex: 'otd', align: 'right', sorter: (a, b) => (a.otd ?? 101) - (b.otd ?? 101),
+          render: (v, r) => v == null ? '—' : <>{warn(v < 95, n(v))} <span style={{ color: "var(--sapContent_LabelColor, #556b82)" }}>({r.otd_n}건)</span></> },
+        { title: '특별 운송', dataIndex: 'premium', align: 'right', render: (v) => warn(v > 0, String(v)) },
+        { title: '클레임', dataIndex: 'claims', align: 'right' },
+        { title: '고객 PPM', dataIndex: 'ppm', align: 'right', render: (v) => n(v, 0) },
+        { title: '최근 만족도', dataIndex: 'satisfaction', align: 'right',
+          render: (v, r) => v == null ? '—' : <>{warn(v < 70, n(v))} <span style={{ color: "var(--sapContent_LabelColor, #556b82)" }}>{r.surveyed_on}</span></> },
+      ]} />
+      <p style={{ marginTop: 8, color: 'var(--sapContent_LabelColor, #556b82)' }}>
+        납기 준수 = 출하일이 약속 납기(비우면 작업지시 납기) 이하인 출하 비율. 납기를 모르는 출하는 빼고 셉니다. 빨간 표시: OTD 95% 미만, 특별 운송 있음, 만족도 70점 미만.
       </p>
     </>
   )

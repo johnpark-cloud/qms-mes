@@ -22,7 +22,7 @@ from .models import (AuditChecklist, AuditFinding, AuditItem, Capa, Certificate,
                      ControlPlanLine, CustomerClaim, CustomerRule, Document, DocumentForm, DocumentRevision, FormRecord, Evidence, ExcelTemplate, Gauge,
                      GaugeCalibration, MsaStudy,
                      Inspection, InspectionSpec, InternalAudit, ManagementReview, ManagementReviewAction, Measurement, Memo, MemoPhoto, PpapElement, PpapSubmission, ObjectiveResult, Qualification, QualityObjective, Risk, Scar, Standard,
-                     Competency, Training, TrainingAttendance)
+                     Competency, CustomerSatisfaction, Training, TrainingAttendance)
 from .rules import NotApproved, make_specs_from_plan, new_spec_revision
 from .similar import similar_html
 
@@ -451,6 +451,14 @@ class CompetencyAdmin(BaseAdmin):
     list_display = ['employee', 'process', 'skill', 'level', 'assessed_on', 'assessor', 'valid_until']
     list_filter = ['level', 'process']
     search_fields = ['employee__username', 'employee__first_name', 'skill', 'basis']
+
+
+@admin.register(CustomerSatisfaction)
+class CustomerSatisfactionAdmin(BaseAdmin):
+    list_display = ['partner', 'surveyed_on', 'source', 'score', 'quality', 'delivery', 'response']
+    list_filter = ['source']
+    search_fields = ['partner__name', 'comment']
+    autocomplete_fields = ['partner']
 
 
 @admin.register(CustomerRule)

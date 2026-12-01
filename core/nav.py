@@ -15,7 +15,7 @@ APP_PAGES = {'/admin/core/item/': '/app/items', '/admin/core/process/': '/app/pr
              # 옛 서버 화면 → 같은 일을 하는 새 화면 (옛 주소는 새 화면으로 넘어간다)
              '/todo/': '/app/todo', '/overview/': '/app/overview', '/inspect/': '/app/inspect', '/ledger/': '/app/ledger', '/documents/': '/app/documents', '/import/': '/app/import',
              '/trace/': '/app/trace', '/memo/inbox/': '/app/memos', '/nc/new/': '/app/nc-new',
-             '/kpi/': '/app/kpi', '/suppliers/': '/app/suppliers', '/audit-pack/': '/app/audit-pack', '/clauses/': '/app/clauses', '/skills/': '/app/skills',
+             '/kpi/': '/app/kpi', '/suppliers/': '/app/suppliers', '/audit-pack/': '/app/audit-pack', '/clauses/': '/app/clauses', '/skills/': '/app/skills', '/customers/': '/app/customers',
              '/memo/new/': '/app/memos', '/admin/core/moduleswitch/': '/app/modules',
              '/admin/auth/user/': '/app/users'}
 
@@ -85,7 +85,8 @@ SUB = {'생산실적': '작업지시', 'LOT 추적': 'LOT',
        '체크리스트·증적': '심사 관리', '심사 자료 출력': '심사 관리', '규격·조항': '규격 조항 매트릭스',
        '고객사별 8D 기한': '고객 클레임(8D)', '공급자 시정조치(SCAR)': '공급자 평가',
        '채번 코드값': '채번 규칙', '보전 이력': '설비·예방보전',
-       '문서 관리': '문서 체계', '양식': '문서 체계'}
+       '문서 관리': '문서 체계', '양식': '문서 체계',
+       '교육 이력': '역량 매트릭스', '역량 평가': '역량 매트릭스', '고객 만족도': '고객 평가'}
 
 NAV = [
     ('통합 업무 홈', [('내 할 일', 'todo', None),
@@ -106,9 +107,9 @@ NAV = [
                    ('교정 이력', 'admin:qms_gaugecalibration_changelist', 'qms.view_gaugecalibration'),
                    ('측정시스템 분석(MSA)', 'admin:qms_msastudy_changelist', 'qms.view_msastudy'),
                    ('검사원 자격', 'admin:qms_qualification_changelist', 'qms.view_qualification'),
+                   ('역량 매트릭스', 'skills', 'qms.view_competency'),
                    ('교육 이력', 'admin:qms_training_changelist', 'qms.view_training'),
-                   ('역량 평가', 'admin:qms_competency_changelist', 'qms.view_competency'),
-                   ('역량 매트릭스', 'skills', 'qms.view_competency')]),
+                   ('역량 평가', 'admin:qms_competency_changelist', 'qms.view_competency')]),
     ('품질보증 및 개선', [('부적합(NCR)', 'admin:core_nonconformance_changelist', 'core.view_nonconformance'),
                     ('부적합 등록', 'nc_quick', 'core.add_nonconformance'),
                     ('보류', 'admin:core_hold_changelist', 'core.view_hold'),
@@ -127,6 +128,8 @@ NAV = [
                   ('프로젝트', 'admin:core_project_changelist', 'core.view_project'),
                   ('고객 클레임(8D)', 'admin:qms_customerclaim_changelist', 'qms.view_customerclaim'),
                   ('고객사별 8D 기한', 'admin:qms_customerrule_changelist', 'qms.view_customerrule'),
+                  ('고객 평가', 'customers', 'qms.view_customersatisfaction'),
+                  ('고객 만족도', 'admin:qms_customersatisfaction_changelist', 'qms.view_customersatisfaction'),
                   ('공급자 평가', 'suppliers', 'qms.view_scar'),
                   ('공급자 시정조치(SCAR)', 'admin:qms_scar_changelist', 'qms.view_scar'),
                   ('PPAP', 'admin:qms_ppapsubmission_changelist', 'qms.view_ppapsubmission')]),

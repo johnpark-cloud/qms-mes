@@ -32,7 +32,7 @@ class KpiView(APIView):
         months = _months(request)
         show = {area: kpi.can_see(request.user, area) for area in kpi.KPI_DEPARTMENTS}  # 소속 부서 KPI만
         rows = [{'month': r['month'].strftime('%Y-%m'), 'shipped': _num(r['shipped']), 'claims': r['claims'], 'ppm': r['ppm'],
-                 'fpy': r['fpy'], 'd3_on_time': r['d3_on_time'], 'copq': _num(r['copq'])}
+                 'fpy': r['fpy'], 'd3_on_time': r['d3_on_time'], 'otd': r['otd'], 'copq': _num(r['copq'])}
                 for r in kpi.monthly(months)] if show['quality'] else []
         pareto = [{'defect_type': p['defect_type'], 'n': p['n'], 'qty': _num(p['qty']), 'share': p['share'], 'cum': p['cum']}
                   for p in kpi.pareto(months)] if show['quality'] else []
@@ -49,6 +49,18 @@ class SuppliersView(APIView):
         months = _months(request)
         return Response({'months': months, 'rows': [{**r, 'received': _num(r['received'])} for r in kpi.suppliers(months)],
                          'can_grade': request.user.has_perm('core.change_partner')})
+
+
+class CustomersView(APIView):
+    """고객 성적표(IATF 9.1.2.1): 출하·납기 준수율·특별 운송·클레임·PPM·최근 만족도."""
+    schema = None
+
+    def get(self, request):
+        require_perm(request.user, 'qms.view_customersatisfaction')
+        months = _months(request)
+        rows = [{**r, 'shipped': _num(r['shipped']), 'satisfaction': _num(r['satisfaction']),
+                 'surveyed_on': r['surveyed_on'] and r['surveyed_on'].isoformat()} for r in kpi.customers(months)]
+        return Response({'months': months, 'rows': rows})
 
 
 class SupplierGradeView(APIView):

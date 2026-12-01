@@ -39,6 +39,7 @@ urlpatterns = [
     path('spc/<int:char_id>/', core_views.go(lambda char_id: f'/app/spc/{char_id}'), name='spc'),
     path('kpi/', core_views.go('/app/kpi'), name='kpi'),
     path('suppliers/', core_views.go('/app/suppliers'), name='suppliers'),
+    path('customers/', core_views.go('/app/customers'), name='customers'),
     path('audit-pack/', core_views.go('/app/audit-pack'), name='audit_pack'),
     path('clauses/', core_views.go('/app/clauses'), name='clauses'),
     path('skills/', core_views.go('/app/skills'), name='skills'),

@@ -25,7 +25,6 @@ export default function SkillMatrix() {
       <Space wrap style={{ marginBottom: 12 }}>
         <Link to="/r/qms/competency/new"><Button type="primary">역량 평가 추가</Button></Link>
         <Link to="/r/qms/training/new"><Button>교육 등록</Button></Link>
-        <Link to="/r/qms/training"><Button>교육 이력</Button></Link>
         <Link to="/r/qms/competency?tab=soon"><Button>만료 임박 평가</Button></Link>
       </Space>
       <Table<Row>

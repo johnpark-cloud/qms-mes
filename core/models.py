@@ -677,6 +677,8 @@ class Shipment(models.Model):
                                 limit_choices_to={'is_customer': True}, verbose_name='거래처')
     qty = models.DecimalField('수량', max_digits=12, decimal_places=3)
     shipped_at = models.DateTimeField('출하 일시', default=timezone.now)
+    due_date = models.DateField('약속 납기', null=True, blank=True, help_text='비우면 LOT 작업지시의 납기로 납기 준수율(OTD)을 잰다')
+    premium_freight = models.BooleanField('특별 운송', default=False, help_text='납기를 맞추려고 쓴 긴급·항공 운송(IATF 9.1.2.1)')
     history = HistoricalRecords()
 
     class Meta:
@@ -684,6 +686,18 @@ class Shipment(models.Model):
 
     def __str__(self):
         return f'{self.lot} → {self.customer}'
+
+    @property
+    def due(self):
+        """납기: 약속 납기, 없으면 LOT 작업지시 납기."""
+        wo = self.lot.work_order if self.lot_id else None
+        return self.due_date or (wo.due_date if wo else None)
+
+    @property
+    def on_time(self):
+        """납기 준수(출하일 ≤ 납기). 납기를 모르면 None(OTD 집계에서 뺀다)."""
+        due = self.due
+        return None if due is None else timezone.localtime(self.shipped_at).date() <= due
 
     COA_HEADER = ['검사항목', '특별특성', 'LSL', 'USL', '단위', '측정값', '판정']
 

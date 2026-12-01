@@ -53,6 +53,8 @@ SAMPLES = {
     'qms.trainingattendance': {'training': '측정 기초', 'employee': 'kim', 'score': '90', 'result': '합격'},
     'qms.competency': {'employee': 'kim', 'process': 'P10', 'level': '3', 'assessed_on': '2026-11-20', 'assessor': 'root',
                        'valid_until': '2027-11-20', 'basis': '실기 평가'},
+    'qms.customersatisfaction': {'partner': 'P0001', 'surveyed_on': '2026-11-20', 'source': 'SURVEY', 'score': '85',
+                                 'delivery': '90', 'comment': '납기 개선 요청'},
     'qms.risk': {'kind': 'RISK', 'title': '단일 공급사 의존', 'likelihood': '2', 'impact': '3'},
     'qms.certificate': {'standard': 'ISO9001', 'certifier': '인증기관', 'cert_no': 'C-9',
                         'issued_on': '2026-01-01', 'valid_until': '2029-01-01'},

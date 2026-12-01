@@ -1487,6 +1487,7 @@ class ManagementReview(Approvable):
             self.performance = self.performance or review.performance(self.period_start, self.period_end)
             self.prev_actions = self.prev_actions or review.previous_actions(self.held_on)
             self.risks = self.risks or review.risks(self.period_start, self.period_end)
+            self.customer_feedback = self.customer_feedback or review.customer_feedback(self.period_start, self.period_end)
         super().save(*args, **kwargs)
 
 
@@ -1575,12 +1576,12 @@ class Risk(models.Model):
 class QualityObjective(models.Model):
     """품질목표(ISO 9001 6.2). 달성 계획(무엇·자원·담당·기한)이 있어야 하고, 가장 최근 월 실적으로 달성·미달을 판정한다.
     KPI 지표(PPM·초도 합격률·부적합 비용·D3 준수율)는 방향·단위를 고정하고, 실적을 비우면 그 달 KPI 값으로 채운다."""
-    MANUAL, PPM, FPY, COPQ, D3 = 'MANUAL', 'PPM', 'FPY', 'COPQ', 'D3'
+    MANUAL, PPM, FPY, COPQ, D3, OTD = 'MANUAL', 'PPM', 'FPY', 'COPQ', 'D3', 'OTD'
     METRIC_CHOICES = [(MANUAL, '직접 입력'), (PPM, '고객 불량 PPM'), (FPY, '초도 합격률'), (COPQ, '부적합 비용'),
-                      (D3, 'D3 봉쇄 기한 준수율')]
+                      (D3, 'D3 봉쇄 기한 준수율'), (OTD, '납기 준수율(OTD)')]
     GE, LE = 'GE', 'LE'
     DIRECTION_CHOICES = [(GE, '이상'), (LE, '이하')]
-    KPI = {PPM: (LE, 'PPM', 'ppm'), FPY: (GE, '%', 'fpy'), COPQ: (LE, '원', 'copq'), D3: (GE, '%', 'd3_on_time')}
+    KPI = {PPM: (LE, 'PPM', 'ppm'), FPY: (GE, '%', 'fpy'), COPQ: (LE, '원', 'copq'), D3: (GE, '%', 'd3_on_time'), OTD: (GE, '%', 'otd')}
 
     year = models.PositiveSmallIntegerField('연도')
     title = models.CharField('목표', max_length=200)
@@ -1877,3 +1878,42 @@ class DashboardLayout(models.Model):
 
     class Meta:
         verbose_name = verbose_name_plural = '대시보드 배치'
+
+
+# ---------- 고객만족 (ISO 9001 9.1.2, IATF 16949 9.1.2.1) ----------
+
+class CustomerSatisfaction(models.Model):
+    """고객 만족도 평가 한 건(설문·고객 평가표·면담). 점수는 100점 만점, 세부 점수는 선택."""
+    SURVEY, SCORECARD, MEETING = 'SURVEY', 'SCORECARD', 'MEETING'
+    SOURCE_CHOICES = [(SURVEY, '고객 설문'), (SCORECARD, '고객 평가표'), (MEETING, '면담·방문')]
+    SCORES = ('score', 'quality', 'delivery', 'response')
+
+    partner = models.ForeignKey('core.Partner', on_delete=models.PROTECT, related_name='satisfactions',
+                                limit_choices_to={'is_customer': True}, verbose_name='고객사')
+    surveyed_on = models.DateField('평가일', default=timezone.localdate)
+    source = models.CharField('출처', max_length=10, choices=SOURCE_CHOICES, default=SURVEY)
+    score = models.DecimalField('종합 점수', max_digits=4, decimal_places=1, help_text='100점 만점')
+    quality = models.DecimalField('품질 점수', max_digits=4, decimal_places=1, null=True, blank=True)
+    delivery = models.DecimalField('납기 점수', max_digits=4, decimal_places=1, null=True, blank=True)
+    response = models.DecimalField('대응 점수', max_digits=4, decimal_places=1, null=True, blank=True)
+    comment = models.TextField('고객 의견', blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '고객 만족도'
+        ordering = ['-surveyed_on', '-pk']
+
+    def __str__(self):
+        return f'{self.partner} {self.surveyed_on} {self.score}점'
+
+    def clean(self):
+        if self.partner_id and not self.partner.is_customer:
+            raise ValidationError({'partner': '고객사인 거래처만 고를 수 있습니다.'})
+        for f in self.SCORES:
+            v = getattr(self, f)
+            if v is not None and not 0 <= v <= 100:
+                raise ValidationError({f: '점수는 0~100입니다.'})
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        super().save(*args, **kwargs)
