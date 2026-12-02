@@ -3,10 +3,10 @@ import datetime
 from collections import defaultdict
 from decimal import Decimal
 
-from django.db.models import Count, Sum
+from django.db.models import Count, Max, Sum
 from django.utils import timezone
 
-from core.models import Lot, Nonconformance, Partner, Shipment, WorkResult, is_approver
+from core.models import Lot, Nonconformance, Partner, PurchaseOrderLine, Shipment, WorkResult, is_approver
 
 from .models import CustomerClaim, CustomerSatisfaction, Inspection, InspectionSpec, QualityCost, Scar
 
@@ -147,25 +147,41 @@ def process_yield(months=6):
 
 
 # 제안 등급: 위에서부터 모든 조건을 만족하는 첫 등급(값이 없는 지표는 통과로 본다), 아무것도 못 맞추면 D.
-# (등급, 수입검사 불합격률 % 이하, PPM 이하, SCAR 기한 내 회신율 % 이상)
-GRADE_BANDS = (('A', 1, 100, 90), ('B', 3, 500, 80), ('C', 10, 2000, 0))
+# (등급, 수입검사 불합격률 % 이하, PPM 이하, SCAR 기한 내 회신율 % 이상, 납기 준수율 % 이상)
+GRADE_BANDS = (('A', 1, 100, 90, 95), ('B', 3, 500, 80, 90), ('C', 10, 2000, 0, 80))
 
 
 def suggest_grade(row):
-    """공급자 성적표 한 줄 → 제안 등급(A~D). 수입검사·PPM·SCAR 자료가 하나도 없으면 None."""
-    fail, ppm, on_time = row['fail_rate'], row['ppm'], row['scar_on_time']
-    if not row['inspections'] and ppm is None and on_time is None:
+    """공급자 성적표 한 줄 → 제안 등급(A~D). 수입검사·PPM·SCAR·납기 자료가 하나도 없으면 None."""
+    fail, ppm, on_time, otd_rate = row['fail_rate'], row['ppm'], row['scar_on_time'], row.get('otd')
+    if not row['inspections'] and ppm is None and on_time is None and otd_rate is None:
         return None
-    for grade, max_fail, max_ppm, min_on_time in GRADE_BANDS:
-        if (fail is None or fail <= max_fail) and (ppm is None or ppm <= max_ppm) and (on_time is None or on_time >= min_on_time):
+    for grade, max_fail, max_ppm, min_on_time, min_otd in GRADE_BANDS:
+        if ((fail is None or fail <= max_fail) and (ppm is None or ppm <= max_ppm)
+                and (on_time is None or on_time >= min_on_time) and (otd_rate is None or otd_rate >= min_otd)):
             return grade
     return 'D'
+
+
+def supplier_delivery(name, since, today):
+    """공급자 납기 준수(SCM): 기간 안 납기인 발주 줄(취소 제외) 중 다 받았거나 납기가 지난 줄을 판정한다.
+    준수 = 납기일까지 발주 수량을 다 받음(마지막 입고 LOT 날짜 ≤ 납기). (준수율, 판정 줄 수, 지금 납기 지난 미입고 줄 수)."""
+    lines = (PurchaseOrderLine.objects.filter(order__supplier__name=name, order__cancelled_on__isnull=True,
+                                              due_on__gte=since.date())
+             .annotate(got=Sum('lots__qty'), last=Max('lots__created_at')))
+    full = lambda ln: (ln.got or 0) >= ln.qty
+    judged = [ln for ln in lines if full(ln) or ln.due_on < today]
+    on_time = [ln for ln in judged if full(ln) and timezone.localdate(ln.last) <= ln.due_on]
+    late_open = PurchaseOrderLine.open_lines().filter(order__supplier__name=name, due_on__lt=today).count()
+    return (100 * len(on_time) / len(judged) if judged else None), len(judged), late_open
 
 
 def suppliers(months=6):
     since = _aware(month_starts(months)[0])
     names = set(Lot.objects.exclude(supplier='').values_list('supplier', flat=True))
     names |= set(Scar.objects.values_list('supplier', flat=True))
+    names |= set(PurchaseOrderLine.objects.filter(order__cancelled_on__isnull=True, due_on__gte=since.date())
+                 .values_list('order__supplier__name', flat=True))
     today = timezone.localdate()
     out = []
     for name in sorted(names):
@@ -184,6 +200,7 @@ def suppliers(months=6):
             'ppm': _ppm(bad, received), 'scars': scars.count(),
             'scar_on_time': 100 * len(on_time) / len(judged) if judged else None,
         })
+        out[-1]['otd'], out[-1]['otd_n'], out[-1]['po_late'] = supplier_delivery(name, since, today)
         partner = Partner.objects.filter(name=name, is_supplier=True).first()
         out[-1].update(partner=partner and partner.pk, grade=partner.grade if partner else '',
                        status=partner.get_status_display() if partner else '', suggested=suggest_grade(out[-1]))

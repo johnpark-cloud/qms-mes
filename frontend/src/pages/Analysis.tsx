@@ -107,6 +107,7 @@ export function Kpi() {
 
 interface SupRow {
   name: string; lots: number; received: number | null; inspections: number; fail_rate: number | null; ppm: number | null; scars: number; scar_on_time: number | null
+  otd: number | null; otd_n: number; po_late: number // 발주 납기 준수율·판정 줄 수·지금 납기 지난 미입고 줄
   partner: number | null; grade: string; status: string; suggested: string | null // 거래처 등급·상태, 성적으로 낸 제안 등급
 }
 
@@ -129,6 +130,7 @@ export function Suppliers() {
       <Space style={{ marginBottom: 16 }} wrap>
         <Months value={months} onChange={setMonths} />
         <Link to="/r/qms/scar"><Button>SCAR 목록</Button></Link>
+        <Link to="/r/core/purchaseorder"><Button>발주 목록</Button></Link>
       </Space>
       <Err e={q.error} />
       <Table rowKey="name" size="small" loading={q.isLoading} pagination={false} dataSource={q.data?.rows} scroll={{ x: true }} columns={[
@@ -140,6 +142,9 @@ export function Suppliers() {
         { title: '부적합 PPM', dataIndex: 'ppm', align: 'right', render: (v) => n(v, 0) },
         { title: 'SCAR', dataIndex: 'scars', align: 'right' },
         { title: 'SCAR 회신 준수(%)', dataIndex: 'scar_on_time', align: 'right', render: (v) => n(v) },
+        { title: '납기 준수(%)', dataIndex: 'otd', align: 'right', render: (v, r) => r.otd_n ? <span title={`판정 발주 줄 ${r.otd_n}개`}>{n(v)}</span> : '-',
+          sorter: (a, b) => (a.otd ?? 101) - (b.otd ?? 101) },
+        { title: '납기 지연 미입고', dataIndex: 'po_late', align: 'right', render: (v) => v ? <Tag color="red">{v}</Tag> : 0 },
         { title: '거래처 등급', dataIndex: 'grade', align: 'center', render: (v, r) => r.partner ? <>{v || '-'}{r.status && <Tag style={{ marginLeft: 6 }}>{r.status}</Tag>}</> : <Tag>거래처 미등록</Tag> },
         { title: '제안 등급', dataIndex: 'suggested', align: 'center', render: (v, r) => !v ? '-' : (
           <Space size={6}>
@@ -153,7 +158,7 @@ export function Suppliers() {
         ) },
       ]} />
       <p style={{ marginTop: 8, color: 'var(--sapContent_LabelColor, #556b82)' }}>
-        제안 등급: A 불합격률 1% 이하·PPM 100 이하·SCAR 회신 90% 이상, B 3%·500·80%, C 10%·2000, 그 밖은 D. 등급 C·D나 조건부 승인·거래 중지 공급자의 LOT은 수입검사 화면에 강화 검사 안내가 뜹니다.
+        제안 등급: A 불합격률 1% 이하·PPM 100 이하·SCAR 회신 90% 이상·납기 준수 95% 이상, B 3%·500·80%·90%, C 10%·2000·-·80%, 그 밖은 D. 납기 준수 = 기간 안 납기인 발주 줄 중 납기일까지 다 받은 비율(납기 지난 미입고 줄은 지연). 등급 C·D나 조건부 승인·거래 중지 공급자의 LOT은 수입검사 화면에 강화 검사 안내가 뜹니다.
       </p>
     </>
   )
