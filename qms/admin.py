@@ -307,11 +307,11 @@ class InternalAuditAdmin(BaseAdmin):
     list_display = ['name', 'kind', 'planned_date', 'auditor', 'auditee', 'performed_at', 'open_findings', 'closed_at']
     list_filter = ['kind']
     search_fields = ['name', 'auditee']
-    autocomplete_fields = ['auditee_dept']
+    autocomplete_fields = ['auditee_dept', 'supplier']
     inlines = [AuditFindingInline]
     readonly_fields = ['memo_list']
     fieldsets = [
-        (None, {'fields': ['name', 'kind', 'planned_date', 'auditor', 'auditor_user']}),
+        (None, {'fields': ['name', 'kind', 'supplier', 'planned_date', 'auditor', 'auditor_user']}),
         ('추가 정보', {'classes': ['collapse'], 'fields': ['scope', 'checklist', 'auditee', 'auditee_dept', 'performed_at', 'closed_at']}),
         ('이번 심사 메모', {'fields': ['memo_list']}),
     ]

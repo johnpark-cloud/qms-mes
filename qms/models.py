@@ -1508,7 +1508,7 @@ class Capa(models.Model):
 
 class InternalAudit(models.Model):
     """내부심사 계획·실시 (IATF 9.2). 중·경부적합 발견사항은 CAPA가 연결돼야 종결된다."""
-    KINDS = [('INTERNAL', '내부(1자)'), ('CUSTOMER', '고객(2자)'), ('CERT', '인증(3자)')]
+    KINDS = [('INTERNAL', '내부(1자)'), ('CUSTOMER', '고객(2자)'), ('SUPPLIER', '공급자 심사(2자)'), ('CERT', '인증(3자)')]
 
     name = models.CharField('심사명', max_length=200, help_text='예: 2026 상반기 공정심사 - 조립')
     kind = models.CharField('구분', max_length=10, choices=KINDS, default='INTERNAL')
@@ -1521,6 +1521,9 @@ class InternalAudit(models.Model):
                                      related_name='+', verbose_name='심사원(사용자)')
     auditee_dept = models.ForeignKey('core.Department', on_delete=models.PROTECT, null=True, blank=True,
                                      related_name='audits', verbose_name='심사 대상 부서')
+    supplier = models.ForeignKey('core.Partner', on_delete=models.PROTECT, null=True, blank=True, related_name='supplier_audits',
+                                 limit_choices_to={'is_supplier': True}, verbose_name='심사 대상 공급자',
+                                 help_text='구분이 「공급자 심사(2자)」일 때 고른다 (ISO 9001 8.4, IATF 8.4.2.4.1).')
     performed_at = models.DateField('실시일', null=True, blank=True)
     closed_at = models.DateField('종결일', null=True, blank=True)
     history = HistoricalRecords()
@@ -1533,6 +1536,8 @@ class InternalAudit(models.Model):
         return f'{self.name} ({self.planned_date})'
 
     def clean(self):
+        if self.kind == 'SUPPLIER' and not (self.supplier and self.supplier.is_supplier):
+            raise ValidationError('공급자 심사는 심사 대상 공급자(거래처 구분 「공급자」)를 골라야 합니다.')
         if self.closed_at:
             if not self.performed_at:
                 raise ValidationError('실시일 없이 종결할 수 없습니다.')

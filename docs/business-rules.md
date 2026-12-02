@@ -127,7 +127,7 @@
 | 8D 기한은 고객사별 규칙(봉쇄 D3 시간, 원인 D4·대책 D5·종결 D8 일, 기본 24시간·5·10·60일)을 따르고, D1~D8이 모두 채워져야 종결한다. D1~D3은 D3, D4는 D4, D5는 D5, D6~D8은 D8 기한을 따르며 내 할 일·지연 표시는 지금 단계의 기한으로 센다. 규칙은 D3 ≤ D4 ≤ D5 ≤ D8 순서여야 저장된다. | `CustomerRule.clean`, `CustomerClaim.clean`·`step_due`·`current_due`·`delay` |
 | SCAR는 공급자 회신 없이 종결할 수 없다. | `Scar.clean` |
 | CAPA 유효성은 조치 완료 후 확인일·확인자와 함께 기록하고, "유효"여야 종결한다. | `Capa.clean` |
-| 내부심사는 실시일이 있어야 하고, CAPA가 연결되지 않은 중·경부적합 발견사항이 있으면 종결할 수 없다. | `InternalAudit.clean` |
+| 내부심사는 실시일이 있어야 하고, CAPA가 연결되지 않은 중·경부적합 발견사항이 있으면 종결할 수 없다. 구분 「공급자 심사(2자)」는 심사 대상 공급자(거래처 구분 공급자)가 있어야 저장된다. 공급자 성적표는 그 공급자의 최근 심사 실시일과 종결 안 된 심사의 CAPA 없는 중·경부적합 수를 보이며, 제안 등급에는 넣지 않는다(`qms/kpi.py` `suppliers`). | `InternalAudit.clean` |
 | 품질비용(COPQ)은 금액이 0보다 커야 한다. 월별 집계에서 내부 실패 = 부적합 실패비용(`Nonconformance.cost`) + 「내부 실패」 기록, 외부 실패 = 클레임 보상 + 특별 운송 + 기타. 기존 KPI `copq`(품질목표 COPQ 지표)는 부적합 실패비용만 그대로 센다. 차단 없음. | `qms/models.py` `QualityCost.clean`, `qms/kpi.py` `quality_costs`, `qms/tests_copq.py` |
 | LPA(계층 감사)는 만들 때 체크리스트 질문마다 결과 줄이 생긴다. 결과가 NG이면 내용·즉시 조치가 있어야 저장된다. 공정·계층마다 마지막 감사일 + 주기(1층 1일·2층 7일·3층 30일)가 오늘이거나 지나면 내 할 일·알림에 뜬다(경고만, 차단·부적합 자동 등록 없음). | `qms/models.py` `LpaAudit.save`, `LpaResult.clean`, `qms/due.py` `lpa_due`, `qms/tests_lpa.py` |
 | 경영검토는 검토 기간 끝이 시작보다 앞설 수 없고, 검토 결과(9.3.3)가 있어야 승인된다. 승인 후 회의록은 잠기고(`Approvable.save`), 조치 사항은 계속 기록한다. 품질 성과·이전 조치 상태는 등록할 때 비어 있을 때만 채운다(사람이 적은 글은 덮지 않음). | `ManagementReview.clean`/`save`, `qms/review.py` |

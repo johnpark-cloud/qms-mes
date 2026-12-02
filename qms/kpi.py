@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from core.models import Lot, Nonconformance, Partner, PurchaseOrderLine, Shipment, WorkResult, is_approver
 
-from .models import CustomerClaim, CustomerSatisfaction, Inspection, InspectionSpec, QualityCost, Scar
+from .models import AuditFinding, CustomerClaim, CustomerSatisfaction, Inspection, InspectionSpec, InternalAudit, QualityCost, Scar
 
 # 부서 = 역할 그룹 묶음. 부서를 늘릴 때 여기에 그룹을 더한다(예: '생산': ('생산팀',)).
 DEPARTMENTS = {'품질': ('품질엔지니어', '품질팀장', '검사원')}
@@ -202,6 +202,10 @@ def suppliers(months=6):
         })
         out[-1]['otd'], out[-1]['otd_n'], out[-1]['po_late'] = supplier_delivery(name, since, today)
         partner = Partner.objects.filter(name=name, is_supplier=True).first()
+        audits = InternalAudit.objects.filter(kind='SUPPLIER', supplier__name=name)
+        out[-1]['audit_on'] = audits.filter(performed_at__isnull=False).aggregate(m=Max('performed_at'))['m']
+        out[-1]['audit_open'] = AuditFinding.objects.filter(audit__in=audits.filter(closed_at__isnull=True),
+                                                             grade__in=AuditFinding.NEEDS_CAPA, capa__isnull=True).count()
         out[-1].update(partner=partner and partner.pk, grade=partner.grade if partner else '',
                        status=partner.get_status_display() if partner else '', suggested=suggest_grade(out[-1]))
     return out

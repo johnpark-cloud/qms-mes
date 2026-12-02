@@ -431,7 +431,7 @@ SPECS = {
         order=('audit', 'item__clause', 'pk'),
         edit=('ok', 'action')),
     'qms.internalaudit': Spec(  # 종결 규칙(실시일, CAPA 없는 중·경부적합)은 InternalAudit.clean 그대로
-        fields=('name', 'kind', 'scope', 'checklist', 'planned_date', 'auditor', 'auditee', 'auditor_user', 'auditee_dept',
+        fields=('name', 'kind', 'supplier', 'scope', 'checklist', 'planned_date', 'auditor', 'auditee', 'auditor_user', 'auditee_dept',
                 'performed_at', 'closed_at'),
         columns=('name', 'kind', 'planned_date', 'auditor', 'performed_at', 'closed_at'),
         search=('name', 'auditor', 'auditee'),
@@ -441,7 +441,7 @@ SPECS = {
         overdue='late',
         children=(Child('findings', '발견사항', ('clause', 'grade', 'description', 'capa'), ('pk',)),),
         order=('-planned_date', '-pk'),
-        edit=('name', 'kind', 'scope', 'planned_date', 'auditor', 'auditee', 'performed_at', 'checklist', 'auditor_user', 'auditee_dept'),
+        edit=('name', 'kind', 'supplier', 'scope', 'planned_date', 'auditor', 'auditee', 'performed_at', 'checklist', 'auditor_user', 'auditee_dept'),
         close=True,
         create=('name', 'kind', 'scope', 'checklist', 'planned_date', 'auditor', 'auditee', 'auditor_user', 'auditee_dept')),
     'qms.auditfinding': Spec(  # CAPA 연결은 「CAPA 만들기」 → Capa.save가 지적에 건다

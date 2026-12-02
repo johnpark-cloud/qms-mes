@@ -1290,15 +1290,18 @@ try:
         manage('shell', '-c', "import datetime; from django.utils import timezone; from core.models import Item, Partner, PurchaseOrder, PurchaseOrderLine; "
                "i, _ = Item.objects.get_or_create(code='E2E-R', defaults={'name': 'E2E 원판', 'item_type': Item.RAW}); "
                "p = Partner.objects.create(name='E2E 납기공급', is_supplier=True); "
-               "PurchaseOrderLine.objects.create(order=PurchaseOrder.objects.create(supplier=p), item=i, qty=5, due_on=timezone.localdate() - datetime.timedelta(days=1))")
+               "PurchaseOrderLine.objects.create(order=PurchaseOrder.objects.create(supplier=p), item=i, qty=5, due_on=timezone.localdate() - datetime.timedelta(days=1)); "
+               "from qms.models import AuditFinding, InternalAudit; "
+               "a = InternalAudit.objects.create(name='E2E 공급자 심사', kind='SUPPLIER', supplier=p, planned_date=timezone.localdate(), performed_at=timezone.localdate(), auditor='E2E'); "
+               "AuditFinding.objects.create(audit=a, grade='MAJOR', description='E2E 지적')")
         try:
             page.goto('/app/suppliers')
             page.get_by_text('납기 준수(%)', exact=False).first.wait_for(timeout=5000)
-            page.locator('tr', has_text='E2E 납기공급').first.wait_for(timeout=5000)
+            page.locator('tr', has_text='E2E 납기공급').filter(has_text='미조치 1').first.wait_for(timeout=5000)
             ok, page_err = True, ''
         except Exception as e:
             ok, page_err = False, str(e)[:120]
-        check('SCM: 공급자 평가 납기 준수 열', ok, page.url if ok else page_err)
+        check('SCM: 공급자 평가 납기 준수·공급자 심사 열', ok, page.url if ok else page_err)
 
         # 사용자·조직도(W5·P4): 새 부서(오른쪽 창) → 새 사용자 → 관리자 비밀번호 확인 → 조직도 상자에 나타남
         try:

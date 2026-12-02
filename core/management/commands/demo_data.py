@@ -422,12 +422,16 @@ class Command(BaseCommand):
         d = lambda n: self.today + datetime.timedelta(days=n)
         audits = (('2026 상반기 공정심사 - 프레스', 'INTERNAL', cl[0], d(-60), d(-58), '프레스 공정 8.5·8.7', '생산팀'),
                   ('가온모터스 고객 심사(QSA)', 'CUSTOMER', cl[1], d(-20), d(-19), '공급자 관리·계측기 교정', '품질팀'),
-                  ('ISO 9001 사후심사 준비', 'CERT', cl[2], d(30), None, '전 부서', '품질팀'))
+                  ('ISO 9001 사후심사 준비', 'CERT', cl[2], d(30), None, '전 부서', '품질팀'),
+                  ('EX 공급자 심사 - 원자재', 'SUPPLIER', cl[1], d(-40), d(-40), '공정 관리·출하검사·부적합품 관리', '구매팀'))
         for name, kind, ck, plan, done, scope, dept in audits:
             if InternalAudit.objects.filter(name=name).exists():
                 continue
-            a = InternalAudit.objects.create(name=name, kind=kind, checklist=ck, planned_date=plan, performed_at=done, scope=scope,
+            vendor = Partner.objects.get(code='EX-S02') if kind == 'SUPPLIER' else None
+            a = InternalAudit.objects.create(name=name, kind=kind, checklist=ck, planned_date=plan, performed_at=done, scope=scope, supplier=vendor,
                                              auditor='김심사', auditor_user=self.u['engineer'], auditee=dept, auditee_dept=Department.objects.get(code='EX-D10'))
+            if kind == 'SUPPLIER':
+                AuditFinding.objects.create(audit=a, clause='8.7', grade='MINOR', description='부적합품 보류 구역 표시 없음')
             if name.startswith('2026'):
                 major = AuditFinding.objects.create(audit=a, clause='8.7', grade='MAJOR', description='부적합품 격리 표지가 일부 누락됨')
                 AuditFinding.objects.create(audit=a, clause='8.5.1', grade='OBS', description='관리계획서 최신본 비치 확인 필요')
