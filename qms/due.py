@@ -10,7 +10,7 @@ from core.modules import active_set
 
 from . import spc
 from .training import latest_competencies
-from .models import (AuditFinding, Capa, Certificate, ChangeRequest, Characteristic, ControlPlan, CustomerClaim, FmeaAction, Document, DocumentDistribution, DocumentRead, DocumentRevision, Gauge,
+from .models import (AuditFinding, Capa, Certificate, ChangeRequest, Characteristic, ControlPlan, CustomerClaim, FmeaAction, LpaAudit, Document, DocumentDistribution, DocumentRead, DocumentRevision, Gauge,
                      Inspection, InspectionSpec, InternalAudit, Memo, MsaStudy, PpapSubmission, Qualification, Risk, Scar)
 
 
@@ -22,7 +22,7 @@ DUE_MODULE = {
     'pending_changes': 'qms_change', 'pending_docs': 'qms_document', 'unread_docs': 'qms_document', 'repeat_ncs': 'qms_capa',
     'equipment_pm': 'mes', 'certificates': 'qms_audit', 'sampling': 'qms_inspection', 'msa_rejects': 'qms_inspection',
     'risks': 'qms_review', 'competencies': 'qms_training', 'doc_reviews': 'qms_document', 'doc_recalls': 'qms_document',
-    'so_lines': 'erp', 'po_lines': 'erp', 'fmea_actions': 'qms_inspection',
+    'so_lines': 'erp', 'po_lines': 'erp', 'fmea_actions': 'qms_inspection', 'lpa': 'qms_audit',
 }
 SO_DAYS = 7  # 수주 납기: 다 출하하지 못한 줄을 납기 7일 전부터 할 일에 띄운다(발주 입고 납기도 같은 기간)
 UNREAD_DAYS = 30  # 문서 열람 확인: 승인 뒤 이 기간 안의 최신본만 할 일에 띄운다(오래된 문서까지 쌓이지 않게)
@@ -78,6 +78,7 @@ def due_items(approver=False, user=None):
                       .select_related('owner').order_by('due_date', 'pk')),
         'fmea_actions': list(FmeaAction.objects.filter(done_on__isnull=True, due_date__lte=today + datetime.timedelta(days=RISK_DAYS))
                              .select_related('owner', 'line').order_by('due_date', 'pk')),
+        'lpa': lpa_due(today),
         'equipment_pm': equipment_pm(today),
         'sampling': sampling_suggestions(now),
         'msa_rejects': msa_rejects(),
@@ -206,6 +207,13 @@ def msa_rejects():
     return list(MsaStudy.objects.filter(gauge__active=True, pk=Subquery(latest), result=MsaStudy.REJECT).select_related('gauge'))
 
 
+def lpa_due(today):
+    """공정·계층마다 마지막 LPA에 주기를 더한 날이 오늘이거나 지난 것(마지막 감사 기록), 기한 순. 첫 감사가 일정을 연다."""
+    latest = LpaAudit.objects.filter(process=OuterRef('process'), layer=OuterRef('layer')).order_by('-audited_on', '-pk').values('pk')[:1]
+    rows = [a for a in LpaAudit.objects.filter(pk=Subquery(latest)).select_related('process') if a.next_due <= today]
+    return sorted(rows, key=lambda a: (a.next_due, a.pk))
+
+
 def equipment_pm(today):
     """예방보전 기한이 지났거나 7일 안에 오는 설비(폐기 제외), 기한 순."""
     rows = [e for e in Equipment.objects.exclude(status=Equipment.SCRAPPED).filter(pm_interval_days__isnull=False)
@@ -262,6 +270,7 @@ def digest(d):
         ('공급자 인증 만료', [f'{c.partner} · {c.get_standard_display()} · {c.valid_until}' for c in d['partner_certs']]),
         ('리스크·기회 대응 기한', [f'{r} · {r.owner or "담당 미지정"} · 기한 {r.due_date}' for r in d['risks']]),
         ('FMEA 조치 기한', [f'{a} · {a.owner} · 기한 {a.due_date}' for a in d['fmea_actions']]),
+        ('LPA 주기 도래', [f'{a.process} · {a.get_layer_display()} · 마지막 {a.audited_on}' for a in d['lpa']]),
         ('문서 정기 검토', [f'{x} · 검토일 {x.next_review_on}' for x in d['doc_reviews']]),
         ('문서 배포본 회수', [f'{x} · 배포 {x.distributed_on}' for x in d['doc_recalls']]),
         ('수주 납기', [f'{x} · {x.order.customer} · 납기 {x.due_on} · 출하 {x.shipped.normalize():f}/{x.qty.normalize():f}'

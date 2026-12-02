@@ -1378,6 +1378,70 @@ class Evidence(models.Model):
             raise ValidationError('문서나 기록 중 하나는 연결해야 합니다.')
 
 
+class LpaAudit(models.Model):
+    """계층별 공정 감사(LPA, IATF 16949 9.2.2.3 제조 공정 심사 보강). 관리 계층마다 정한 주기로 같은 공정을 짧은
+    체크리스트(심사 체크리스트 재사용)로 확인한다. 만들면 질문별 결과 줄이 생긴다. 주기가 지나면 내 할 일에 뜬다(경고만)."""
+    LAYERS = [(1, '1층 현장 관리자(매일)'), (2, '2층 부서장(매주)'), (3, '3층 경영진(매월)')]
+    FREQ_DAYS = {1: 1, 2: 7, 3: 30}
+
+    layer = models.PositiveSmallIntegerField('계층', choices=LAYERS)
+    process = models.ForeignKey('core.Process', on_delete=models.PROTECT, related_name='+', verbose_name='공정')
+    checklist = models.ForeignKey(AuditChecklist, on_delete=models.PROTECT, related_name='lpa_audits', verbose_name='체크리스트')
+    auditor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+', verbose_name='감사자')
+    audited_on = models.DateField('감사일', default=timezone.localdate)
+    note = models.TextField('메모', blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = 'LPA(계층 감사)'
+        ordering = ['-audited_on', '-pk']
+
+    def __str__(self):
+        return f'{self.process} · {self.get_layer_display()} · {self.audited_on}'
+
+    @property
+    def next_due(self):
+        return self.audited_on + datetime.timedelta(days=self.FREQ_DAYS[self.layer])
+
+    @property
+    def ng_count(self):
+        return self.results.filter(ok=False).count()
+
+    @property
+    def unanswered(self):
+        return self.results.filter(ok__isnull=True).count()
+
+    def save(self, *args, **kwargs):
+        adding = self._state.adding
+        super().save(*args, **kwargs)
+        if adding:
+            for item in self.checklist.items.all():
+                LpaResult.objects.create(audit=self, item=item)
+
+
+class LpaResult(models.Model):
+    audit = models.ForeignKey(LpaAudit, on_delete=models.CASCADE, related_name='results', verbose_name='LPA')
+    item = models.ForeignKey(AuditItem, on_delete=models.PROTECT, related_name='+', verbose_name='질문')
+    ok = models.BooleanField('결과', null=True, blank=True, help_text='비움 = 미확인, 예 = OK, 아니오 = NG')
+    action = models.TextField('NG 내용·즉시 조치', blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = 'LPA 결과'
+        ordering = ['audit', 'item__clause', 'pk']
+
+    def __str__(self):
+        return f'{self.audit} · {self.item.clause}'
+
+    def clean(self):
+        if self.ok is False and not self.action.strip():
+            raise ValidationError({'action': 'NG이면 내용과 즉시 조치를 적어야 합니다.'})
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        super().save(*args, **kwargs)
+
+
 # ---------- CAPA · 내부심사 · PPAP ----------
 
 def _capa_number():

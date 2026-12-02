@@ -39,6 +39,7 @@ class NavTreeTest(TestCase):
         self.assertEqual(items['불량 유형별 수량']['parent'], '작업지시')
         self.assertEqual(items['설계변경(ECO)']['parent'], '변경점 관리(4M)')
         self.assertEqual(items['FMEA 조치']['parent'], '관리계획서')
+        self.assertEqual(items['LPA(계층 감사)']['parent'], '심사 관리')
         self.assertEqual(items['교정 이력']['href'], '/app/r/qms/gaugecalibration')
         self.assertNotIn('parent', items['심사 관리'])
         self.assertNotIn('한눈에 보기', items)

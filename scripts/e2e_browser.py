@@ -1258,6 +1258,23 @@ try:
             ok, page_err = False, str(e)[:120]
         check('FMEA 조치: 지연 탭 목록 + 조치 전 AP', ok, page.url if ok else page_err)
 
+        # LPA(K2): 1층 감사(2일 전) → 기록 화면 질문별 결과
+        lpa_pk = manage('shell', '-c', (
+            "import datetime; from django.contrib.auth.models import User; from django.utils import timezone; from core.models import Process;"
+            "from qms.models import AuditChecklist, AuditItem, LpaAudit;"
+            "cl = AuditChecklist.objects.create(name='E2E LPA 점검표'); AuditItem.objects.create(checklist=cl, clause='1', requirement='E2E 작업표준 게시');"
+            "a = LpaAudit.objects.create(layer=1, process=Process.objects.create(code='E2E-LPA-P', name='E2E 용접'), checklist=cl,"
+            " auditor=User.objects.filter(is_superuser=True).first(), audited_on=timezone.localdate() - datetime.timedelta(days=2));"
+            "print(a.pk)")).stdout.decode().split()[-1]
+        try:
+            page.goto(f'/app/r/qms/lpaaudit/{lpa_pk}')
+            page.get_by_text('질문별 결과', exact=False).first.wait_for(timeout=5000)
+            page.get_by_text('E2E 작업표준 게시', exact=False).first.wait_for(timeout=5000)
+            ok, page_err = True, ''
+        except Exception as e:
+            ok, page_err = False, str(e)[:120]
+        check('LPA: 감사 기록 질문별 결과', ok, page.url if ok else page_err)
+
         # 사용자·조직도(W5·P4): 새 부서(오른쪽 창) → 새 사용자 → 관리자 비밀번호 확인 → 조직도 상자에 나타남
         try:
             page.goto('/app/users')

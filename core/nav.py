@@ -87,7 +87,7 @@ SUB = {'생산실적': '작업지시', '불량 유형별 수량': '작업지시'
        '채번 코드값': '채번 규칙', '보전 이력': '설비·예방보전', '비가동': '설비·예방보전',
        '문서 관리': '문서 체계', '양식': '문서 체계', '문서 배포': '문서 체계', '기록 보존 기간': '문서 체계',
        '수주 품목': '수주', '발주 품목': '발주', '교육 이력': '역량 매트릭스', '역량 평가': '역량 매트릭스', '고객 만족도': '고객 평가',
-       '설계변경(ECO)': '변경점 관리(4M)', 'FMEA 조치': '관리계획서'}
+       '설계변경(ECO)': '변경점 관리(4M)', 'FMEA 조치': '관리계획서', 'LPA(계층 감사)': '심사 관리'}
 
 NAV = [
     ('통합 업무 홈', [('내 할 일', 'todo', None),
@@ -130,6 +130,7 @@ NAV = [
                     ('기록 보존 기간', 'admin:qms_retentionrule_changelist', 'qms.view_retentionrule'),
                     ('심사 관리', 'admin:qms_internalaudit_changelist', 'qms.view_internalaudit'),
                     ('체크리스트·증적', 'admin:qms_auditchecklist_changelist', 'qms.view_auditchecklist'),
+                    ('LPA(계층 감사)', 'admin:qms_lpaaudit_changelist', 'qms.view_lpaaudit'),
                     ('심사 자료 출력', 'audit_pack', 'core.view_nonconformance'),
                     ('규격 조항 매트릭스', 'clauses', 'qms.view_clause'),
                     ('규격·조항', 'admin:qms_standard_changelist', 'qms.view_standard'),

@@ -71,6 +71,9 @@ class RecordsApiTest(TestCase):
         AuditItem.objects.create(checklist=cl, clause='8.5.1', requirement='공정 관리')
         audit = InternalAudit.objects.create(name='상반기 공정심사', checklist=cl, planned_date=today, auditor='홍길동')
         AuditFinding.objects.create(audit=audit, clause='8.5.1', grade='OBS', description='작업표준 미게시')
+        from core.models import Process
+        from qms.models import LpaAudit
+        LpaAudit.objects.create(layer=1, process=Process.objects.create(code='P-LPA', name='용접'), checklist=cl, auditor=self.root)
         from qms.models import Certificate, Clause, ClauseDocument, Standard
         iso = Standard.objects.create(code='ISO9001', name='ISO 9001')
         ClauseDocument.objects.create(clause=Clause.objects.create(standard=iso, number='8.5.1', title='생산 관리'), document=self.doc)

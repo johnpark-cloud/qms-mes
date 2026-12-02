@@ -21,7 +21,7 @@ from core.rules import child_editable
 from .models import (AuditChecklist, AuditFinding, AuditItem, Capa, Certificate, ChangeRequest, Characteristic, Clause, ClauseDocument, ControlPlan,
                      ControlPlanLine, FmeaAction, CustomerClaim, CustomerRule, Document, DocumentDistribution, DocumentForm, DocumentRevision, FormRecord, Evidence, ExcelTemplate, Gauge,
                      GaugeCalibration, MsaStudy,
-                     Inspection, InspectionSpec, InternalAudit, ManagementReview, ManagementReviewAction, Measurement, Memo, MemoPhoto, PpapElement, PpapSubmission, ObjectiveResult, Qualification, QualityObjective, RetentionRule, Risk, Scar, Standard,
+                     Inspection, InspectionSpec, InternalAudit, LpaAudit, LpaResult, ManagementReview, ManagementReviewAction, Measurement, Memo, MemoPhoto, PpapElement, PpapSubmission, ObjectiveResult, Qualification, QualityObjective, RetentionRule, Risk, Scar, Standard,
                      Competency, CustomerSatisfaction, Training, TrainingAttendance)
 from .rules import NotApproved, make_specs_from_plan, new_spec_revision
 from .similar import similar_html
@@ -719,6 +719,27 @@ class AuditChecklistAdmin(BaseAdmin):
         total = obj.items.count()
         done = obj.items.filter(evidences__isnull=False).distinct().count()
         return f'{done}/{total}'
+
+
+class LpaResultInline(admin.TabularInline):
+    model = LpaResult
+    fields = ['item', 'ok', 'action']
+    readonly_fields = ['item']
+    extra = 0
+    can_delete = False
+
+
+@admin.register(LpaAudit)
+class LpaAuditAdmin(BaseAdmin):
+    list_display = ['audited_on', 'layer', 'process', 'auditor', 'ng_count', 'unanswered']
+    list_filter = ['layer']
+    inlines = [LpaResultInline]
+
+
+@admin.register(LpaResult)
+class LpaResultAdmin(BaseAdmin):
+    list_display = ['audit', 'item', 'ok', 'action']
+    list_filter = ['ok']
 
 
 class ClauseInline(admin.TabularInline):
