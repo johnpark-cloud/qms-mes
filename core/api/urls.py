@@ -15,6 +15,7 @@ urlpatterns = [
     path('core/lots/', views.LotSearchView.as_view()),
     path('core/trace/', views.TraceView.as_view()),
     path('core/inventory/', views.InventoryView.as_view()),
+    path('core/flow/', views.FlowView.as_view()),
     path('core/nc-quick/', views.NcQuickView.as_view()),
     path('core/items/', master.ItemListView.as_view()),
     path('core/items/<int:pk>/', master.ItemDetailView.as_view()),

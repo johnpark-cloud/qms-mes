@@ -19,6 +19,7 @@ const ROUTE_MODULE: Record<string, string> = {
   skills: 'qms_training',
   customers: 'qms_customer',
   inventory: 'erp',
+  flow: 'erp',
   'customer-rules': 'qms_claim',
 }
 

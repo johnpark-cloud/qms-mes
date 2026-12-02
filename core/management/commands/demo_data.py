@@ -468,6 +468,16 @@ class Command(BaseCommand):
             if not PurchaseOrder.objects.filter(number=no).exists():
                 po = PurchaseOrder.objects.create(number=no, supplier=sup, buyer=self.u['lead'], ordered_on=d(-14))
                 PurchaseOrderLine.objects.create(order=po, item=self.r100, qty=D(qty), unit_price=D(1800), due_on=d(due))  # 두 번째는 납기 지남
+        # 업무 흐름(/app/flow)이 이어지도록 수주 줄 ↔ 작업지시·출하, 발주 줄 ↔ 입고 LOT을 잇는다(비어 있을 때만)
+        sol = lambda no: SalesOrderLine.objects.filter(order__number=no, line_no=1).first()
+        for wo, lots, line in (('EX-WO-001', ('EX-L-F300-01', 'EX-L-F300-02'), sol('EX-SO-001')),
+                               ('EX-WO-003', ('EX-L-F310-01',), sol('EX-SO-002'))):
+            if line:
+                WorkOrder.objects.filter(number=wo, so_line__isnull=True).update(so_line=line)
+                Shipment.objects.filter(lot__number__in=lots, so_line__isnull=True).update(so_line=line)
+        pol = PurchaseOrderLine.objects.filter(order__number='EX-PO-001').first()
+        if pol:
+            Lot.objects.filter(number='EX-L-R100-01', po_line__isnull=True).update(po_line=pol)
         raw = Lot.objects.filter(number='EX-L-R100-01').first()
         if raw and not raw.adjustments.exists() and raw.on_hand >= 20:
             StockAdjustment.objects.create(lot=raw, qty=D(-20), reason='SCRAP', note='보관 중 녹 발생분 폐기')

@@ -229,6 +229,16 @@ class RelationsView(APIView):
         return Response({**group, 'page': page, 'pages': relations.pages(group['count'])})
 
 
+class FlowView(APIView):
+    """업무 흐름: 수주 줄마다 수주 → 발주 → 입고검사 → 작업지시 → 공정(인계 결재) → 출하검사 → 출하(core/flow.py)."""
+    schema = None
+
+    def get(self, request):
+        require_perm(request.user, 'core.view_salesorder')
+        from core import flow
+        return Response({'rows': flow.lines(done=bool(request.GET.get('all')))})
+
+
 class InventoryView(APIView):
     """ERP I3 재고 현황: 품목별 잔량·보류·가용과 LOT별 잔량(core/inventory.py)."""
     schema = None

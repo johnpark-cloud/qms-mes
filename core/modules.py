@@ -22,7 +22,7 @@ class Module(NamedTuple):
 
 MODULES = {
     'erp': Module('영업·구매·재고 (수주·발주·재고)', ('core.salesorder', 'core.salesorderline', 'core.purchaseorder', 'core.purchaseorderline',
-                                              'core.stockadjustment'), ('inventory/', 'api/core/inventory/')),
+                                              'core.stockadjustment'), ('inventory/', 'api/core/inventory/', 'flow/', 'api/core/flow/')),
     'mes': Module('생산관리 (작업지시·실적·출하·설비)', ('core.workorder', 'core.workresult', 'core.shipment', 'core.equipment', 'core.pmrecord', 'core.downtime', 'core.defectentry')),
     'qms_inspection': Module(
         '검사 (검사기준·관리계획서·검사·계측기·검사원 자격)',
