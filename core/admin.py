@@ -12,7 +12,7 @@ from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 from simple_history.admin import SimpleHistoryAdmin
 
-from .models import (Attachment, BomLine, CodeValue, DefectEntry, Department, Downtime, Equipment, FieldDef, Hold, ImportProfile, Item, Lot, LotLink, Nonconformance,
+from .models import (Attachment, BomLine, CodeValue, DefectEntry, Department, Downtime, EngineeringChange, Equipment, FieldDef, Hold, ImportProfile, Item, Lot, LotLink, Nonconformance,
                      ModuleSwitch, NonconformancePhoto, NumberRule, Partner, PartnerCertificate, PmRecord, Process, Project, RevisionLog, RoutingStep,
                      PurchaseOrder, PurchaseOrderLine, SalesOrder, SalesOrderLine, Shipment, WorkOrder, WorkResult)
 from .records import blockers, can_edit_locked, delete_record, is_locked
@@ -453,6 +453,14 @@ class DefectEntryInline(admin.TabularInline):
     model = DefectEntry
     extra = 0
     fields = ['defect_type', 'qty', 'note']
+
+
+@admin.register(EngineeringChange)
+class EngineeringChangeAdmin(ApprovalAdminMixin, BaseAdmin):
+    list_display = ['number', 'item', 'revision', 'effective_on', 'is_approved']
+    search_fields = ['number', 'item__code', 'drawing_no']
+    autocomplete_fields = ['item']
+    readonly_fields = ['bom_snapshot']
 
 
 @admin.register(DefectEntry)

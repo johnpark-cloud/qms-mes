@@ -35,7 +35,7 @@
 
 | 규칙 | 위치 |
 | --- | --- |
-| 승인 대상(`Approvable`: 검사기준, 관리계획서, 4M 변경, 문서 개정, PPAP, 경영검토)은 승인 서명 화면에서만 승인된다. 승인자는 품질팀장 그룹이나 시스템 관리자이고, 비밀번호를 다시 입력한다. | `core/views.py` `approve`, `core/models.py` `is_approver` |
+| 승인 대상(`Approvable`: 검사기준, 관리계획서, 4M 변경, 설계변경(ECO), 문서 개정, PPAP, 경영검토)은 승인 서명 화면에서만 승인된다. 승인자는 품질팀장 그룹이나 시스템 관리자이고, 비밀번호를 다시 입력한다. | `core/views.py` `approve`, `core/models.py` `is_approver` |
 | 승인된 기록은 수정할 수 없다. 새 개정을 만든다. | `Approvable.save`, `Characteristic.save`, `ControlPlanLine` 저장 |
 | 검사·문서 기준은 "승인된 최신 개정"이 최신 승인본이다. | `InspectionSpec.current` |
 | 문서 개정은 원본 파일이나 본문 중 하나가 있어야 한다. 새 개정에 둘 다 없으면 직전 개정(등록 순) 본문을 복사한다. 승인된 개정은 본문도 잠긴다(`Approvable.save`). | `DocumentRevision.clean`/`save`/`fill_body` |
@@ -116,6 +116,8 @@
 | --- | --- |
 | 승인되고 적용 일시가 지난 4M 변경은, 적용 일시 이후 그 품번의 합격 검사(초품)가 나올 때까지 출하를 막는다. | `ChangeRequest.awaiting_first_article`, `core/models.py` `Shipment.clean`, 내 할 일 표시는 같은 기준으로 `qms/due.py` |
 | 4M 진행 단계(작성 중·검토 중·보류·반려·승인 완료)와 고객 승인 상태(해당 없음·요청 전·승인 요청·고객 승인·고객 반려)는 저장 칸이다. 승인 서명이 되면 단계는 「승인 완료」로 바뀌고, 고객 통보가 아니면 고객 승인 상태는 「해당 없음」이다. 보류·반려 건은 내 할 일 「승인 대기」에서 뺀다. 4M 양식지 끝 「개정 이력」 표는 변경 이력(simple-history)에서 만든다. | `ChangeRequest.clean`/`save`, `qms/due.py`, `core/api/records.py` `_history_table` |
+| 설계변경(ECO) 개정은 비우면 그 품목의 다음 개정으로 채우고, 같은 품목에 같은 개정은 둘 수 없다. 시행일은 승인일보다 앞설 수 없다. 승인 때 BOM을 「승인 시점 BOM」으로 남기고 잠근다. 품목·LOT의 개정은 그 날짜에 시행 중인 승인 ECO 중 가장 늦은 것이다. | `EngineeringChange.clean`/`save`, `Item.revision_on`, `Lot.item_revision`, `core/tests_eco.py` |
+| 시행된 ECO 뒤 그 품목의 합격 검사(초품)가 없으면 기록 화면에 경고 띠만 띄운다. 출하·저장은 막지 않는다(막으려면 업무 규칙 변경 승인 필요). | `EngineeringChange.first_article`, `core/api/records.py` `_notices` |
 
 ## 9. 클레임·SCAR·CAPA·내부심사
 
@@ -169,7 +171,7 @@
 | 규칙 | 위치 |
 | --- | --- |
 | 모듈은 시스템 관리자만 켜고 끈다(명시 권한이 있어도 일반 사용자는 불가). 기본 플랫폼(홈·LOT·부적합·보류·기준정보·시스템·개인)은 끌 수 없고, 스위치 행은 지우지 않는다. | `core/admin.py` `ModuleSwitchAdmin`, `core/models.py` `ModuleSwitch.clean` |
-| 의존 모듈: 4M 변경은 검사, 내부심사는 CAPA가 켜져 있어야 켠다. 켜진 의존 모듈이 있으면 그 대상은 끌 수 없다. | `core/modules.py` `requires`, `ModuleSwitch.clean` |
+| 의존 모듈: 4M 변경·설계변경(ECO)은 검사, 내부심사는 CAPA가 켜져 있어야 켠다. 켜진 의존 모듈이 있으면 그 대상은 끌 수 없다. | `core/modules.py` `requires`, `ModuleSwitch.clean` |
 | 꺼진 모듈의 화면·API는 일반 사용자에게 404(API는 `code: module_inactive`), 시스템 관리자는 GET만 되고 쓰기는 403이다. 첨부·메모·관련 기록·인쇄·자동완성도 대상 기록의 모듈로 판정한다. | `core/middleware.py` `ModuleGate`, `core/modules.py` `check_label` |
 | 열린 기록이 있는 모듈은 끌 수 없고 기록 번호를 보인다: 완료 안 된 작업지시, 미판정 검사, 초품 합격 전 4M(승인된 것), 미종결 CAPA·클레임·SCAR·내부심사, 미승인 PPAP. | `core/modules.py` `open_records`, `ModuleSwitch.clean` |
 | 꺼진 모듈에서도 시스템 관리자는 열린 기록을 닫을 수 있다: CAPA·클레임·SCAR·내부심사(지적) 관리 화면 변경 폼, CAPA·클레임·SCAR·내부심사(지적) 기록 화면의 상세 저장과 「종결」(`api/records/<label>/<id>/`, `…/close/`만 — 요청·승인은 403), 검사 입력(4M 초품 판정·재작업 재검사). 그 밖의 쓰기(추가·삭제 포함)는 403이다. 초품 수동 해제 규칙은 없다. | `core/modules.py` `CLOSING`, `blocked` |

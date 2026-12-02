@@ -64,6 +64,8 @@ class RecordsApiTest(TestCase):
         Scar.objects.create(number='S-1', supplier='A소재', lot=self.lot, request='원인 회신', response_due=today)
         Capa.objects.create(title='치수 대책', source='OTHER', action='지그', owner=self.root, due_date=today)
         ChangeRequest.objects.create(number='CR-1', item=self.lot.item, category='MACHINE', description='설비 교체')
+        from core.models import EngineeringChange
+        EngineeringChange.objects.create(number='ECO-1', item=self.lot.item, reason='원가 절감', description='두께 변경')
         from qms.models import AuditChecklist, AuditFinding, AuditItem, InternalAudit, PpapSubmission
         cl = AuditChecklist.objects.create(name='IATF 내부심사')
         AuditItem.objects.create(checklist=cl, clause='8.5.1', requirement='공정 관리')

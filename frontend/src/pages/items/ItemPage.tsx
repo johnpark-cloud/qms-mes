@@ -154,6 +154,7 @@ export default function ItemPage() {
           options={d.project_options} value={project ?? undefined} onChange={(v) => setProject(v ?? null)} />
       ),
     },
+    { label: '현재 개정', node: <span data-testid="item-revision">{d.revision ? `Rev.${d.revision}` : '없음 (승인된 설계변경 없음)'}</span> },
   ]
 
   return (

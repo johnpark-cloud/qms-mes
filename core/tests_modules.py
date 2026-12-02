@@ -106,7 +106,7 @@ class GateTest(TestCase):
         self.assertEqual(self.client.get('/kpi/').status_code, 302)
 
     def test_api_returns_module_inactive(self):
-        switch_off('qms_change', 'qms_inspection')
+        switch_off('qms_change', 'plm', 'qms_inspection')
         self.as_user()
         r = self.client.get('/api/qms/specs/')
         self.assertEqual((r.status_code, r.json()['code']), (404, 'module_inactive'))
@@ -116,7 +116,7 @@ class GateTest(TestCase):
         self.assertEqual((r.status_code, r.json()['code']), (403, 'module_inactive'))
 
     def test_admin_screens_and_label_routes(self):
-        switch_off('qms_change', 'qms_inspection')
+        switch_off('qms_change', 'plm', 'qms_inspection')
         g = apps.get_model('qms', 'gauge').objects.create(number='G-1', name='캘리퍼스', last_calibrated=datetime.date.today())
         self.as_user()
         for url in ('/admin/qms/gauge/', f'/admin/qms/gauge/{g.pk}/change/', f'/api/relations/qms.gauge/{g.pk}/',
@@ -130,7 +130,7 @@ class GateTest(TestCase):
         self.assertEqual(self.client.get(f'/api/attachments/?ct=qms.gauge&id={g.pk}').status_code, 200)
 
     def test_spa_shell_stays_open(self):
-        switch_off('qms_change', 'qms_inspection')
+        switch_off('qms_change', 'plm', 'qms_inspection')
         self.as_user()
         self.assertEqual(self.client.get('/app/specs').status_code, 200)
 
@@ -222,7 +222,7 @@ class OffSafetyTest(TestCase):
         self.assertEqual(self.client.post(f'/admin/qms/capa/{capa.pk}/change/', {}).status_code, 404)
 
     def test_superuser_can_judge_inspection_when_off(self):
-        switch_off('qms_change', 'qms_inspection')
+        switch_off('qms_change', 'plm', 'qms_inspection')
         self.client.force_login(self.admin)
         r = self.client.post('/api/qms/inspect/submit/', {}, content_type='application/json')
         self.assertNotEqual(r.status_code, 403)
@@ -305,7 +305,7 @@ class ConsumerTest(TestCase):
         tpl = apps.get_model('qms', 'ExcelTemplate').objects.create(
             name='CAPA 양식', target=ContentType.objects.get_for_model(self.capa), file='templates/x.xlsx', mapping={})
         profile = ImportProfile.objects.create(name='작업지시', target='work_order', mapping={'number': 'A'})
-        force_off('mes', 'qms_change', 'qms_inspection', 'qms_audit', 'qms_capa')
+        force_off('mes', 'qms_change', 'plm', 'qms_inspection', 'qms_audit', 'qms_capa')
         self.client.force_login(self.user)
         self.assertEqual(self.client.get(f'/report/{tpl.pk}/{self.capa.pk}/').status_code, 404)
         r = preview_import(profile, SimpleUploadedFile('a.csv', b'A\nWO-1\n'), self.user)

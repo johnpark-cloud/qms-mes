@@ -200,6 +200,13 @@ def repeat_title(group):
 
 def _notices(obj, user):
     """기록 위 안내 띠. 강화 검사 대상 공급자의 LOT, 최근 MSA 부적합 계측기, 역량 미달 작업자의 생산실적(교육 모듈), 반복 부적합이면 CAPA 제안(CAPA 모듈이 켜져 있을 때만)."""
+    if obj._meta.label_lower == 'core.engineeringchange':
+        eff = obj.effective
+        if not eff or eff > timezone.localdate() or obj.first_article:
+            return []
+        can = user.has_perm('qms.add_inspection')
+        return [{'message': f'시행일({eff}) 뒤 이 품목의 초품(FAI) 합격 검사가 없습니다. 새 개정으로 만든 첫 LOT을 검사하세요.',
+                 'label': '검사 입력' if can else '', 'url': '/app/inspect' if can else ''}]
     if isinstance(obj, Lot):
         watch = obj.supplier_watch()
         return [{'message': watch, 'label': '', 'url': ''}] if watch else []

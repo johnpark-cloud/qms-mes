@@ -44,6 +44,7 @@ SAMPLES = {
                  'issued_at': '2026-11-01', 'response_due': '2026-11-30'},
     'qms.changerequest': {'number': 'CR-9', 'item': 'C9', 'category': '설비(Machine)', 'description': '설비 교체',
                           'customer_notice': '아니오', 'effective_at': '2026-11-20 09:00'},
+    'core.engineeringchange': {'number': 'ECO-9', 'item': 'C9', 'reason': '원가 절감', 'description': '두께 변경'},
     'qms.internalaudit': {'name': 'IA-9', 'kind': '내부(1자)', 'planned_date': '2026-12-01', 'auditor': '홍길동',
                           'checklist': 'CL-A'},
     'qms.auditfinding': {'audit': 'IA-1', 'grade': '관찰', 'description': '기록 누락'},

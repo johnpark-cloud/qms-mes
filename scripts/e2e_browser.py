@@ -1222,6 +1222,22 @@ try:
             ok, page_err = False, str(e)[:120]
         check('생산실적: 불량 유형 표 + 미분류 불량 경고 띠', ok, page.url if ok else page_err)
 
+        # 설계변경(G): 승인된 ECO인데 시행 뒤 초품 합격 검사가 없음 → 경고 띠 + 승인 시점 BOM
+        eco_pk = manage('shell', '-c', (
+            "from django.contrib.auth.models import User; from django.utils import timezone; from core.models import Item, EngineeringChange;"
+            "i = Item.objects.create(code='E2E-ECO-I', name='E2E 설계변경 품목', item_type=Item.FINISHED);"
+            "e = EngineeringChange.objects.create(number='E2E-ECO-1', item=i, reason='E2E 사유', description='E2E 내용');"
+            "e.approved_by = User.objects.filter(is_superuser=True).first(); e.approved_at = timezone.now(); e.save();"
+            "print(e.pk)")).stdout.decode().split()[-1]
+        try:
+            page.goto(f'/app/r/core/engineeringchange/{eco_pk}')
+            page.get_by_text('초품(FAI) 합격 검사가 없습니다', exact=False).first.wait_for(timeout=5000)
+            page.get_by_text('(BOM 없음)', exact=False).first.wait_for(timeout=5000)
+            ok, page_err = True, ''
+        except Exception as e:
+            ok, page_err = False, str(e)[:120]
+        check('설계변경(ECO): 승인 후 초품 미확인 경고 띠 + 승인 시점 BOM', ok, page.url if ok else page_err)
+
         # 사용자·조직도(W5·P4): 새 부서(오른쪽 창) → 새 사용자 → 관리자 비밀번호 확인 → 조직도 상자에 나타남
         try:
             page.goto('/app/users')

@@ -30,6 +30,8 @@ MODULES = {
         ('inspect/', 'ledger/', 'spc/', 'api/qms/spc/', 'api/qms/specs/', 'api/qms/plans/', 'api/qms/inspections/', 'api/qms/inspect/')),
     # 4M 초품 해제는 검사 판정으로만 된다
     'qms_change': Module('변경점 관리(4M)', ('qms.changerequest',), requires=('qms_inspection',)),
+    # 초품(FAI) 확인이 검사 판정을 본다
+    'plm': Module('설계변경 (ECO·품목 개정·초품 확인)', ('core.engineeringchange',), requires=('qms_inspection',)),
     'qms_capa': Module('시정조치(CAPA)', ('qms.capa',)),
     'qms_claim': Module('고객 클레임 (8D)', ('qms.customerclaim', 'qms.customerrule'), ('api/qms/customer-rules/',)),
     'qms_supplier': Module('공급자 시정조치 요구(SCAR)·평가', ('qms.scar',), ('suppliers/', 'api/qms/suppliers/')),

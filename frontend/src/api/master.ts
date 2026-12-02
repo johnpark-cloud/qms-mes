@@ -21,6 +21,7 @@ export interface ItemDetail {
   name: string
   item_type: string
   project: number | null
+  revision: string
   project_options: Option[]
   version: string | number
   editable: boolean

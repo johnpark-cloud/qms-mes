@@ -65,7 +65,7 @@ def _row(i, book, rules):
 def _detail(item, user):
     return {
         'id': item.pk, 'title': str(item), 'code': item.code, 'name': item.name, 'item_type': item.item_type,
-        'project': item.project_id,
+        'project': item.project_id, 'revision': item.current_revision,
         'code_parts': describe_text(item.code, NumberRule.ITEM),
         'version': item_version(item),
         'editable': user.has_perm('core.change_item'),

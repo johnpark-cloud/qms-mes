@@ -86,7 +86,8 @@ SUB = {'생산실적': '작업지시', '불량 유형별 수량': '작업지시'
        '고객사별 8D 기한': '고객 클레임(8D)', '공급자 시정조치(SCAR)': '공급자 평가',
        '채번 코드값': '채번 규칙', '보전 이력': '설비·예방보전', '비가동': '설비·예방보전',
        '문서 관리': '문서 체계', '양식': '문서 체계', '문서 배포': '문서 체계', '기록 보존 기간': '문서 체계',
-       '수주 품목': '수주', '발주 품목': '발주', '교육 이력': '역량 매트릭스', '역량 평가': '역량 매트릭스', '고객 만족도': '고객 평가'}
+       '수주 품목': '수주', '발주 품목': '발주', '교육 이력': '역량 매트릭스', '역량 평가': '역량 매트릭스', '고객 만족도': '고객 평가',
+       '설계변경(ECO)': '변경점 관리(4M)'}
 
 NAV = [
     ('통합 업무 홈', [('내 할 일', 'todo', None),
@@ -121,6 +122,7 @@ NAV = [
                     ('보류', 'admin:core_hold_changelist', 'core.view_hold'),
                     ('시정조치(CAPA)', 'admin:qms_capa_changelist', 'qms.view_capa'),
                     ('변경점 관리(4M)', 'admin:qms_changerequest_changelist', 'qms.view_changerequest'),
+                    ('설계변경(ECO)', 'admin:core_engineeringchange_changelist', 'core.view_engineeringchange'),
                     ('문서 체계', 'documents', 'qms.view_document'),
                     ('문서 관리', 'admin:qms_document_changelist', 'qms.view_document'),
                     ('양식', 'admin:qms_documentform_changelist', 'qms.view_documentform'),

@@ -65,6 +65,15 @@ class Item(models.Model):
     def __str__(self):
         return f'{self.code} {self.name}'
 
+    def revision_on(self, day):
+        """그날 유효한 품목 개정: 승인된 설계변경(ECO) 중 시행일이 그날 이전인 가장 늦은 것. 없으면 빈칸."""
+        ecos = [e for e in self.ecos.filter(approved_at__isnull=False) if e.effective <= day]
+        return max(ecos, key=lambda e: (e.effective, e.approved_at)).revision if ecos else ''
+
+    @property
+    def current_revision(self):
+        return self.revision_on(timezone.localdate())
+
 
 class CodeValue(models.Model):
     """번호 부여에 쓰는 코드표. 묶음(group)마다 자릿수·형식이 다르고, 자재 분류는 대·중·소 계층이다."""
@@ -290,6 +299,67 @@ class BomLine(models.Model):
         return f'{self.parent.code} ← {self.component.code}'
 
 
+class EngineeringChange(Approvable):
+    """설계변경(ECO): 도면·BOM·사양 변경을 승인 서명으로 확정해 품목 개정을 올린다.
+    승인 때 그 시점 BOM을 남긴다. 시행 후 초품(FAI) 합격 검사가 없으면 경고만 한다(출하를 막지 않는다)."""
+    number = models.CharField('ECO 번호', max_length=50, unique=True)
+    item = models.ForeignKey(Item, on_delete=models.PROTECT, related_name='ecos', verbose_name='품목')
+    revision = models.CharField('새 개정', max_length=20, blank=True,
+                                help_text='비우면 이 품목의 ECO 개정 숫자 다음 번호를 넣는다')
+    reason = models.TextField('변경 사유')
+    description = models.TextField('변경 내용', help_text='도면·BOM·사양에서 바뀌는 것')
+    drawing_no = models.CharField('도면 번호', max_length=100, blank=True)
+    effective_on = models.DateField('시행일', null=True, blank=True, help_text='비우면 승인일부터 시행')
+    bom_snapshot = models.TextField('승인 시점 BOM', blank=True, editable=False)
+    created_at = models.DateTimeField('작성', default=timezone.now)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '설계변경(ECO)'
+        constraints = [models.UniqueConstraint(fields=['item', 'revision'], name='uniq_eco_revision')]
+
+    def __str__(self):
+        return f'{self.number} {self.item.code} Rev.{self.revision}'
+
+    def clean(self):
+        others = EngineeringChange.objects.filter(item=self.item_id).exclude(pk=self.pk)
+        if not self.revision.strip():
+            from .numbering import next_revision
+            self.revision = next_revision(others.values_list('revision', flat=True))
+        if others.filter(revision=self.revision).exists():
+            raise ValidationError({'revision': f'이 품목에 개정 {self.revision} ECO가 이미 있습니다.'})
+        if self.approved_at and self.effective_on and self.effective_on < timezone.localdate(self.approved_at):
+            raise ValidationError({'effective_on': '시행일은 승인일보다 앞설 수 없습니다.'})
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        if self.approved_at and not self.bom_snapshot:
+            self.bom_snapshot = '\n'.join(
+                f'{b.component.code} {b.component.name} × {format(Decimal(b.qty).normalize(), "f")}'
+                for b in self.item.bom_lines.select_related('component').order_by('component__code')) or '(BOM 없음)'
+        super().save(*args, **kwargs)
+
+    @property
+    def effective(self):
+        """시행일. 비었으면 승인일. 미승인이면 None."""
+        if not self.approved_at:
+            return None
+        return self.effective_on or timezone.localdate(self.approved_at)
+
+    @property
+    def first_article(self):
+        """시행일 이후 이 품목의 첫 합격 검사(초품)."""
+        if not self.effective:
+            return None
+        start = timezone.make_aware(datetime.datetime.combine(self.effective, datetime.time.min))
+        return (apps.get_model('qms', 'Inspection').objects
+                .filter(lot__item=self.item_id, result='PASS', inspected_at__gte=start).order_by('inspected_at').first())
+
+    @property
+    def first_article_state(self):
+        return self.first_article or ('미확인' if self.approved_at else '')
+
+
 class WorkOrder(models.Model):
     PLANNED, RUNNING, DONE = 'PLANNED', 'RUNNING', 'DONE'
     STATUSES = [(PLANNED, '계획'), (RUNNING, '진행'), (DONE, '완료')]
@@ -486,6 +556,11 @@ class Lot(models.Model):
 
     def __str__(self):
         return self.number
+
+    @property
+    def item_revision(self):
+        """LOT 생성일에 유효했던 품목 개정(승인된 ECO 기준)."""
+        return self.item.revision_on(timezone.localdate(self.created_at))
 
     def clean(self):
         if self.po_line_id:
