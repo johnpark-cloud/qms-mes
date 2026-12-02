@@ -405,7 +405,7 @@ class FieldDefAdmin(BaseAdmin):
 
 @admin.register(Process)
 class ProcessAdmin(BaseAdmin):
-    list_display = ['code', 'name']
+    list_display = ['code', 'name', 'owner']
     search_fields = ['code', 'name']
 
 
@@ -522,6 +522,7 @@ class WorkResultAdmin(BaseAdmin):
     list_filter = ['step__process', 'shift']
     search_fields = ['work_order__number', 'lot__number', 'equipment__code']
     autocomplete_fields = ['work_order', 'lot', 'equipment']
+    readonly_fields = ['handover_by', 'handover_at']  # 인계 결재는 기록 화면 서명으로만
     inlines = [DefectEntryInline]
 
     def related(self, obj):

@@ -55,6 +55,7 @@ dayjs.locale('ko')
 const PROCESS_COLUMNS: GridColumn[] = [
   { key: 'code', label: '공정 코드', kind: 'text', width: 200 },
   { key: 'name', label: '공정명', kind: 'text' },
+  { key: 'owner', label: '공정 담당자', kind: 'select', width: 200 }, // 고르는 목록은 서버 options
 ]
 const RULE_COLUMNS: GridColumn[] = [
   { key: 'customer', label: '고객사', kind: 'text' },

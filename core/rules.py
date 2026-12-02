@@ -175,6 +175,23 @@ def approve(obj, user, password):
         raise
 
 
+def handover(result, user, password):
+    """공정 인계 결재: 그 공정의 담당자가 비밀번호를 다시 입력해야 다음 공정 실적을 등록할 수 있다."""
+    owner_id = result.step.process.owner_id
+    if not owner_id:
+        raise ValidationError('이 공정에 담당자가 정해져 있지 않습니다.')
+    if user.pk != owner_id:
+        raise PermissionDenied('공정 담당자만 인계 결재할 수 있습니다.')
+    if result.handover_at:
+        raise ValidationError('이미 인계 결재된 실적입니다.')
+    if not result.good_qty or result.good_qty <= 0:
+        raise ValidationError('양품 수량이 없는 실적은 인계 결재할 수 없습니다.')
+    if not user.check_password(password if isinstance(password, str) else ''):
+        raise ValidationError('비밀번호가 맞지 않습니다.')
+    result.handover_by, result.handover_at = user, timezone.now()
+    result.save()
+
+
 def check_edit_request(obj, kind, user):
     """수정·삭제 요청 대상인지 본다: 관리 화면 기록만, 보류(부적합과 함께만 삭제) 제외, 수정 요청은 잠긴 기록만, view_ 권한."""
     from django.contrib import admin

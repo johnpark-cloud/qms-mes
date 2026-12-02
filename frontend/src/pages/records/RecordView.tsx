@@ -40,6 +40,8 @@ interface Detail {
   can_dispose: boolean; dispose: Edit[] | null; can_close: boolean; can_ack?: boolean; links: { label: string; url: string }[]
   notices: { message: string; label: string; url: string }[] // 기록 위 안내 띠(반복 부적합 → CAPA 제안)
   requests: { edit: boolean; delete: boolean }
+  // 생산실적 공정 인계 결재(공정 담당자가 있을 때만): 결재 전에는 다음 공정 실적을 등록할 수 없다
+  handover?: { owner: string; by: string | null; at: string | null; can_sign: boolean } | null
   // 문서 본문(W7): 칸 표 대신 아래 구역. diff = 직전 개정과 줄 비교 [' '|'+'|'-', 줄]
   body: { label: string; value: string; prev: string | null; diff: [string, string][] | null } | null
 }
@@ -239,6 +241,7 @@ export default function RecordView() {
   const [saving, setSaving] = useState(false)
   const [err, setErr] = useState('')
   const [signing, setSigning] = useState(false)
+  const [handing, setHanding] = useState(false)
   const [asking, setAsking] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const navigate = useNavigate()
@@ -283,6 +286,10 @@ export default function RecordView() {
     } finally {
       setSaving(false)
     }
+  }
+  const handover = async (password: string) => {
+    fresh(await api<Detail>(base + 'handover/', { method: 'POST', body: JSON.stringify({ password }) }))
+    message.success('인계 결재했습니다. 다음 공정 실적을 등록할 수 있습니다.')
   }
   const approve = async (password: string) => {
     fresh(await api<Detail>(base + 'approve/', { method: 'POST', body: JSON.stringify({ password }) }))
@@ -348,6 +355,9 @@ export default function RecordView() {
         button: <Button type="primary" onClick={() => setDisposing(true)}>처분</Button> }
     : d.can_approve ? { key: 'approve', text: '승인 대기: 내용을 확인하고 승인 서명하세요. 승인하면 잠깁니다.',
         button: <Button type="primary" onClick={() => setSigning(true)}>승인</Button> }
+    : d.handover?.can_sign ? { key: 'handover', text: '인계 결재 대기: 실적을 확인하고 서명하세요. 결재해야 다음 공정으로 넘어가고, 결재하면 잠깁니다.',
+        button: <Button type="primary" onClick={() => setHanding(true)}>인계 결재</Button> }
+    : d.handover && !d.handover.at ? { key: 'handover', text: `공정 담당자 ${d.handover.owner}의 인계 결재 대기: 결재 전에는 다음 공정 실적을 등록할 수 없습니다.` }
     : d.can_ack ? { key: 'ack', text: '새로 승인된 개정입니다. 읽고 열람 확인을 남기세요.',
         button: <Button type="primary" onClick={ack}>읽었음 (열람 확인)</Button> }
     : late ? { key: 'late', tone: 'warning' as const, text: `${late.label}이(가) ${-late.due!}일 지났습니다.` }
@@ -379,6 +389,7 @@ export default function RecordView() {
   return (
     <Form form={form} component={false}>
       <SignModal open={signing} onClose={() => setSigning(false)} title="승인 서명" onSubmit={approve} />
+      <SignModal open={handing} onClose={() => setHanding(false)} title="인계 결재" onSubmit={handover} />
       <EditRequestModal open={asking} title="수정 요청" onClose={() => setAsking(false)} onSubmit={requestEdit} />
       <EditRequestModal open={deleting} title={me?.is_superuser ? '삭제' : '삭제 요청'} onClose={() => setDeleting(false)} onSubmit={requestDelete} />
       {d.dispose && <DisposeModal open={disposing} fields={d.dispose} onClose={() => setDisposing(false)} onSubmit={dispose} />}

@@ -26,6 +26,8 @@ export default function TablePage({ title, endpoint, columns, exportName }: Prop
   const [saveErr, setSaveErr] = useState('')
   const [conflict, setConflict] = useState('')
 
+  // fk 칸(예: 공정 담당자)의 고르는 목록은 서버가 준다
+  const cols = useMemo(() => columns.map((c) => (d?.options?.[c.key] ? { ...c, options: d.options[c.key] } : c)), [columns, d])
   const keys = useMemo(() => columns.map((c) => c.key), [columns])
   const reset = (x: TableData) => {
     setRows(withTail(x.rows.map((r) => ({ ...r, _key: `r${r.id}` })), columns, !x.editable))
@@ -112,7 +114,7 @@ export default function TablePage({ title, endpoint, columns, exportName }: Prop
           }
         />
       )}
-      <EditGrid columns={columns} rows={rows} onChange={setRows} readOnly={!d.editable} errors={errors} errorPrefix="rows" canDelete={d.can_delete} />
+      <EditGrid columns={cols} rows={rows} onChange={setRows} readOnly={!d.editable} errors={errors} errorPrefix="rows" canDelete={d.can_delete} />
       {d.editable && (
         <SaveBar count={count} saving={save.isPending} conflict={conflict} onSave={() => save.mutate()} onCancel={() => reset(d)} onReload={() => reload().catch((e) => setSaveErr(errText(e, '다시 불러오지 못했습니다.')))} />
       )}

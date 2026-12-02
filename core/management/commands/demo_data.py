@@ -149,6 +149,8 @@ class Command(BaseCommand):
             Item.objects.filter(pk__in=[i.pk for i in items], project__isnull=True).update(project=pj)
         self.p = {c: self.get(Process, {'code': c}, name=n) for c, n in
                   (('EX-P10', '프레스'), ('EX-P20', '용접'), ('EX-P30', '조립'), ('EX-P40', '최종검사'))}
+        # 공정 담당자 예시: 용접은 담당자 인계 결재가 있어야 다음 공정(조립)으로 넘어간다
+        Process.objects.filter(code='EX-P20', owner__isnull=True).update(owner=self.u['engineer'])
         for parent, comp, qty in ((self.s200, self.r100, '1.5'), (self.f300, self.s200, '2'), (self.f310, self.s200, '1')):
             self.get(BomLine, {'parent': parent, 'component': comp}, qty=D(qty))
         self.step = {}
@@ -267,8 +269,10 @@ class Command(BaseCommand):
                 ('EX-WO-003', self.f310, 10, 'F310-02', 82, 80, 2, 10)):
             step, l = self.step[item.code, seq], lot(f'EX-L-{lno}')
             if not WorkResult.objects.filter(work_order=wo[w], step=step, lot=l).exists():
+                # F300-01 용접은 인계 결재됨, F300-02 용접은 결재 대기 예시
+                signed = {'handover_by': self.u['engineer'], 'handover_at': hour(h)} if (w, seq, lno) == ('EX-WO-001', 10, 'F300-01') else {}
                 WorkResult.objects.create(work_order=wo[w], step=step, lot=l, input_qty=D(inp), good_qty=D(good), defect_qty=D(bad),
-                                          operator=self.u['inspector'], started_at=hour(h + 3), ended_at=hour(h))
+                                          operator=self.u['inspector'], started_at=hour(h + 3), ended_at=hour(h), **signed)
         WorkOrder.objects.filter(number='EX-WO-002', status='RUNNING').update(status='DONE')  # 실적 등록이 이미 진행으로 올렸다, 완료 상태 예시 1건
 
     # ---------- 검사 실적(입고·공정·출하) ----------

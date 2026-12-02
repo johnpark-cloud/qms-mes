@@ -344,7 +344,18 @@ def _detail(obj, spec, user):
             'links': _links(obj, user),
             'notices': _notices(obj, user),
             'requests': {'edit': _can_request(obj, EditRequest.EDIT, user),
-                         'delete': _can_request(obj, EditRequest.DELETE, user)}}
+                         'delete': _can_request(obj, EditRequest.DELETE, user)},
+            'handover': _handover(obj, user)}
+
+
+def _handover(obj, user):
+    """생산실적의 공정 인계 결재 상태. 공정 담당자가 없는 공정이면 None."""
+    if not isinstance(obj, WorkResult) or not obj.step.process.owner_id:
+        return None
+    owner = obj.step.process.owner
+    return {'owner': str(owner), 'by': str(obj.handover_by) if obj.handover_by_id else None,
+            'at': obj.handover_at.isoformat() if obj.handover_at else None,
+            'can_sign': not obj.handover_at and user.pk == owner.pk and bool(obj.good_qty and obj.good_qty > 0)}
 
 
 def _body(obj, spec):
@@ -483,6 +494,18 @@ class RecordApproveView(APIView):
             raise Http404
         obj = get_object_or_404(model, pk=pk)
         rules.approve(obj, request.user, request.data.get('password', ''))
+        return Response(_detail(model.objects.get(pk=pk), spec, request.user))
+
+
+class RecordHandoverView(APIView):
+    schema = None
+
+    def post(self, request, label, pk):
+        """공정 인계 결재: 생산실적만. 담당자·비밀번호 규칙은 rules.handover."""
+        model, spec = _model(request.user, label)
+        if model is not WorkResult:
+            raise Http404
+        rules.handover(get_object_or_404(model, pk=pk), request.user, request.data.get('password', ''))
         return Response(_detail(model.objects.get(pk=pk), spec, request.user))
 
 

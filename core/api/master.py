@@ -1,3 +1,4 @@
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
@@ -261,14 +262,20 @@ class TableView(APIView):
         return {'version': table_version(self.model),
                 'editable': user.has_perm(f'{app}.add_{name}') or user.has_perm(f'{app}.change_{name}'),
                 'can_delete': user.is_superuser,
-                'rows': [{'id': o.pk, **{f: getattr(o, f) for f in self.fields}}
-                         for o in self.model.objects.order_by(self.unique[0])]}
+                'rows': [{'id': o.pk, **{f: getattr(o, f'{f}_id' if k == 'fk' else f) for f, k in self.fields.items()}}
+                         for o in self.model.objects.order_by(self.unique[0])],
+                'options': self.options()}
+
+    def options(self):
+        """fk 칸의 고르는 목록 {칸: [{value, label}]}."""
+        return {}
 
     def get(self, request):
         require_perm(request.user, f'{self.model._meta.app_label}.view_{self.model._meta.model_name}')
         out = self._out(request.user)
         if request.query_params.get('export') == 'xlsx':
-            rows = [[r[f] for f in self.fields] for r in out['rows']]
+            names = {f: {o['value']: o['label'] for o in opts} for f, opts in out['options'].items()}
+            rows = [[names[f].get(r[f]) if f in names else r[f] for f in self.fields] for r in out['rows']]
             return xlsx_response(table_xlsx(self.sheet, self.columns, rows), self.filename)
         return Response(out)
 
@@ -289,8 +296,12 @@ class TableView(APIView):
 
 class ProcessTableView(TableView):
     model, unique, sheet, filename = Process, ('code',), '공정', '공정.xlsx'
-    fields = {'code': 'text', 'name': 'text'}
-    columns = ['공정 코드', '공정명']
+    fields = {'code': 'text', 'name': 'text', 'owner': 'fk'}
+    columns = ['공정 코드', '공정명', '공정 담당자']
+
+    def options(self):
+        users = get_user_model().objects.filter(is_active=True, is_staff=True).order_by('username')
+        return {'owner': [{'value': u.pk, 'label': str(u)} for u in users]}
 
 
 class ImportProfileListView(APIView):

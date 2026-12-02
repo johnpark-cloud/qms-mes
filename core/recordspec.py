@@ -670,7 +670,7 @@ SPECS = {
     'core.workresult': Spec(
         children=(Child('defects', '불량 유형', ('defect_type', 'qty', 'note'), ('-qty', 'pk')),),
         fields=('work_order', 'step', 'lot', 'equipment', 'shift', 'input_qty', 'good_qty', 'defect_qty', 'rework_qty',
-                'operator', 'setup_min', 'started_at', 'ended_at'),
+                'operator', 'setup_min', 'started_at', 'ended_at', 'handover_by', 'handover_at'),
         columns=('work_order', 'step', 'lot', 'equipment', 'shift', 'good_qty', 'defect_qty', 'started_at'),
         search=('work_order__number', 'lot__number', 'equipment__code'),
         order=('-started_at', '-pk'),

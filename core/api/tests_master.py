@@ -336,7 +336,7 @@ class ProcessApiTest(TestCase):
         self.client.force_login(self.boss)
         r = self.client.get(self.URL + '?export=xlsx')
         ws = load_workbook(io.BytesIO(r.content)).active
-        self.assertEqual([c.value for c in ws[1]], ['공정 코드', '공정명'])
+        self.assertEqual([c.value for c in ws[1]], ['공정 코드', '공정명', '공정 담당자'])
 
 
 class ImportApiTest(TestCase):

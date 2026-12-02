@@ -38,6 +38,7 @@ export interface TableData {
   editable: boolean
   can_delete: boolean
   rows: ({ id: number } & Record<string, string | number | null>)[]
+  options?: Record<string, Option[]> // fk 칸의 고르는 목록
 }
 
 // core/api/numbering.py item-options 응답. 규칙 기반 자동 품번 등록 창이 쓴다.

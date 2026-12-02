@@ -167,6 +167,9 @@ class NumberRule(models.Model):
 class Process(models.Model):
     code = models.CharField('공정 코드', max_length=50, unique=True)
     name = models.CharField('공정명', max_length=200)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name='+',
+                              verbose_name='공정 담당자',
+                              help_text='정하면 이 공정 실적은 담당자의 인계 결재(비밀번호)가 있어야 다음 공정으로 넘어간다')
     history = HistoricalRecords()
 
     class Meta:
@@ -437,6 +440,9 @@ class WorkResult(models.Model):
     setup_min = models.PositiveIntegerField('준비 시간(분)', null=True, blank=True)
     rework_qty = models.DecimalField('재작업 수량', max_digits=12, decimal_places=3, default=0,
                                      help_text='양품 가운데 재작업해서 양품이 된 수량')
+    handover_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+                                    related_name='+', verbose_name='인계 결재자')
+    handover_at = models.DateTimeField('인계 결재 일시', null=True, blank=True)
     history = HistoricalRecords()
 
     class Meta:
@@ -444,6 +450,11 @@ class WorkResult(models.Model):
 
     def __str__(self):
         return f'{self.work_order} {self.step}'
+
+    @property
+    def is_approved(self):
+        # 인계 결재 후 잠금: 승인 잠금과 같은 수정 요청 흐름(core/records.py is_locked)을 쓴다
+        return self.handover_at is not None
 
     def clean(self):
         if not (self.work_order_id and self.step_id):
@@ -460,6 +471,9 @@ class WorkResult(models.Model):
         prev = RoutingStep.objects.filter(item=wo.item_id, seq__lt=self.step.seq).order_by('-seq').first()
         if prev and not wo.results.filter(step=prev, good_qty__gt=0).exclude(pk=self.pk).exists():
             raise ValidationError(f'이전 공정 {prev.seq} {prev.process.name}의 양품 실적이 없어 이 공정을 등록할 수 없습니다.')
+        if prev and prev.process.owner_id and not wo.results.filter(
+                step=prev, good_qty__gt=0, handover_at__isnull=False).exclude(pk=self.pk).exists():
+            raise ValidationError(f'이전 공정 {prev.seq} {prev.process.name}의 공정 담당자 인계 결재가 없어 이 공정을 등록할 수 없습니다.')
         if self.lot_id:
             if self.lot.item_id != wo.item_id:
                 raise ValidationError('LOT의 품번이 작업지시 품번과 다릅니다.')
@@ -468,6 +482,9 @@ class WorkResult(models.Model):
 
     @transaction.atomic
     def save(self, *args, **kwargs):
+        if (self.pk and not getattr(self, '_edit_unlocked', False)
+                and type(self).objects.filter(pk=self.pk, handover_at__isnull=False).exists()):
+            raise ValidationError('인계 결재된 실적은 수정할 수 없습니다. 수정 요청 후 승인받으세요.')
         self.clean()
         super().save(*args, **kwargs)
         WorkOrder.objects.filter(pk=self.work_order_id, status=WorkOrder.PLANNED).update(status=WorkOrder.RUNNING)
