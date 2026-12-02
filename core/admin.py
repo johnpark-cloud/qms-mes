@@ -12,7 +12,7 @@ from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 from simple_history.admin import SimpleHistoryAdmin
 
-from .models import (Attachment, BomLine, CodeValue, Department, Downtime, Equipment, FieldDef, Hold, ImportProfile, Item, Lot, LotLink, Nonconformance,
+from .models import (Attachment, BomLine, CodeValue, DefectEntry, Department, Downtime, Equipment, FieldDef, Hold, ImportProfile, Item, Lot, LotLink, Nonconformance,
                      ModuleSwitch, NonconformancePhoto, NumberRule, Partner, PartnerCertificate, PmRecord, Process, Project, RevisionLog, RoutingStep,
                      PurchaseOrder, PurchaseOrderLine, SalesOrder, SalesOrderLine, Shipment, WorkOrder, WorkResult)
 from .records import blockers, can_edit_locked, delete_record, is_locked
@@ -449,6 +449,19 @@ class DowntimeAdmin(BaseAdmin):
     autocomplete_fields = ['work_order']
 
 
+class DefectEntryInline(admin.TabularInline):
+    model = DefectEntry
+    extra = 0
+    fields = ['defect_type', 'qty', 'note']
+
+
+@admin.register(DefectEntry)
+class DefectEntryAdmin(BaseAdmin):
+    list_display = ['work_result', 'defect_type', 'qty', 'note']
+    search_fields = ['defect_type', 'work_result__work_order__number', 'work_result__lot__number']
+    autocomplete_fields = ['work_result']
+
+
 class WorkResultInline(admin.TabularInline):
     model = WorkResult
     extra = 1
@@ -501,6 +514,7 @@ class WorkResultAdmin(BaseAdmin):
     list_filter = ['step__process', 'shift']
     search_fields = ['work_order__number', 'lot__number', 'equipment__code']
     autocomplete_fields = ['work_order', 'lot', 'equipment']
+    inlines = [DefectEntryInline]
 
     def related(self, obj):
         return obj.lot, [('작업지시', WorkOrder.objects.filter(pk=obj.work_order_id), ''),

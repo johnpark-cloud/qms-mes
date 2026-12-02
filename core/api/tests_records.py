@@ -22,7 +22,9 @@ def mes_fixture():
     step = RoutingStep.objects.create(item=item, seq=10, process=Process.objects.create(code='P10', name='조립'))
     wo = WorkOrder.objects.create(number='WO-1', item=item, planned_qty=100)
     lot = Lot.objects.create(number='FL-1', item=item, work_order=wo)
-    WorkResult.objects.create(work_order=wo, step=step, lot=lot, input_qty=10, good_qty=9, defect_qty=1)
+    wr = WorkResult.objects.create(work_order=wo, step=step, lot=lot, input_qty=10, good_qty=9, defect_qty=1)
+    from core.models import DefectEntry
+    DefectEntry.objects.create(work_result=wr, defect_type='치수', qty=1)
     Shipment.objects.create(lot=lot, customer='H사', qty=5)
     pj = Project.objects.create(name='NE 배터리팩', program='NE1', customer=Partner.objects.create(code='H', name='H사', is_customer=True))
     Item.objects.filter(pk=item.pk).update(project=pj)

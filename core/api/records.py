@@ -6,6 +6,7 @@
 import difflib
 import json
 from datetime import datetime
+from decimal import Decimal
 from urllib.parse import urlencode
 
 from django.apps import apps
@@ -209,11 +210,17 @@ def _notices(obj, user):
                                 '측정 방법·계측기를 개선한 뒤 다시 분석하세요.', 'label': '', 'url': ''}]
         return []
     if isinstance(obj, WorkResult):
-        if not modules.active('qms_training'):
-            return []
-        from qms.training import operator_warning
-        warning = operator_warning(obj)
-        return [{'message': warning, 'label': '', 'url': ''}] if warning else []
+        out = []
+        rest = Decimal(obj.defect_qty or 0) - obj.defect_sum()
+        if rest > 0:
+            out.append({'message': f'불량 수량 {Decimal(obj.defect_qty).normalize():f} 가운데 {rest.normalize():f}이(가) 불량 유형으로 '
+                                   '나뉘지 않았습니다. 아래 「불량 유형」 표에 유형별 수량을 더하세요.', 'label': '', 'url': ''})
+        if modules.active('qms_training'):
+            from qms.training import operator_warning
+            warning = operator_warning(obj)
+            if warning:
+                out.append({'message': warning, 'label': '', 'url': ''})
+        return out
     if not isinstance(obj, Nonconformance) or not modules.active('qms_capa'):
         return []
     from qms.due import REPEAT_DAYS, repeat_group_of

@@ -613,6 +613,7 @@ SPECS = {
         edit=('planned_qty', 'due_date', 'status', 'process', 'so_line'),
         create=('number', 'item', 'process', 'planned_qty', 'due_date', 'so_line')),
     'core.workresult': Spec(
+        children=(Child('defects', '불량 유형', ('defect_type', 'qty', 'note'), ('-qty', 'pk')),),
         fields=('work_order', 'step', 'lot', 'equipment', 'shift', 'input_qty', 'good_qty', 'defect_qty', 'rework_qty',
                 'operator', 'setup_min', 'started_at', 'ended_at'),
         columns=('work_order', 'step', 'lot', 'equipment', 'shift', 'good_qty', 'defect_qty', 'started_at'),
@@ -622,6 +623,13 @@ SPECS = {
               'started_at', 'ended_at'),
         create=('work_order', 'step', 'lot', 'equipment', 'shift', 'input_qty', 'good_qty', 'defect_qty', 'rework_qty',
                 'setup_min')),
+    'core.defectentry': Spec(
+        fields=('work_result', 'defect_type', 'qty', 'note'),
+        columns=('work_result', 'defect_type', 'qty', 'note'),
+        search=('defect_type', 'work_result__work_order__number', 'work_result__lot__number'),
+        order=('-pk',),
+        edit=('defect_type', 'qty', 'note'),
+        create=('work_result', 'defect_type', 'qty', 'note')),
     'core.shipment': Spec(
         fields=('lot', 'so_line', 'customer', 'partner', 'qty', 'shipped_at', 'due_date', 'premium_freight'),
         columns=('lot', 'customer', 'qty', 'shipped_at', 'due_date', 'outgoing_result'),

@@ -385,6 +385,8 @@ class WorkResult(models.Model):
             raise ValidationError('양품+불량 수량이 투입 수량보다 많습니다.')
         if (self.rework_qty or 0) > (self.good_qty or 0):
             raise ValidationError('재작업 수량이 양품 수량보다 많습니다.')
+        if self.pk and (self.defect_qty or 0) < self.defect_sum():
+            raise ValidationError(f'불량 유형별 수량 합계({self.defect_sum().normalize():f})보다 불량 수량을 적게 할 수 없습니다.')
         prev = RoutingStep.objects.filter(item=wo.item_id, seq__lt=self.step.seq).order_by('-seq').first()
         if prev and not wo.results.filter(step=prev, good_qty__gt=0).exclude(pk=self.pk).exists():
             raise ValidationError(f'이전 공정 {prev.seq} {prev.process.name}의 양품 실적이 없어 이 공정을 등록할 수 없습니다.')
@@ -399,6 +401,38 @@ class WorkResult(models.Model):
         self.clean()
         super().save(*args, **kwargs)
         WorkOrder.objects.filter(pk=self.work_order_id, status=WorkOrder.PLANNED).update(status=WorkOrder.RUNNING)
+
+    def defect_sum(self, exclude=None):
+        qs = self.defects.exclude(pk=exclude) if exclude else self.defects.all()
+        return qs.aggregate(s=models.Sum('qty'))['s'] or Decimal(0)
+
+
+class DefectEntry(models.Model):
+    """생산실적의 불량 유형별 수량. 합계는 실적의 불량 수량을 넘을 수 없다(모자라면 기록 화면에 경고만)."""
+    work_result = models.ForeignKey(WorkResult, on_delete=models.CASCADE, related_name='defects', verbose_name='생산실적')
+    defect_type = models.CharField('불량 유형', max_length=100,
+                                   help_text='예: 치수, 이물, 외관 (부적합 유형과 같은 이름을 쓰면 함께 보기 쉽다)')
+    qty = models.DecimalField('수량', max_digits=12, decimal_places=3)
+    note = models.CharField('내용', max_length=200, blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '불량 유형별 수량'
+
+    def __str__(self):
+        return f'{self.work_result} {self.defect_type} {Decimal(self.qty).normalize():f}'
+
+    def clean(self):
+        if self.qty is not None and self.qty <= 0:
+            raise ValidationError({'qty': '수량은 0보다 커야 합니다.'})
+        if self.work_result_id and self.qty:
+            r = self.work_result
+            if r.defect_sum(exclude=self.pk) + self.qty > (r.defect_qty or 0):
+                raise ValidationError(f'불량 유형별 수량 합계가 실적의 불량 수량({Decimal(r.defect_qty).normalize():f})보다 많습니다.')
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        super().save(*args, **kwargs)
 
 
 def import_targets():

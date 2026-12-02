@@ -79,7 +79,7 @@ NO_HUB = (HOME, '분석 및 보고서')  # 묶음 제목을 눌러도 한눈에 
 
 # 하위 메뉴 → 상위 메뉴(같은 묶음, 바로 위에 둔다). 새 화면 사이드바엔 상위만 보이고 하위는 그 화면 위 탭으로 연다.
 # 상위 메뉴를 볼 권한이 없으면 하위 메뉴가 사이드바에 그대로 보인다(core/api/views.py me_payload).
-SUB = {'생산실적': '작업지시', 'LOT 추적': 'LOT',
+SUB = {'생산실적': '작업지시', '불량 유형별 수량': '작업지시', 'LOT 추적': 'LOT',
        '검사 실적': '검사 입력', '검사 관리대장': '검사 입력', '교정 이력': '계측기 관리', '측정시스템 분석(MSA)': '계측기 관리',
        '부적합 등록': '부적합(NCR)', '보류': '부적합(NCR)',
        '체크리스트·증적': '심사 관리', '심사 자료 출력': '심사 관리', '규격·조항': '규격 조항 매트릭스',
@@ -99,6 +99,7 @@ NAV = [
                     ('발주 품목', 'admin:core_purchaseorderline_changelist', 'core.view_purchaseorderline')]),
     ('생산관리 (MES)', [('작업지시', 'admin:core_workorder_changelist', 'core.view_workorder'),
                    ('생산실적', 'admin:core_workresult_changelist', 'core.view_workresult'),
+                   ('불량 유형별 수량', 'admin:core_defectentry_changelist', 'core.view_defectentry'),
                    ('LOT', 'admin:core_lot_changelist', 'core.view_lot'),
                    ('LOT 추적', 'trace', 'core.view_lot'),
                    ('출하', 'admin:core_shipment_changelist', 'core.view_shipment'),

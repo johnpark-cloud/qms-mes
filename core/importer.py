@@ -63,7 +63,8 @@ EXCLUDED = {'core.numberrule', 'core.fielddef', 'core.importprofile', 'qms.excel
             'qms.documentdistribution',  # 배포 대장: 개정을 고르는 화면에서 쓴다
             'qms.managementreview', 'qms.managementreviewaction',  # 경영검토 회의록: 회의 때 화면에서 쓴다
             'core.salesorder', 'core.salesorderline',  # 수주: 줄에 유일 키가 없어 다시 들여오면 겹친다. 화면에서 쓴다
-            'core.purchaseorder', 'core.purchaseorderline'}  # 발주: 수주와 같은 이유
+            'core.purchaseorder', 'core.purchaseorderline',  # 발주: 수주와 같은 이유
+            'core.defectentry'}  # 불량 유형별 수량: 생산실적에 유일 키가 없다. 실적 화면에서 쓴다
 EXTRA = {'core.item': {'create': ('code', 'name', 'item_type'), 'edit': ('name', 'item_type')}}  # 품목은 전용 화면이라 SPECS 밖
 LEGACY = {'core.item': 'item', 'core.workorder': 'work_order'}  # 이미 저장된 설정의 대상 값(바꾸면 데이터 마이그레이션 필요)
 LOOKUP_KEYS = ('number', 'code', 'username')  # 외래키가 가리키는 모델에서 이 순서로 첫 유일 칸을 키로 쓴다

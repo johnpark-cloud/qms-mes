@@ -53,9 +53,10 @@ class WorkResultExtTest(TestCase):
     def test_notice_on_record_and_not_blocking(self):
         from core.api.records import _notices
         r = self.result(operator=self.op)  # 역량 평가 없이도 저장된다(경고만)
-        self.assertEqual(len(_notices(r, self.boss)), 1)
+        def competency(): return [n for n in _notices(r, self.boss) if '역량' in n['message']]
+        self.assertEqual(len(competency()), 1)
         self.assess(4)
-        self.assertEqual(_notices(r, self.boss), [])
+        self.assertEqual(competency(), [])
 
     def test_spec_has_new_fields(self):
         from core.recordspec import SPECS
