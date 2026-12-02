@@ -996,7 +996,8 @@ class RecordsCreateApiTest(TestCase):
         r = self.client.get('/api/records/core.workresult/new/')
         self.assertEqual(r.status_code, 200, r.content)
         f = {e['key']: e for e in r.json()['fields']}
-        self.assertEqual(list(f), ['work_order', 'step', 'lot', 'input_qty', 'good_qty', 'defect_qty'])
+        self.assertEqual(list(f), ['work_order', 'step', 'lot', 'equipment', 'shift', 'input_qty', 'good_qty', 'defect_qty',
+                                   'rework_qty', 'setup_min'])
         self.assertEqual(f['work_order']['type'], 'choice')
         self.assertIn({'value': str(self.wo.pk), 'label': 'WO-1'}, f['work_order']['choices'])
         self.assertFalse(f['lot']['required'])

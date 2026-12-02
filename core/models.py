@@ -359,6 +359,14 @@ class WorkResult(models.Model):
                                  verbose_name='작업자')
     started_at = models.DateTimeField('시작', default=timezone.now)
     ended_at = models.DateTimeField('종료', null=True, blank=True)
+    DAY, EVENING, NIGHT = 'DAY', 'EVENING', 'NIGHT'
+    SHIFT_CHOICES = [(DAY, '주간'), (EVENING, '오후'), (NIGHT, '야간')]
+    equipment = models.ForeignKey('Equipment', on_delete=models.PROTECT, null=True, blank=True,
+                                  related_name='work_results', verbose_name='설비')
+    shift = models.CharField('근무조', max_length=10, choices=SHIFT_CHOICES, blank=True)
+    setup_min = models.PositiveIntegerField('준비 시간(분)', null=True, blank=True)
+    rework_qty = models.DecimalField('재작업 수량', max_digits=12, decimal_places=3, default=0,
+                                     help_text='양품 가운데 재작업해서 양품이 된 수량')
     history = HistoricalRecords()
 
     class Meta:
@@ -375,6 +383,8 @@ class WorkResult(models.Model):
             raise ValidationError(f'{self.step}은(는) 작업지시 품번 {wo.item.code}의 라우팅이 아닙니다.')
         if (self.good_qty or 0) + (self.defect_qty or 0) > (self.input_qty or 0):
             raise ValidationError('양품+불량 수량이 투입 수량보다 많습니다.')
+        if (self.rework_qty or 0) > (self.good_qty or 0):
+            raise ValidationError('재작업 수량이 양품 수량보다 많습니다.')
         prev = RoutingStep.objects.filter(item=wo.item_id, seq__lt=self.step.seq).order_by('-seq').first()
         if prev and not wo.results.filter(step=prev, good_qty__gt=0).exclude(pk=self.pk).exists():
             raise ValidationError(f'이전 공정 {prev.seq} {prev.process.name}의 양품 실적이 없어 이 공정을 등록할 수 없습니다.')

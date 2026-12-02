@@ -453,7 +453,8 @@ class WorkResultInline(admin.TabularInline):
     model = WorkResult
     extra = 1
     autocomplete_fields = ['lot']
-    fields = ['step', 'lot', 'input_qty', 'good_qty', 'defect_qty', 'operator', 'started_at', 'ended_at']
+    fields = ['step', 'lot', 'equipment', 'shift', 'input_qty', 'good_qty', 'defect_qty', 'rework_qty', 'operator',
+              'setup_min', 'started_at', 'ended_at']
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         # 이 작업지시 품번의 라우팅 공정만 고를 수 있게 한다
@@ -495,10 +496,11 @@ class WorkOrderAdmin(BaseAdmin):
 
 @admin.register(WorkResult)
 class WorkResultAdmin(BaseAdmin):
-    list_display = ['work_order', 'step', 'lot', 'input_qty', 'good_qty', 'defect_qty', 'operator', 'started_at']
-    list_filter = ['step__process']
-    search_fields = ['work_order__number', 'lot__number']
-    autocomplete_fields = ['work_order', 'lot']
+    list_display = ['work_order', 'step', 'lot', 'equipment', 'shift', 'input_qty', 'good_qty', 'defect_qty', 'operator',
+                    'started_at']
+    list_filter = ['step__process', 'shift']
+    search_fields = ['work_order__number', 'lot__number', 'equipment__code']
+    autocomplete_fields = ['work_order', 'lot', 'equipment']
 
     def related(self, obj):
         return obj.lot, [('작업지시', WorkOrder.objects.filter(pk=obj.work_order_id), ''),

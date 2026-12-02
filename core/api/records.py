@@ -23,7 +23,7 @@ from rest_framework.views import APIView
 from core import audit, modules, recordspec, rules
 from core.export import document_xlsx, table_xlsx, xlsx_response
 from core.grid import record_version
-from core.models import Approvable, EditRequest, Lot, Nonconformance, is_approver
+from core.models import Approvable, EditRequest, Lot, Nonconformance, WorkResult, is_approver
 from core.records import can_edit_locked, is_locked
 from core.relations import is_registered, record_url, sheet_url, status_of, trace_url
 from core.timeline import shipment_trace
@@ -198,7 +198,7 @@ def repeat_title(group):
 
 
 def _notices(obj, user):
-    """기록 위 안내 띠. 강화 검사 대상 공급자의 LOT, 최근 MSA 부적합 계측기, 반복 부적합이면 CAPA 제안(CAPA 모듈이 켜져 있을 때만)."""
+    """기록 위 안내 띠. 강화 검사 대상 공급자의 LOT, 최근 MSA 부적합 계측기, 역량 미달 작업자의 생산실적(교육 모듈), 반복 부적합이면 CAPA 제안(CAPA 모듈이 켜져 있을 때만)."""
     if isinstance(obj, Lot):
         watch = obj.supplier_watch()
         return [{'message': watch, 'label': '', 'url': ''}] if watch else []
@@ -208,6 +208,12 @@ def _notices(obj, user):
             return [{'message': f'최근 측정시스템 분석({last.get_kind_display()}, {last.performed_on})이 부적합입니다. '
                                 '측정 방법·계측기를 개선한 뒤 다시 분석하세요.', 'label': '', 'url': ''}]
         return []
+    if isinstance(obj, WorkResult):
+        if not modules.active('qms_training'):
+            return []
+        from qms.training import operator_warning
+        warning = operator_warning(obj)
+        return [{'message': warning, 'label': '', 'url': ''}] if warning else []
     if not isinstance(obj, Nonconformance) or not modules.active('qms_capa'):
         return []
     from qms.due import REPEAT_DAYS, repeat_group_of

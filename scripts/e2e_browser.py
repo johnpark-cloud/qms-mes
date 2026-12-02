@@ -1195,6 +1195,23 @@ try:
             ok, page_err = False, str(e)[:120]
         check('비가동: 진행 중 탭 → 설비 기록의 비가동 표', ok, page.url if ok else page_err)
 
+        # 생산실적 확장(J2): 역량 평가가 없는 작업자의 실적 → 기록 위 경고 띠(저장은 됨)
+        wr_pk = manage('shell', '-c', (
+            "from django.contrib.auth.models import User; from core.models import Item, Process, RoutingStep, WorkOrder, WorkResult;"
+            "i = Item.objects.create(code='E2E-WR-I', name='E2E 실적 품목', item_type=Item.FINISHED);"
+            "p = Process.objects.create(code='E2E-WR-P', name='E2E 실적 공정'); s = RoutingStep.objects.create(item=i, seq=10, process=p);"
+            "w = WorkOrder.objects.create(number='E2E-WR-WO', item=i, planned_qty=5); u = User.objects.create_user('e2e-wr-op');"
+            "r = WorkResult.objects.create(work_order=w, step=s, input_qty=5, good_qty=5, operator=u, shift='DAY', rework_qty=1);"
+            "print(r.pk)")).stdout.decode().split()[-1]
+        try:
+            page.goto(f'/app/r/core/workresult/{wr_pk}')
+            page.get_by_text('역량 평가가 없습니다', exact=False).first.wait_for(timeout=5000)
+            page.get_by_text('주간', exact=True).first.wait_for(timeout=5000)
+            ok, page_err = True, ''
+        except Exception as e:
+            ok, page_err = False, str(e)[:120]
+        check('생산실적: 근무조 표시 + 역량 미평가 작업자 경고 띠', ok, page.url if ok else page_err)
+
         # 사용자·조직도(W5·P4): 새 부서(오른쪽 창) → 새 사용자 → 관리자 비밀번호 확인 → 조직도 상자에 나타남
         try:
             page.goto('/app/users')
