@@ -14,8 +14,9 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
-from core.models import (BomLine, CodeValue, Department, FieldDef, ImportProfile, Item, Lot, LotLink, Nonconformance,
-                         NumberRule, Partner, Process, Project, RoutingStep, Shipment, WorkOrder, WorkResult)
+from core.models import (BomLine, CodeValue, DefectEntry, Department, Downtime, EngineeringChange, Equipment, FieldDef, ImportProfile,
+                         Item, Lot, LotLink, Nonconformance, NumberRule, Partner, PmRecord, Process, Project, PurchaseOrder,
+                         PurchaseOrderLine, RoutingStep, SalesOrder, SalesOrderLine, Shipment, WorkOrder, WorkResult)
 from qms.models import (AuditChecklist, AuditFinding, AuditItem, Capa, Characteristic, ChangeRequest, ControlPlan,
                         ControlPlanLine, CustomerClaim, CustomerRule, Document, DocumentRevision, Evidence, Gauge, GaugeCalibration,
                         InternalAudit, Inspection, InspectionSpec, Memo, PpapSubmission, Qualification, Scar, add_months)
@@ -50,6 +51,9 @@ class Command(BaseCommand):
             self.quality()
             self.documents_and_audits()
             self.memos()
+            self.erp_and_equipment()
+            self.systems()
+            self.improvement()
             self.personal()
         after = self._counts()
         self.stdout.write('예시 데이터 생성 결과 (모델: 새로 만든 행)')
@@ -442,6 +446,175 @@ class Command(BaseCommand):
                                 ('라인 반장: 프레스 2호기 소음 점검 요청', 'INTERNAL', '이반장')):
             if not Memo.objects.filter(body=body).exists():
                 Memo.objects.create(body=body, speaker_kind=kind, speaker_name=who, author=self.u['lead'])
+
+    # ---------- 수주·발주·불량 유형·설비·보전·비가동 ----------
+    def erp_and_equipment(self):
+        c, d = list(self.cust.values()), lambda n: self.today + datetime.timedelta(days=n)
+        for no, cust, po, lines in (('EX-SO-001', c[0], 'GM-PO-2026-118', ((self.f300, 500, 14), (self.s200, 200, 21))),
+                                    ('EX-SO-002', c[1], 'HB-PO-2026-077', ((self.f310, 300, 10),))):
+            if not SalesOrder.objects.filter(number=no).exists():
+                so = SalesOrder.objects.create(number=no, customer=cust, customer_po_no=po, sales_rep=self.u['lead'], ordered_on=d(-10))
+                for item, qty, due in lines:
+                    SalesOrderLine.objects.create(order=so, item=item, qty=D(qty), unit_price=D(12000), requested_on=d(due), promised_on=d(due))
+        for no, sup, qty, due in (('EX-PO-001', self.supplier, 5000, 7), ('EX-PO-002', Partner.objects.get(code='EX-S02'), 2000, -3)):
+            if not PurchaseOrder.objects.filter(number=no).exists():
+                po = PurchaseOrder.objects.create(number=no, supplier=sup, buyer=self.u['lead'], ordered_on=d(-14))
+                PurchaseOrderLine.objects.create(order=po, item=self.r100, qty=D(qty), unit_price=D(1800), due_on=d(due))  # 두 번째는 납기 지남
+        wr = WorkResult.objects.filter(lot__number='EX-L-F300-02', step=self.step['EX-F300', 10]).first()
+        if wr and not wr.defects.exists():
+            for kind, qty in (('찍힘', 6), ('버(burr)', 4)):  # 불량 10개를 유형별로
+                DefectEntry.objects.create(work_result=wr, defect_type=kind, qty=D(qty))
+        eq = {}
+        for code, name, kind, proc, interval, last in (('EX-E01', '프레스 2호기', 'PRODUCTION', 'EX-P10', 30, d(-40)),  # 예방보전 기한 지남
+                                                       ('EX-E02', '용접 로봇 1호기', 'PRODUCTION', 'EX-P20', 90, d(-20)),
+                                                       ('EX-M01', '브래킷 프레스 금형', 'MOLD', 'EX-P10', 60, d(-50))):
+            eq[code] = self.get(Equipment, {'code': code}, name=name, kind=kind, process=self.p[proc], location='1공장', maker='예시기계',
+                                pm_interval_days=interval, last_pm_on=last, owner=self.u['engineer'])
+        if not PmRecord.objects.filter(equipment__code__startswith='EX-').exists():
+            PmRecord.objects.create(equipment=eq['EX-E02'], kind='PREVENTIVE', done_on=d(-20), done_by=self.u['engineer'],
+                                    content='윤활·케이블 점검, 토치 팁 교체', parts='토치 팁 2개', downtime_min=40, cost=D(85000))
+            PmRecord.objects.create(equipment=eq['EX-E01'], kind='BREAKDOWN', done_on=d(-5), done_by=self.u['engineer'],
+                                    content='유압 호스 누유 수리', parts='유압 호스 1개', downtime_min=120, cost=D(240000))
+        if not Downtime.objects.filter(equipment__code__startswith='EX-').exists():
+            for code, reason, ago, mins, note in (('EX-E01', 'BREAKDOWN', 5, 120, '유압 호스 누유'), ('EX-E02', 'SETUP', 1, 30, '품번 교체 셋업')):
+                start = self.now - datetime.timedelta(days=ago)
+                Downtime.objects.create(equipment=eq[code], reason=reason, started_at=start, ended_at=start + datetime.timedelta(minutes=mins),
+                                        work_order=WorkOrder.objects.get(number='EX-WO-002'), note=note)
+
+    # ---------- 계측·교육·문서 체계·규격·인증 ----------
+    def systems(self):
+        from qms.models import (Certificate, Clause, Competency, DocumentDistribution, DocumentForm, DocumentRead, FormRecord,
+                                MsaStudy, RetentionRule, Standard, Training, TrainingAttendance)
+        d = lambda n: self.today + datetime.timedelta(days=n)
+        hole = Characteristic.objects.filter(spec__item=self.s200, name='홀 직경').first()
+        if not MsaStudy.objects.filter(gauge__number__startswith='EX-').exists():
+            MsaStudy.objects.create(gauge=self.g['EX-G001'], characteristic=hole, kind='GRR', performed_on=d(-30), grr_percent=D('8.5'), ndc=12,
+                                    note='[예시] 작업자 3명 × 부품 10개 × 3회')
+            MsaStudy.objects.create(gauge=self.g['EX-G004'], kind='BIAS', performed_on=d(-15), result='CONDITIONAL', note='[예시] 편의 0.02N·m')
+        for title, kind, ago, hours, trainer, who in (
+                ('[예시] 수입검사 기준·샘플링 교육', 'QUALITY', 60, 2, '품질팀장', (('inspector', 90, 'PASS'), ('engineer', 85, 'PASS'))),
+                ('[예시] IATF 16949 내부심사원 양성', 'OUTSIDE', 120, 16, '외부 교육기관', (('engineer', 78, 'PASS'),)),
+                ('[예시] 프레스 안전 작업', 'SAFETY', 10, 1, '설비팀', (('inspector', 55, 'FAIL'),))):
+            if not Training.objects.filter(title=title).exists():
+                t = Training.objects.create(title=title, kind=kind, held_on=d(-ago), hours=D(hours), trainer=trainer, content='교재·실습')
+                for key, score, result in who:
+                    TrainingAttendance.objects.create(training=t, employee=self.u[key], score=score, result=result)
+        for key, proc, skill, level, valid in (('inspector', 'EX-P10', '', 3, 335), ('inspector', 'EX-P30', '', 2, -5), ('engineer', None, 'SPC 분석', 4, 300)):
+            look = {'employee': self.u[key], 'process': proc and self.p[proc], 'skill': skill}
+            if not Competency.objects.filter(**look).exists():
+                Competency.objects.create(**look, level=level, assessed_on=d(-30), assessor=self.u['lead'], valid_until=d(valid),
+                                          basis='[예시] 실기 평가')
+        # 문서 체계: 양식(연결 기록·자체 입력), 승인 개정의 배포·읽음 확인, 보존 기간
+        docs = {doc.number: doc for doc in Document.objects.filter(number__startswith='EX-DOC-')}
+        minutes = [{'name': '회의 일자', 'kind': 'date', 'required': True}, {'name': '참석자', 'kind': 'text'},
+                   {'name': '안건', 'kind': 'long'}, {'name': '결정 사항', 'kind': 'table', 'columns': ['내용', '담당', '기한']}]
+        for code, doc, name, direction, target, fields in (
+                ('EX-PQ-07-01', 'EX-DOC-002', '수입검사 성적서', 'OUT', 'ledger:INCOMING', []),
+                ('EX-PQ-07-02', 'EX-DOC-002', '검사기준서', 'IN', 'qms.inspectionspec', []),
+                ('EX-PQ-13-01', 'EX-DOC-003', '부적합 보고서', 'IN', 'core.nonconformance', []),
+                ('EX-QM-05-01', 'EX-DOC-001', '품질 회의록', 'IN', '', minutes)):
+            if not DocumentForm.objects.filter(code=code).exists():
+                f = DocumentForm(document=docs[doc], code=code, name=name, direction=direction, target=target, fields=fields,
+                                 department=self.dept, revision='0')
+                f.full_clean()
+                f.save()
+        form = DocumentForm.objects.get(code='EX-QM-05-01')
+        if not form.records.exists():
+            for ago, agenda, sign in ((14, '11월 고객 클레임 리뷰', True), (2, '12월 품질목표 점검', False)):
+                r = FormRecord(form=form, written_on=d(-ago), author=self.u['lead'],
+                               values={'회의 일자': d(-ago).isoformat(), '참석자': '품질팀·생산팀', '안건': agenda,
+                                       '결정 사항': [{'내용': '선별 강화', '담당': '생산팀', '기한': d(7).isoformat()}]})
+                if sign:
+                    r.approved_by, r.approved_at = self.u['lead'], self.now
+                r.full_clean()
+                r.save()
+        rev = docs['EX-DOC-001'].revisions.order_by('pk').first()
+        if rev and not rev.approved_at:
+            self.approve(rev)
+        if rev and not rev.distributions.exists():
+            for dept, no in (('EX-D10', 'EX-01'), ('EX-D20', 'EX-02')):
+                DocumentDistribution.objects.create(revision=rev, department=Department.objects.get(code=dept), copy_no=no, distributed_on=self.today)
+            DocumentRead.objects.create(revision=rev, user=self.u['inspector'])
+        for target, years, basis in (('qms.inspection', 3, '[예시] 부품 양산 기간 + 1년(IATF 16949 7.5.3.2.1)'),
+                                     ('core.nonconformance', 5, '[예시] 고객 요구 5년')):
+            if not RetentionRule.objects.filter(target=target).exists():
+                RetentionRule.objects.create(target=target, years=years, basis=basis, form=docs['EX-DOC-003'])
+        # 규격·조항·인증서
+        iatf = self.get(Standard, {'code': 'EX-IATF'}, name='IATF 16949:2016 (예시)', kind='CERT')
+        self.get(Standard, {'code': 'EX-CSR'}, name='가온모터스 CSR (예시)', kind='CSR', partner=list(self.cust.values())[0])
+        for i, (no, title, ok, why) in enumerate((('7.1.5', '모니터링·측정 자원', True, ''), ('8.3', '설계·개발', False, '고객 도면으로만 제작(설계 책임 없음)'),
+                                                   ('8.5.1', '생산 관리', True, ''), ('8.7', '부적합 출력물 관리', True, ''))):
+            if not Clause.objects.filter(standard=iatf, number=no).exists():
+                Clause.objects.create(standard=iatf, number=no, title=title, applicable=ok, exclusion_reason=why, owner_dept=self.dept, sort=i)
+        iso = self.get(Standard, {'code': 'EX-ISO9001'}, name='ISO 9001:2015 (예시)', kind='CERT')
+        for std, no, issued, valid in ((iatf, 'EX-CERT-001', d(-400), d(695)), (iso, 'EX-CERT-002', d(-1050), d(45))):  # 두 번째는 45일 뒤 만료
+            if not Certificate.objects.filter(cert_no=no).exists():
+                Certificate.objects.create(standard=std, certifier='예시 인증원', cert_no=no, scope='자동차 시트·도어 부품 제조', issued_on=issued, valid_until=valid)
+
+    # ---------- 개선: 고객 만족·COPQ·경영검토·리스크·목표·FMEA·LPA·ECO ----------
+    def improvement(self):
+        from qms.models import (CustomerSatisfaction, FmeaAction, LpaAudit, ManagementReview, ManagementReviewAction, ObjectiveResult,
+                                QualityCost, QualityObjective, Risk)
+        c, d = list(self.cust.values()), lambda n: self.today + datetime.timedelta(days=n)
+        for cust, src, score, q, dl, r, note in ((c[0], 'SURVEY', 88, 90, 85, 88, '[예시] 납기 대응 양호'), (c[1], 'SCORECARD', 72, 65, 80, 75, '[예시] 힌지 소음 클레임 감점')):
+            if not CustomerSatisfaction.objects.filter(partner=cust, comment=note).exists():
+                CustomerSatisfaction.objects.create(partner=cust, surveyed_on=d(-45), source=src, score=D(score), quality=D(q), delivery=D(dl),
+                                                    response=D(r), comment=note)
+        claim = CustomerClaim.objects.filter(number='EX-CLM-001').first()
+        for kind, amount, desc, cl in (('PREVENTION', 500000, '[예시] 내부심사원 외부 교육비', None), ('APPRAISAL', 800000, '[예시] 계측기 외부 교정비', None),
+                                       ('INTERNAL', 300000, '[예시] 도금 얼룩 재고 선별 인건비', None), ('CLAIM', 2000000, '[예시] 전장 초과 클레임 보상', claim),
+                                       ('FREIGHT', 450000, '[예시] 대체품 긴급 항공 운송', None)):
+            if not QualityCost.objects.filter(description=desc).exists():
+                QualityCost.objects.create(occurred_on=d(-10), kind=kind, amount=D(amount), description=desc, claim=cl)
+        if not ManagementReview.objects.filter(issues__startswith='[예시]').exists():
+            mr = ManagementReview(held_on=d(-30), period_start=d(-210), period_end=d(-31), chair=self.u['lead'], attendees='대표·품질팀장·생산팀장',
+                                  issues='[예시] 고객 클레임 증가, 공급자 두께 불량', resources='계측기 2대 추가 구매',
+                                  improvements='용접 지그 수명 관리', outputs='공급자 관리 강화, 계측기 투자 승인')
+            mr.approved_by, mr.approved_at = self.u['lead'], self.now
+            mr.save()
+            ManagementReviewAction.objects.create(review=mr, task='공급자 EX-S01 특별 관리 3개월', owner=self.u['engineer'], due_date=d(60))
+            ManagementReviewAction.objects.create(review=mr, task='마이크로미터 2대 구매', owner=self.u['lead'], due_date=d(-5), done_on=d(-8))
+        for kind, title, l, i, act, rl, ri, closed in (
+                ('RISK', '[예시] 핵심 원자재 단일 공급자 의존', 3, 4, '대체 공급자 승인 추진', None, None, None),
+                ('RISK', '[예시] 프레스 2호기 노후로 돌발 정지', 4, 3, '예방보전 주기 30일로 단축', 2, 3, d(-3)),
+                ('OPP', '[예시] 자동 비전 검사 도입으로 검사 시간 단축', 3, 3, '견적 비교', None, None, None)):
+            if not Risk.objects.filter(title=title).exists():
+                Risk.objects.create(kind=kind, title=title, likelihood=l, impact=i, action=act, owner=self.u['engineer'], due_date=d(30),
+                                    department=self.dept, residual_likelihood=rl, residual_impact=ri, closed_on=closed)
+        year_end = self.today.replace(month=12, day=31)
+        for title, metric, target, unit in (('[예시] 고객 불량 PPM 50 이하', 'PPM', 50, ''), ('[예시] 품질 교육 이수율 95% 이상', 'MANUAL', 95, '%')):
+            if not QualityObjective.objects.filter(title=title).exists():
+                obj = QualityObjective.objects.create(year=self.today.year, title=title, department=self.dept, metric=metric, direction='GE',
+                                                      target=D(target), unit=unit, plan='월별 점검, 미달 시 원인 분석·조치', owner=self.u['lead'],
+                                                      due_date=year_end)
+                if metric == 'MANUAL':
+                    for k, actual in ((2, 88), (1, 92)):
+                        ObjectiveResult.objects.create(objective=obj, month=add_months(self.today, -k), actual=D(actual), note='[예시]')
+        for char, act, done, new in (('홀 직경', '금형 펀치 교체 주기 단축(5만 → 3만 타)', None, (None, None, None)),
+                                     ('전장', '용접 지그 위치 센서 추가', d(-5), (9, 2, 3))):
+            line = ControlPlanLine.objects.filter(plan__item__code__startswith='EX-', characteristic=char).first()
+            if line and not line.actions.exists():
+                FmeaAction.objects.create(line=line, action=act, owner=self.u['engineer'], due_date=d(20 if not done else -10), done_on=done,
+                                          new_severity=new[0], new_occurrence=new[1], new_detection=new[2])
+        ck, new = AuditChecklist.objects.get_or_create(name='EX LPA 프레스 공정', defaults={'standard': 'LPA'})
+        if new:
+            for clause, req in (('1', '작업표준서가 현장에 비치되어 있다'), ('2', '초품 검사 기록이 있다'), ('3', '부적합품이 격리 구역에 있다')):
+                AuditItem.objects.create(checklist=ck, clause=clause, requirement=req)
+        if not LpaAudit.objects.filter(checklist=ck).exists():
+            for layer, who, ago, ng in ((1, 'inspector', 2, '3'), (2, 'lead', 10, None)):
+                a = LpaAudit.objects.create(layer=layer, process=self.p['EX-P10'], checklist=ck, auditor=self.u[who], audited_on=d(-ago))
+                for r in a.results.select_related('item'):
+                    r.ok = r.item.clause != ng
+                    r.action = '' if r.ok else '격리 표지 누락, 즉시 부착'
+                    r.save()
+        for no, item, reason, desc, sign in (('EX-ECO-001', self.f300, '고객 도면 변경', '[예시] 레일 길이 공차 ±0.3 → ±0.25', True),
+                                             ('EX-ECO-002', self.f310, '원가 절감', '[예시] 힌지 핀 재질 변경 검토', False)):
+            if not EngineeringChange.objects.filter(number=no).exists():
+                eco = EngineeringChange(number=no, item=item, reason=reason, description=desc, drawing_no=f'DWG-{item.code}',
+                                        effective_on=self.today if sign else None)
+                if sign:
+                    eco.approved_by, eco.approved_at = self.u['lead'], self.now
+                eco.save()
 
     # ---------- 연차·급여(첫 시스템 관리자 본인 몫, 실제 기록이 하나라도 있으면 건너뜀) ----------
     def personal(self):

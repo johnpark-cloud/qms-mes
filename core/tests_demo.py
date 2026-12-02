@@ -15,7 +15,23 @@ COVERED = [
     'qms.CustomerClaim', 'qms.CustomerRule', 'qms.Scar', 'qms.PpapSubmission', 'qms.PpapElement', 'qms.InspectionSpec',
     'qms.Characteristic', 'qms.ControlPlan', 'qms.ControlPlanLine', 'qms.Memo',
     'personal.LeaveProfile', 'personal.LeaveUse', 'personal.Payslip',
+    # 메뉴에 없는 하위 기록
+    'core.DefectEntry', 'qms.LpaResult', 'qms.Clause', 'qms.FormRecord', 'qms.DocumentRead', 'qms.ObjectiveResult',
+    'qms.ManagementReviewAction',
 ]
+NO_DEMO = {'qms.exceltemplate', 'core.moduleswitch', 'auth.user'}  # 양식 파일·설정·보안 화면
+
+
+def nav_models():
+    """메뉴의 관리 목록 화면(admin:<앱>_<모델>_changelist)이 가리키는 모델."""
+    from core.nav import NAV
+    out = set()
+    for _, items in NAV:
+        for _, url, _ in items:
+            if url.startswith('admin:') and url.endswith('_changelist'):
+                app, _, model = url[6:-11].partition('_')
+                out.add(f'{app}.{model}')
+    return out - NO_DEMO
 
 
 def counts():
@@ -29,6 +45,8 @@ class DemoDataTest(TestCase):
         first = counts()
         for label in COVERED:
             self.assertGreaterEqual(first[label], 1, label)
+        empty = sorted(m for m in nav_models() if not apps.get_model(m).objects.exists())
+        self.assertEqual(empty, [], '예시 데이터가 없는 메뉴')
         self.assertGreaterEqual(first['core.Hold'], 3)
         self.assertTrue(get_user_model().objects.get(username='ex_lead').has_usable_password() is False)
         call_command('demo_data', stdout=StringIO())
