@@ -27,7 +27,8 @@ function Err({ e }: { e: unknown }) {
 interface KpiRow { month: string; shipped: number | null; claims: number; ppm: number | null; fpy: number | null; d3_on_time: number | null; otd: number | null; copq: number | null }
 interface Pareto { defect_type: string; n: number; qty: number | null; share: number; cum: number }
 interface Yield { process: string; n: number; input: number | null; good: number | null; defect: number | null; yield: number | null }
-interface KpiData { months: number; show: { quality: boolean; yield: boolean }; rows: KpiRow[]; pareto: Pareto[]; yields: Yield[] }
+interface Cost { month: string; prevention: number; appraisal: number; internal_nc: number; internal: number; claim: number; freight: number; external: number; total: number; failure_share: number | null }
+interface KpiData { months: number; show: { quality: boolean; yield: boolean }; rows: KpiRow[]; costs: Cost[]; pareto: Pareto[]; yields: Yield[] }
 
 export function Kpi() {
   const [months, setMonths] = useMonths()
@@ -65,6 +66,18 @@ export function Kpi() {
           )}
           <h2>월별 추이</h2>
           <Table rowKey="month" size="small" columns={cols} dataSource={d.rows} pagination={false} scroll={{ x: true }} />
+          <h2>품질비용(COPQ) <small>예방·평가·실패, 내부 실패에 부적합 실패비용 포함 · 「품질비용(COPQ)」 탭에서 적음</small></h2>
+          <Table rowKey="month" size="small" pagination={false} dataSource={d.costs} scroll={{ x: true }} columns={[
+            { title: '월', dataIndex: 'month' },
+            { title: '예방', dataIndex: 'prevention', align: 'right', render: (v) => n(v, 0) },
+            { title: '평가', dataIndex: 'appraisal', align: 'right', render: (v) => n(v, 0) },
+            { title: '내부 실패', dataIndex: 'internal', align: 'right', render: (v, r) => <span title={`부적합 ${n(r.internal_nc, 0)}원 포함`}>{n(v, 0)}</span> },
+            { title: '클레임 보상', dataIndex: 'claim', align: 'right', render: (v) => n(v, 0) },
+            { title: '특별 운송', dataIndex: 'freight', align: 'right', render: (v) => n(v, 0) },
+            { title: '외부 실패 계', dataIndex: 'external', align: 'right', render: (v) => n(v, 0) },
+            { title: '합계(원)', dataIndex: 'total', align: 'right', render: (v) => <b>{n(v, 0)}</b> },
+            { title: '실패 비율(%)', dataIndex: 'failure_share', align: 'right', render: (v) => n(v) },
+          ]} />
           <h2>부적합 유형 파레토 <small>기간 전체</small></h2>
           <Table rowKey="defect_type" size="small" pagination={false} dataSource={d.pareto} scroll={{ x: true }} columns={[
             { title: '부적합 유형', dataIndex: 'defect_type' },

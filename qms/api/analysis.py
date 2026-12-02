@@ -34,11 +34,13 @@ class KpiView(APIView):
         rows = [{'month': r['month'].strftime('%Y-%m'), 'shipped': _num(r['shipped']), 'claims': r['claims'], 'ppm': r['ppm'],
                  'fpy': r['fpy'], 'd3_on_time': r['d3_on_time'], 'otd': r['otd'], 'copq': _num(r['copq'])}
                 for r in kpi.monthly(months)] if show['quality'] else []
+        costs = [{k: (v.strftime('%Y-%m') if k == 'month' else v if k == 'failure_share' else _num(v)) for k, v in r.items()}
+                 for r in kpi.quality_costs(months)] if show['quality'] else []
         pareto = [{'defect_type': p['defect_type'], 'n': p['n'], 'qty': _num(p['qty']), 'share': p['share'], 'cum': p['cum']}
                   for p in kpi.pareto(months)] if show['quality'] else []
         yields = [{**y, 'input': _num(y['input']), 'good': _num(y['good']), 'defect': _num(y['defect'])}
                   for y in kpi.process_yield(months)] if show['yield'] else []
-        return Response({'months': months, 'show': show, 'rows': rows, 'pareto': pareto, 'yields': yields})
+        return Response({'months': months, 'show': show, 'rows': rows, 'costs': costs, 'pareto': pareto, 'yields': yields})
 
 
 class SuppliersView(APIView):

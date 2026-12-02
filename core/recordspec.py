@@ -747,6 +747,18 @@ SPECS = {
         order=('-order__ordered_on', 'order', 'line_no'),
         edit=('qty', 'unit_price', 'due_on'),
         create=('order', 'item', 'qty', 'unit_price', 'due_on')),
+    'qms.qualitycost': Spec(
+        sections=(('비용', ('occurred_on', 'kind', 'amount', 'description')),
+                  ('연결', ('claim', 'shipment'))),
+        fields=('occurred_on', 'kind', 'amount', 'description', 'claim', 'shipment'),
+        columns=('occurred_on', 'kind', 'amount', 'description', 'claim'),
+        search=('description', 'claim__number'),
+        order=('-occurred_on', '-pk'),
+        tabs=(('prevention', '예방·평가', lambda qs: qs.filter(kind__in=('PREVENTION', 'APPRAISAL'))),
+              ('internal', '내부 실패', lambda qs: qs.filter(kind='INTERNAL')),
+              ('external', '외부 실패', lambda qs: qs.filter(kind__in=('CLAIM', 'FREIGHT', 'EXTERNAL')))),
+        edit=('occurred_on', 'kind', 'amount', 'description', 'claim', 'shipment'),
+        create=('occurred_on', 'kind', 'amount', 'description', 'claim')),  # 출하는 유일 키가 없어 만든 뒤 고친다(들여오기 대상)
     'qms.customersatisfaction': Spec(
         sections=(('평가', ('partner', 'surveyed_on', 'source', 'score')),
                   ('세부 점수', ('quality', 'delivery', 'response')),

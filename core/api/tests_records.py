@@ -106,6 +106,8 @@ class RecordsApiTest(TestCase):
         from core.models import Partner
         from qms.models import CustomerSatisfaction
         CustomerSatisfaction.objects.create(partner=Partner.objects.create(code='CS', name='고객C', is_customer=True), surveyed_on=today, source='SURVEY', score=85)
+        from qms.models import QualityCost
+        QualityCost.objects.create(kind='FREIGHT', amount=300000, description='긴급 항공 운송')
         from core.models import SalesOrder, SalesOrderLine
         so = SalesOrder.objects.create(customer=Partner.objects.get(code='CS'))
         SalesOrderLine.objects.create(order=so, item=self.lot.item, qty=10, requested_on=today)

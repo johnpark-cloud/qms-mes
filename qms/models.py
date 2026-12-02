@@ -1877,6 +1877,40 @@ class ObjectiveResult(models.Model):
         super().save(*args, **kwargs)
 
 
+class QualityCost(models.Model):
+    """품질비용(COPQ) 한 건. 예방·평가·실패(PAF)로 나눠 월별로 모은다(qms/kpi.py quality_costs).
+    부적합 기록의 실패비용은 내부 실패에 자동으로 더하므로 여기에 다시 적지 않는다."""
+    PREVENTION, APPRAISAL, INTERNAL, CLAIM, FREIGHT, EXTERNAL = 'PREVENTION', 'APPRAISAL', 'INTERNAL', 'CLAIM', 'FREIGHT', 'EXTERNAL'
+    KINDS = [(PREVENTION, '예방(교육·품질계획·FMEA)'), (APPRAISAL, '평가(검사·시험·교정)'),
+             (INTERNAL, '내부 실패(부적합 외 폐기·재작업·선별)'), (CLAIM, '외부 실패: 클레임 보상·반품'),
+             (FREIGHT, '외부 실패: 특별 운송'), (EXTERNAL, '외부 실패: 기타')]
+
+    occurred_on = models.DateField('발생일', default=timezone.localdate)
+    kind = models.CharField('구분', max_length=12, choices=KINDS)
+    amount = models.DecimalField('금액(원)', max_digits=14, decimal_places=0)
+    description = models.CharField('내용', max_length=200)
+    claim = models.ForeignKey('CustomerClaim', on_delete=models.PROTECT, null=True, blank=True, related_name='costs',
+                              verbose_name='고객 클레임')
+    shipment = models.ForeignKey('core.Shipment', on_delete=models.PROTECT, null=True, blank=True, related_name='+',
+                                 verbose_name='출하', help_text='특별 운송이면 그 출하')
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '품질비용(COPQ)'
+        ordering = ['-occurred_on', '-pk']
+
+    def __str__(self):
+        return f'{self.occurred_on} · {self.get_kind_display()} · {self.amount:,.0f}원'
+
+    def clean(self):
+        if self.amount is not None and self.amount <= 0:
+            raise ValidationError({'amount': '금액은 0보다 커야 합니다.'})
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        super().save(*args, **kwargs)
+
+
 # ---------- 교육·역량 (ISO 9001 7.2, IATF 16949 7.2.1~7.2.4) ----------
 
 class Training(models.Model):

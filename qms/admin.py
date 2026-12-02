@@ -21,7 +21,7 @@ from core.rules import child_editable
 from .models import (AuditChecklist, AuditFinding, AuditItem, Capa, Certificate, ChangeRequest, Characteristic, Clause, ClauseDocument, ControlPlan,
                      ControlPlanLine, FmeaAction, CustomerClaim, CustomerRule, Document, DocumentDistribution, DocumentForm, DocumentRevision, FormRecord, Evidence, ExcelTemplate, Gauge,
                      GaugeCalibration, MsaStudy,
-                     Inspection, InspectionSpec, InternalAudit, LpaAudit, LpaResult, ManagementReview, ManagementReviewAction, Measurement, Memo, MemoPhoto, PpapElement, PpapSubmission, ObjectiveResult, Qualification, QualityObjective, RetentionRule, Risk, Scar, Standard,
+                     Inspection, InspectionSpec, InternalAudit, LpaAudit, LpaResult, ManagementReview, ManagementReviewAction, Measurement, Memo, MemoPhoto, PpapElement, PpapSubmission, ObjectiveResult, Qualification, QualityCost, QualityObjective, RetentionRule, Risk, Scar, Standard,
                      Competency, CustomerSatisfaction, Training, TrainingAttendance)
 from .rules import NotApproved, make_specs_from_plan, new_spec_revision
 from .similar import similar_html
@@ -422,6 +422,14 @@ class QualityObjectiveAdmin(BaseAdmin):
     list_display = ['year', 'title', 'department', 'metric', 'target', 'unit', 'owner', 'due_date']
     list_filter = ['year', 'metric']
     search_fields = ['title', 'plan']
+
+
+@admin.register(QualityCost)
+class QualityCostAdmin(BaseAdmin):
+    list_display = ['occurred_on', 'kind', 'amount', 'description', 'claim']
+    list_filter = ['kind', 'occurred_on']
+    search_fields = ['description']
+    date_hierarchy = 'occurred_on'
 
 
 @admin.register(ObjectiveResult)

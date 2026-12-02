@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from core.models import Lot, Nonconformance, Partner, Shipment, WorkResult, is_approver
 
-from .models import CustomerClaim, CustomerSatisfaction, Inspection, InspectionSpec, Scar
+from .models import CustomerClaim, CustomerSatisfaction, Inspection, InspectionSpec, QualityCost, Scar
 
 # 부서 = 역할 그룹 묶음. 부서를 늘릴 때 여기에 그룹을 더한다(예: '생산': ('생산팀',)).
 DEPARTMENTS = {'품질': ('품질엔지니어', '품질팀장', '검사원')}
@@ -94,6 +94,25 @@ def monthly(months=6, today=None):
             'd3_on_time': 100 * sum(on_time) / len(on_time) if on_time else None,
             'otd': otd(ships)[0],
         })
+    return rows
+
+
+def quality_costs(months=6, today=None):
+    """월별 품질비용(PAF). 내부 실패 = 부적합 실패비용 + 기타 내부 실패. 실패비용 비율 = 실패 ÷ 합계(%)."""
+    starts = month_starts(months, today)
+    rows = []
+    for i, start in enumerate(starts):
+        end = starts[i + 1] if i + 1 < len(starts) else (start + datetime.timedelta(days=32)).replace(day=1)
+        by = dict(QualityCost.objects.filter(occurred_on__gte=start, occurred_on__lt=end).values_list('kind').annotate(s=Sum('amount')))
+        g = lambda k: by.get(k) or Decimal(0)
+        nc = Nonconformance.objects.filter(detected_at__gte=_aware(start), detected_at__lt=_aware(end)).aggregate(s=Sum('cost'))['s'] or Decimal(0)
+        internal = nc + g(QualityCost.INTERNAL)
+        external = g(QualityCost.CLAIM) + g(QualityCost.FREIGHT) + g(QualityCost.EXTERNAL)
+        total = g(QualityCost.PREVENTION) + g(QualityCost.APPRAISAL) + internal + external
+        rows.append({'month': start, 'prevention': g(QualityCost.PREVENTION), 'appraisal': g(QualityCost.APPRAISAL),
+                     'internal_nc': nc, 'internal': internal, 'claim': g(QualityCost.CLAIM), 'freight': g(QualityCost.FREIGHT),
+                     'external': external, 'total': total,
+                     'failure_share': float(internal + external) / float(total) * 100 if total else None})
     return rows
 
 

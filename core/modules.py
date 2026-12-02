@@ -43,7 +43,7 @@ MODULES = {
     'qms_document': Module('문서 관리', ('qms.document', 'qms.documentform', 'qms.formrecord', 'qms.documentrevision',
                                        'qms.documentread', 'qms.documentdistribution', 'qms.retentionrule'),
                            ('documents/', 'api/qms/documents/', 'api/qms/forms/', 'api/qms/formrecords/')),
-    'qms_kpi': Module('품질 KPI', (), ('kpi/', 'api/qms/kpi/')),
+    'qms_kpi': Module('품질 KPI', ('qms.qualitycost',), ('kpi/', 'api/qms/kpi/')),
     'qms_review': Module('경영검토·리스크', ('qms.managementreview', 'qms.managementreviewaction', 'qms.risk',
                                                  'qms.qualityobjective', 'qms.objectiveresult')),
     'qms_training': Module('교육·역량', ('qms.training', 'qms.trainingattendance', 'qms.competency'),

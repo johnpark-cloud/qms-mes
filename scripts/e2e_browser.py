@@ -1275,6 +1275,17 @@ try:
             ok, page_err = False, str(e)[:120]
         check('LPA: 감사 기록 질문별 결과', ok, page.url if ok else page_err)
 
+        # 품질비용(K3): 특별 운송 비용 → 품질 KPI 화면 COPQ 표
+        manage('shell', '-c', "from qms.models import QualityCost; QualityCost.objects.create(kind='FREIGHT', amount=123456, description='E2E 긴급 항공')")
+        try:
+            page.goto('/app/kpi')
+            page.get_by_text('품질비용(COPQ)', exact=False).first.wait_for(timeout=5000)
+            page.get_by_text('123,456', exact=False).first.wait_for(timeout=5000)
+            ok, page_err = True, ''
+        except Exception as e:
+            ok, page_err = False, str(e)[:120]
+        check('품질비용: KPI 화면 COPQ 표', ok, page.url if ok else page_err)
+
         # 사용자·조직도(W5·P4): 새 부서(오른쪽 창) → 새 사용자 → 관리자 비밀번호 확인 → 조직도 상자에 나타남
         try:
             page.goto('/app/users')

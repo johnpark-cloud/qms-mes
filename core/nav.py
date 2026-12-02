@@ -86,7 +86,7 @@ SUB = {'생산실적': '작업지시', '불량 유형별 수량': '작업지시'
        '고객사별 8D 기한': '고객 클레임(8D)', '공급자 시정조치(SCAR)': '공급자 평가',
        '채번 코드값': '채번 규칙', '보전 이력': '설비·예방보전', '비가동': '설비·예방보전',
        '문서 관리': '문서 체계', '양식': '문서 체계', '문서 배포': '문서 체계', '기록 보존 기간': '문서 체계',
-       '수주 품목': '수주', '발주 품목': '발주', '교육 이력': '역량 매트릭스', '역량 평가': '역량 매트릭스', '고객 만족도': '고객 평가',
+       '수주 품목': '수주', '발주 품목': '발주', '교육 이력': '역량 매트릭스', '역량 평가': '역량 매트릭스', '고객 만족도': '고객 평가', '품질비용(COPQ)': '품질 KPI',
        '설계변경(ECO)': '변경점 관리(4M)', 'FMEA 조치': '관리계획서', 'LPA(계층 감사)': '심사 관리'}
 
 NAV = [
@@ -145,6 +145,7 @@ NAV = [
                   ('공급자 시정조치(SCAR)', 'admin:qms_scar_changelist', 'qms.view_scar'),
                   ('PPAP', 'admin:qms_ppapsubmission_changelist', 'qms.view_ppapsubmission')]),
     ('분석 및 보고서', [('품질 KPI', 'kpi', 'qms.view_customerclaim'),
+                  ('품질비용(COPQ)', 'admin:qms_qualitycost_changelist', 'qms.view_qualitycost'),
                   ('경영검토', 'admin:qms_managementreview_changelist', 'qms.view_managementreview'),
                   ('리스크·기회 등록부', 'admin:qms_risk_changelist', 'qms.view_risk'),
                   ('품질목표', 'admin:qms_qualityobjective_changelist', 'qms.view_qualityobjective'),
