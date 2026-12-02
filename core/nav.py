@@ -15,7 +15,7 @@ APP_PAGES = {'/admin/core/item/': '/app/items', '/admin/core/process/': '/app/pr
              # 옛 서버 화면 → 같은 일을 하는 새 화면 (옛 주소는 새 화면으로 넘어간다)
              '/todo/': '/app/todo', '/overview/': '/app/overview', '/inspect/': '/app/inspect', '/ledger/': '/app/ledger', '/documents/': '/app/documents', '/import/': '/app/import',
              '/trace/': '/app/trace', '/memo/inbox/': '/app/memos', '/nc/new/': '/app/nc-new',
-             '/kpi/': '/app/kpi', '/suppliers/': '/app/suppliers', '/audit-pack/': '/app/audit-pack', '/clauses/': '/app/clauses', '/skills/': '/app/skills', '/customers/': '/app/customers',
+             '/kpi/': '/app/kpi', '/suppliers/': '/app/suppliers', '/audit-pack/': '/app/audit-pack', '/clauses/': '/app/clauses', '/skills/': '/app/skills', '/customers/': '/app/customers', '/inventory/': '/app/inventory',
              '/memo/new/': '/app/memos', '/admin/core/moduleswitch/': '/app/modules',
              '/admin/auth/user/': '/app/users'}
 
@@ -86,7 +86,7 @@ SUB = {'생산실적': '작업지시', '불량 유형별 수량': '작업지시'
        '고객사별 8D 기한': '고객 클레임(8D)', '공급자 시정조치(SCAR)': '공급자 평가',
        '채번 코드값': '채번 규칙', '보전 이력': '설비·예방보전', '비가동': '설비·예방보전',
        '문서 관리': '문서 체계', '양식': '문서 체계', '문서 배포': '문서 체계', '기록 보존 기간': '문서 체계',
-       '수주 품목': '수주', '발주 품목': '발주', '교육 이력': '역량 매트릭스', '역량 평가': '역량 매트릭스', '고객 만족도': '고객 평가', '품질비용(COPQ)': '품질 KPI',
+       '수주 품목': '수주', '발주 품목': '발주', '재고 조정': '재고 현황', '교육 이력': '역량 매트릭스', '역량 평가': '역량 매트릭스', '고객 만족도': '고객 평가', '품질비용(COPQ)': '품질 KPI',
        '설계변경(ECO)': '변경점 관리(4M)', 'FMEA 조치': '관리계획서', 'LPA(계층 감사)': '심사 관리'}
 
 NAV = [
@@ -97,7 +97,9 @@ NAV = [
     ('영업·구매 (ERP)', [('수주', 'admin:core_salesorder_changelist', 'core.view_salesorder'),
                     ('수주 품목', 'admin:core_salesorderline_changelist', 'core.view_salesorderline'),
                     ('발주', 'admin:core_purchaseorder_changelist', 'core.view_purchaseorder'),
-                    ('발주 품목', 'admin:core_purchaseorderline_changelist', 'core.view_purchaseorderline')]),
+                    ('발주 품목', 'admin:core_purchaseorderline_changelist', 'core.view_purchaseorderline'),
+                    ('재고 현황', 'inventory', 'core.view_lot'),
+                    ('재고 조정', 'admin:core_stockadjustment_changelist', 'core.view_stockadjustment')]),
     ('생산관리 (MES)', [('작업지시', 'admin:core_workorder_changelist', 'core.view_workorder'),
                    ('생산실적', 'admin:core_workresult_changelist', 'core.view_workresult'),
                    ('불량 유형별 수량', 'admin:core_defectentry_changelist', 'core.view_defectentry'),

@@ -114,6 +114,8 @@ class RecordsApiTest(TestCase):
         from core.models import PurchaseOrder, PurchaseOrderLine
         po = PurchaseOrder.objects.create(supplier=Partner.objects.create(code='SV', name='공급V', is_supplier=True))
         PurchaseOrderLine.objects.create(order=po, item=self.lot.item, qty=10, due_on=today)
+        from core.models import StockAdjustment
+        StockAdjustment.objects.create(lot=self.lot, qty=-1, reason='SCRAP')
         from qms.models import DocumentForm, FormRecord
         f = DocumentForm.objects.create(document=self.doc, code='QP-01-01', name='검사 의뢰서', direction=DocumentForm.IN)
         FormRecord.objects.create(form=f, author=self.root)

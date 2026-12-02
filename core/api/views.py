@@ -227,3 +227,16 @@ class RelationsView(APIView):
         if group is None:
             raise PermissionDenied
         return Response({**group, 'page': page, 'pages': relations.pages(group['count'])})
+
+
+class InventoryView(APIView):
+    """ERP I3 재고 현황: 품목별 잔량·보류·가용과 LOT별 잔량(core/inventory.py)."""
+    schema = None
+
+    def get(self, request):
+        require_perm(request.user, 'core.view_lot')
+        from core.inventory import stock
+        num = lambda d: float(d)
+        rows = [{**r, 'on_hand': num(r['on_hand']), 'held': num(r['held']), 'available': num(r['available']),
+                 'lot_rows': [{**l, 'on_hand': num(l['on_hand'])} for l in r['lot_rows']]} for r in stock()]
+        return Response({'rows': rows})

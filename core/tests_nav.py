@@ -36,6 +36,7 @@ class NavTreeTest(TestCase):
         self.assertEqual(items['수주 품목']['parent'], '수주')
         self.assertEqual(items['품질비용(COPQ)']['parent'], '품질 KPI')
         self.assertEqual(items['발주 품목']['parent'], '발주')
+        self.assertEqual(items['재고 조정']['parent'], '재고 현황')
         self.assertEqual(items['비가동']['parent'], '설비·예방보전')
         self.assertEqual(items['불량 유형별 수량']['parent'], '작업지시')
         self.assertEqual(items['설계변경(ECO)']['parent'], '변경점 관리(4M)')

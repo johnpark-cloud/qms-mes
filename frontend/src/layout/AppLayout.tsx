@@ -18,6 +18,7 @@ const ROUTE_MODULE: Record<string, string> = {
   clauses: 'qms_audit',
   skills: 'qms_training',
   customers: 'qms_customer',
+  inventory: 'erp',
   'customer-rules': 'qms_claim',
 }
 

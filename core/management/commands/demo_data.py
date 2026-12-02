@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from core.models import (BomLine, CodeValue, DefectEntry, Department, Downtime, EngineeringChange, Equipment, FieldDef, ImportProfile,
                          Item, Lot, LotLink, Nonconformance, NumberRule, Partner, PmRecord, Process, Project, PurchaseOrder,
-                         PurchaseOrderLine, RoutingStep, SalesOrder, SalesOrderLine, Shipment, WorkOrder, WorkResult)
+                         PurchaseOrderLine, RoutingStep, SalesOrder, SalesOrderLine, Shipment, StockAdjustment, WorkOrder, WorkResult)
 from qms.models import (AuditChecklist, AuditFinding, AuditItem, Capa, Characteristic, ChangeRequest, ControlPlan,
                         ControlPlanLine, CustomerClaim, CustomerRule, Document, DocumentRevision, Evidence, Gauge, GaugeCalibration,
                         InternalAudit, Inspection, InspectionSpec, Memo, PpapSubmission, Qualification, Scar, add_months)
@@ -464,6 +464,9 @@ class Command(BaseCommand):
             if not PurchaseOrder.objects.filter(number=no).exists():
                 po = PurchaseOrder.objects.create(number=no, supplier=sup, buyer=self.u['lead'], ordered_on=d(-14))
                 PurchaseOrderLine.objects.create(order=po, item=self.r100, qty=D(qty), unit_price=D(1800), due_on=d(due))  # 두 번째는 납기 지남
+        raw = Lot.objects.filter(number='EX-L-R100-01').first()
+        if raw and not raw.adjustments.exists() and raw.on_hand >= 20:
+            StockAdjustment.objects.create(lot=raw, qty=D(-20), reason='SCRAP', note='보관 중 녹 발생분 폐기')
         wr = WorkResult.objects.filter(lot__number='EX-L-F300-02', step=self.step['EX-F300', 10]).first()
         if wr and not wr.defects.exists():
             for kind, qty in (('찍힘', 6), ('버(burr)', 4)):  # 불량 10개를 유형별로

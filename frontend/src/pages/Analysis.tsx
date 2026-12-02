@@ -269,3 +269,44 @@ export function Spc() {
     </>
   )
 }
+
+interface StockLot { id: number; number: string; on_hand: number; on_hold: boolean; created_at: string }
+interface StockRow { id: number; code: string; name: string; type: string; lots: number; on_hand: number; held: number; available: number; short: number; lot_rows: StockLot[] }
+
+export function Inventory() {
+  const q = useQuery({ queryKey: ['inventory'], queryFn: () => api<{ rows: StockRow[] }>('/api/core/inventory/') })
+  return (
+    <>
+      <h1 className="page-title">재고 현황</h1>
+      <Space style={{ marginBottom: 16 }} wrap>
+        <Link to="/r/core/stockadjustment/new"><Button type="primary">재고 조정 등록</Button></Link>
+        <Link to="/r/core/stockadjustment"><Button>재고 조정 목록</Button></Link>
+        <Link to="/r/core/lot?tab=hold"><Button>보류 LOT</Button></Link>
+      </Space>
+      <Err e={q.error} />
+      <Table rowKey="id" size="small" loading={q.isLoading} pagination={false} dataSource={q.data?.rows} scroll={{ x: true }}
+        expandable={{ expandedRowRender: (r) => (
+          <Table rowKey="id" size="small" pagination={false} dataSource={r.lot_rows} columns={[
+            { title: 'LOT', dataIndex: 'number', render: (v, l) => <Link to={`/r/core/lot/${l.id}`}>{v}</Link> },
+            { title: '잔량', dataIndex: 'on_hand', align: 'right', render: (v) => v < 0 ? <Tag color="error">{n(v, 3)}</Tag> : n(v, 3) },
+            { title: '상태', dataIndex: 'on_hold', render: (v) => v ? <Tag color="warning">보류</Tag> : '' },
+            { title: '입고·생성', dataIndex: 'created_at', render: (v) => v?.slice(0, 10) },
+          ]} />
+        ) }}
+        columns={[
+          { title: '품번', dataIndex: 'code' },
+          { title: '품명', dataIndex: 'name' },
+          { title: '구분', dataIndex: 'type' },
+          { title: 'LOT', dataIndex: 'lots', align: 'right' },
+          { title: '재고', dataIndex: 'on_hand', align: 'right', render: (v) => n(v, 3) },
+          { title: '보류', dataIndex: 'held', align: 'right', render: (v) => v ? <Tag color="warning">{n(v, 3)}</Tag> : 0 },
+          { title: '가용', dataIndex: 'available', align: 'right', render: (v) => <b>{n(v, 3)}</b> },
+          { title: '재고 부족 LOT', dataIndex: 'short', align: 'right', render: (v) => v ? <Tag color="error" title="투입·출하가 LOT 수량보다 많음">{v}</Tag> : '' },
+        ]} />
+      <p style={{ marginTop: 8, color: 'var(--sapContent_LabelColor, #556b82)' }}>
+        LOT 잔량 = LOT 수량 − 투입(계보) − 출하 + 재고 조정. 잔량 0인 LOT은 숨깁니다. 보류 LOT 잔량은 가용에서 뺍니다.
+        재고 부족(빨간 표시)은 투입·출하가 LOT 수량보다 많다는 경고이며 막지는 않습니다. 실사 차이·폐기·반품은 「재고 조정」으로 맞춥니다.
+      </p>
+    </>
+  )
+}

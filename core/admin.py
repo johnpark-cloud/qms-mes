@@ -14,7 +14,7 @@ from simple_history.admin import SimpleHistoryAdmin
 
 from .models import (Attachment, BomLine, CodeValue, DefectEntry, Department, Downtime, EngineeringChange, Equipment, FieldDef, Hold, ImportProfile, Item, Lot, LotLink, Nonconformance,
                      ModuleSwitch, NonconformancePhoto, NumberRule, Partner, PartnerCertificate, PmRecord, Process, Project, RevisionLog, RoutingStep,
-                     PurchaseOrder, PurchaseOrderLine, SalesOrder, SalesOrderLine, Shipment, WorkOrder, WorkResult)
+                     PurchaseOrder, PurchaseOrderLine, SalesOrder, SalesOrderLine, Shipment, StockAdjustment, WorkOrder, WorkResult)
 from .records import blockers, can_edit_locked, delete_record, is_locked
 from .recordspec import url_for
 from .rules import LOCKED_MSG, begin_edit, child_editable, finish_edit, missing_message, nc_locked_fields, sign_disposition
@@ -751,6 +751,13 @@ class PurchaseOrderLineAdmin(BaseAdmin):
     list_display = ['order', 'line_no', 'item', 'qty', 'due_on']
     search_fields = ['order__number', 'item__code', 'item__name']
     autocomplete_fields = ['order', 'item']
+
+
+@admin.register(StockAdjustment)
+class StockAdjustmentAdmin(BaseAdmin):
+    list_display = ['lot', 'reason', 'qty', 'adjusted_at', 'note']
+    search_fields = ['lot__number', 'lot__item__code', 'note']
+    autocomplete_fields = ['lot']
 
 
 @admin.register(RevisionLog)

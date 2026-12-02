@@ -616,6 +616,12 @@ class Lot(models.Model):
         """이 LOT의 가장 최근 검사(itype: INCOMING·PROCESS·OUTGOING). 없으면 None."""
         return self.inspections.filter(spec__inspection_type=itype).select_related('spec', 'inspector').order_by('-inspected_at', '-pk').first()
 
+    @property
+    def on_hand(self):
+        """재고 잔량 = 수량 − 투입(계보) − 출하 + 재고 조정. 투입·출하가 넘쳐도 막지 않고 음수로 보인다(재고 현황 경고)."""
+        total = lambda qs: qs.aggregate(s=models.Sum('qty'))['s'] or 0
+        return self.qty - total(self.child_links) - total(self.shipments) + total(self.adjustments)
+
     def assert_usable(self, action):
         causes = sorted({h.nonconformance.number for h in self.holds.filter(released_at__isnull=True).select_related('nonconformance')})
         if causes:
@@ -960,6 +966,36 @@ class Shipment(models.Model):
             self.customer = self.partner.name
         if not self.customer:
             raise ValidationError({'customer': '고객사를 넣거나 거래처·수주 품목을 고르세요.'})
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        super().save(*args, **kwargs)
+
+
+class StockAdjustment(models.Model):
+    """재고 조정(ERP I3): 실사 차이·폐기·반품 등으로 LOT 잔량을 더하거나 뺀다. 보류 LOT도 폐기·반품은 된다."""
+    REASONS = [('COUNT', '실사 차이'), ('SCRAP', '폐기'), ('RETURN', '반품'), ('OTHER', '기타')]
+    lot = models.ForeignKey(Lot, on_delete=models.PROTECT, related_name='adjustments', verbose_name='LOT')
+    qty = models.DecimalField('조정 수량', max_digits=12, decimal_places=3, help_text='늘리면 +, 줄이면 − (예: 폐기 −5)')
+    reason = models.CharField('사유', max_length=10, choices=REASONS)
+    note = models.CharField('비고', max_length=200, blank=True)
+    adjusted_at = models.DateTimeField('조정 일시', default=timezone.now)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '재고 조정'
+        ordering = ['-adjusted_at', '-pk']
+
+    def __str__(self):
+        return f'{self.lot} {self.get_reason_display()} {self.qty:+}'
+
+    def clean(self):
+        if self.qty == 0:
+            raise ValidationError({'qty': '조정 수량은 0이 아니어야 합니다.'})
+        if self.lot_id and self.qty is not None:
+            left = self.lot.on_hand - (StockAdjustment.objects.get(pk=self.pk).qty if self.pk else 0)
+            if left + self.qty < 0:
+                raise ValidationError({'qty': f'조정하면 {self.lot} 잔량이 0보다 작아집니다(지금 잔량 {left:g}).'})
 
     def save(self, *args, **kwargs):
         self.clean()

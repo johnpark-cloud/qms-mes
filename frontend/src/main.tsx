@@ -10,7 +10,7 @@ import './app.css'
 import type { GridColumn } from './components/EditGrid'
 import AppLayout from './layout/AppLayout'
 import AuditLog from './pages/AuditLog'
-import { Customers, Kpi, Spc, Suppliers } from './pages/Analysis'
+import { Customers, Inventory, Kpi, Spc, Suppliers } from './pages/Analysis'
 import InspectPage from './pages/inspect/InspectPage'
 import MeasurePage from './pages/inspect/MeasurePage'
 import Login from './pages/Login'
@@ -114,6 +114,7 @@ function App() {
               <Route path="kpi" element={<Kpi />} />
               <Route path="suppliers" element={<Suppliers />} />
               <Route path="customers" element={<Customers />} />
+              <Route path="inventory" element={<Inventory />} />
               <Route path="spc/:id" element={<Spc />} />
               <Route path="me" element={<MyLeavePay />} />
               <Route path="r/:app/:model" element={<RecordList />} />

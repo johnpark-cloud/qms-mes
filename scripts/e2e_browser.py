@@ -1303,6 +1303,16 @@ try:
             ok, page_err = False, str(e)[:120]
         check('SCM: 공급자 평가 납기 준수·공급자 심사 열', ok, page.url if ok else page_err)
 
+        # 재고 현황(I3): 품목별 재고 표
+        try:
+            page.goto('/app/inventory')
+            page.get_by_role('heading', name='재고 현황').wait_for(timeout=5000)
+            page.get_by_text('재고 부족 LOT', exact=False).first.wait_for(timeout=5000)
+            ok, page_err = True, ''
+        except Exception as e:
+            ok, page_err = False, str(e)[:120]
+        check('ERP: 재고 현황', ok, page.url if ok else page_err)
+
         # 사용자·조직도(W5·P4): 새 부서(오른쪽 창) → 새 사용자 → 관리자 비밀번호 확인 → 조직도 상자에 나타남
         try:
             page.goto('/app/users')
