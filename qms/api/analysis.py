@@ -8,8 +8,9 @@ from rest_framework.views import APIView
 
 from core.api.permissions import require_perm
 from core.models import Partner
+from core.relations import record_url
 from qms import kpi, spc
-from qms.models import Characteristic
+from qms.models import Characteristic, QualityObjective
 
 
 def _months(request):
@@ -40,7 +41,20 @@ class KpiView(APIView):
                   for p in kpi.pareto(months)] if show['quality'] else []
         yields = [{**y, 'input': _num(y['input']), 'good': _num(y['good']), 'defect': _num(y['defect'])}
                   for y in kpi.process_yield(months)] if show['yield'] else []
-        return Response({'months': months, 'show': show, 'rows': rows, 'costs': costs, 'pareto': pareto, 'yields': yields})
+        return Response({'months': months, 'show': show, 'rows': rows, 'costs': costs, 'pareto': pareto, 'yields': yields,
+                         'objectives': _objectives(request.user)})
+
+
+def _objectives(user):
+    """올해 품질목표(대시보드 그래프): 목표값·달성 기준·월 실적·상태. 품질목표 보기 권한이 없으면 빈 목록."""
+    if not user.has_perm('qms.view_qualityobjective'):
+        return []
+    rows = []
+    for o in QualityObjective.objects.filter(year=timezone.localdate().year).prefetch_related('results').order_by('pk'):
+        series = [{'month': r.month.strftime('%Y-%m'), 'actual': _num(r.actual)} for r in o.results.all()]
+        rows.append({'id': o.pk, 'title': o.title, 'metric': o.metric, 'target': _num(o.target), 'direction': o.direction,
+                     'unit': o.unit, 'status': o.status, 'series': series, 'url': record_url(o)})
+    return rows
 
 
 class SuppliersView(APIView):

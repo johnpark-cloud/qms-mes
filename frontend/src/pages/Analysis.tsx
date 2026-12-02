@@ -3,6 +3,7 @@ import { Alert, Button, Card, Popconfirm, Select, Space, Spin, Table, Tag, messa
 import type { ColumnsType } from 'antd/es/table'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ApiError, api } from '../api/client'
+import { KpiCharts, type Objective } from '../components/KpiCharts'
 
 /** 분석 화면: 품질 KPI(/app/kpi)·공급자 평가(/app/suppliers)·고객 평가(/app/customers)·SPC 관리도(/app/spc/:id). 계산은 서버(qms/kpi.py·spc.py) */
 
@@ -28,13 +29,12 @@ interface KpiRow { month: string; shipped: number | null; claims: number; ppm: n
 interface Pareto { defect_type: string; n: number; qty: number | null; share: number; cum: number }
 interface Yield { process: string; n: number; input: number | null; good: number | null; defect: number | null; yield: number | null }
 interface Cost { month: string; prevention: number; appraisal: number; internal_nc: number; internal: number; claim: number; freight: number; external: number; total: number; failure_share: number | null }
-interface KpiData { months: number; show: { quality: boolean; yield: boolean }; rows: KpiRow[]; costs: Cost[]; pareto: Pareto[]; yields: Yield[] }
+interface KpiData { months: number; show: { quality: boolean; yield: boolean }; rows: KpiRow[]; costs: Cost[]; pareto: Pareto[]; yields: Yield[]; objectives: Objective[] }
 
 export function Kpi() {
   const [months, setMonths] = useMonths()
   const q = useQuery({ queryKey: ['kpi', months], queryFn: () => api<KpiData>(`/api/qms/kpi/?months=${months}`) })
   const d = q.data
-  const cur = d?.rows[d.rows.length - 1]
   const cols: ColumnsType<KpiRow> = [
     { title: '월', dataIndex: 'month' },
     { title: '출하 수량', dataIndex: 'shipped', align: 'right', render: (v) => n(v, 0) },
@@ -56,14 +56,9 @@ export function Kpi() {
       <Err e={q.error} />
       {q.isLoading && <Spin />}
       {d && !d.show.quality && !d.show.yield && <Alert type="info" showIcon title="소속 부서의 KPI가 없습니다." />}
+      {d && <KpiCharts data={d} />}
       {d?.show.quality && (
         <>
-          {cur && (
-            <div className="hub-grid" style={{ marginBottom: 16 }}>
-              {([['고객 PPM', n(cur.ppm, 0)], ['직행률 %', n(cur.fpy)], ['8D 봉쇄 기한 준수 %', n(cur.d3_on_time)], ['실패비용 원', n(cur.copq, 0)]] as const)
-                .map(([t, v]) => <Card key={t} size="small" title={`${t} · ${cur.month}`}><span style={{ fontSize: 24 }}>{v}</span></Card>)}
-            </div>
-          )}
           <h2>월별 추이</h2>
           <Table rowKey="month" size="small" columns={cols} dataSource={d.rows} pagination={false} scroll={{ x: true }} />
           <h2>품질비용(COPQ) <small>예방·평가·실패, 내부 실패에 부적합 실패비용 포함 · 「품질비용(COPQ)」 탭에서 적음</small></h2>

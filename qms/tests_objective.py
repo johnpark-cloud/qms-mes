@@ -66,3 +66,20 @@ class QualityObjectiveTest(TestCase):
         text = review.performance(self.month, self.today)
         self.assertIn(f'품질목표({self.today.year}년): 3건 중 달성 1, 미달 1, 실적 없음 1', text)
         self.assertIn('미달: 클레임 줄이기 (목표 2건 이하, 실적 5건)', text)
+
+    def test_kpi_api_lists_this_year_objectives_for_charts(self):
+        """대시보드 그래프: 올해 품질목표마다 목표값·달성 기준·월 실적·상태를 KPI API에 싣는다. 품질목표 보기 권한이 있어야 보인다."""
+        from django.contrib.auth.models import Permission
+        o = self.objective(title='클레임 줄이기', direction=QualityObjective.LE, unit='건', target=2)
+        ObjectiveResult.objects.create(objective=o, month=self.month, actual=5)
+        self.objective(title='작년 목표', year=self.today.year - 1)
+        viewer = User.objects.create_user('v', password='pw', is_staff=True)
+        viewer.user_permissions.add(Permission.objects.get(codename='view_customerclaim'))
+        self.client.force_login(viewer)
+        self.assertEqual(self.client.get('/api/qms/kpi/').json()['objectives'], [])
+        viewer.user_permissions.add(Permission.objects.get(codename='view_qualityobjective'))
+        rows = self.client.get('/api/qms/kpi/').json()['objectives']
+        self.assertEqual([(r['title'], r['target'], r['direction'], r['unit'], r['status']) for r in rows],
+                         [('클레임 줄이기', 2.0, 'LE', '건', '미달')])
+        self.assertEqual(rows[0]['series'], [{'month': self.month.strftime('%Y-%m'), 'actual': 5.0}])
+        self.assertTrue(rows[0]['url'].startswith('/app/r/qms/qualityobjective/'))
