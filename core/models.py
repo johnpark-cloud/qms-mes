@@ -1381,6 +1381,15 @@ class SalesOrder(models.Model):
             return '생산 중'
         return '접수'
 
+    @property
+    def total_qty(self):
+        return sum((ln.qty for ln in self.lines.all()), Decimal(0))
+
+    @property
+    def due(self):
+        """가장 이른 줄 납기(약속 납기가 있으면 그것)."""
+        return min((ln.due for ln in self.lines.all()), default=None)
+
     def clean(self):
         # 새 수주만 본다: 거래가 중지돼도 이미 받은 수주의 정정·출하 기록은 막지 않는다
         if self.customer_id and (self._state.adding or lot_changed(self, 'customer_id')):
@@ -1718,3 +1727,14 @@ class ModuleSwitch(models.Model):
         self.enabled = True
         self.clean()
         return super().delete(*args, **kwargs)
+
+
+class ListColumns(models.Model):
+    """목록 열 설정: 사용자마다 기록 종류별로 보고 싶은 열과 순서. 업무 기록이 아니라 화면 설정이라 변경 이력은 두지 않는다."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='list_columns', verbose_name='사용자')
+    label = models.CharField('기록 종류', max_length=60)
+    columns = models.JSONField('열', default=list)
+
+    class Meta:
+        verbose_name = verbose_name_plural = '목록 열 설정'
+        constraints = [models.UniqueConstraint(fields=['user', 'label'], name='uniq_list_columns')]

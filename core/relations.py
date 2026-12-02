@@ -16,7 +16,7 @@ from .modules import active_set, module_of_model
 from .recordspec import label_of, url_for
 
 APPS = ('core', 'qms')
-EXCLUDE = {'core.importprofile', 'qms.dashboardlayout'}
+EXCLUDE = {'core.importprofile', 'qms.dashboardlayout', 'core.listcolumns'}
 OPEN_FIRST = ['core.nonconformance', 'qms.capa', 'core.hold']
 # 일반 연결(ContentType + id). (모델, 종류 칸, id 칸, 붙을 수 있는 대상 — None이면 모두)
 GENERIC = [

@@ -24,7 +24,7 @@ from rest_framework.views import APIView
 from core import audit, modules, recordspec, rules
 from core.export import document_xlsx, table_xlsx, xlsx_response
 from core.grid import record_version
-from core.models import Approvable, EditRequest, Lot, Nonconformance, WorkResult, is_approver
+from core.models import Approvable, EditRequest, ListColumns, Lot, Nonconformance, WorkResult, is_approver
 from core.records import can_edit_locked, is_locked
 from core.relations import is_registered, record_url, sheet_url, status_of, trace_url
 from core.timeline import shipment_trace
@@ -47,6 +47,18 @@ def _model(user, label):
 
 def _columns(model, names, sorts=()):
     return [{'key': n, 'label': recordspec.label_of(model, n), 'sortable': n in sorts} for n in names]
+
+
+def _column_choices(model, spec):
+    """열 설정에서 고를 수 있는 열: 목록 기본 열 + 상세 칸(본문 제외)."""
+    return [n for n in dict.fromkeys([*spec.columns, *spec.fields]) if n != spec.body]
+
+
+def _user_columns(user, label, spec):
+    """저장한 열(지금 고를 수 있는 것만) 또는 기본 열."""
+    saved = ListColumns.objects.filter(user=user, label=label).values_list('columns', flat=True).first() or []
+    allowed = set(_column_choices(apps.get_model(label), spec))
+    return [c for c in saved if c in allowed] or list(spec.columns)
 
 
 def _sheets(obj):
@@ -81,11 +93,12 @@ class RecordListView(APIView):
             for f in spec.search:
                 cond |= Q(**{f'{f}__icontains': q})
             qs = qs.filter(cond)
-        sorts, filters = listing.field_controls(model, spec.columns, model.objects.all())
+        names = _user_columns(request.user, label, spec)
+        sorts, filters = listing.field_controls(model, list(dict.fromkeys([*spec.columns, *names])), model.objects.all())
         qs = listing.apply(qs, request.query_params, sorts, filters, spec.order)
         title = str(model._meta.verbose_name)
         if request.query_params.get('export') == 'xlsx':
-            cols = _columns(model, spec.columns)
+            cols = _columns(model, names)
             rows = [[recordspec.value_of(o, c['key'])[0] for c in cols] for o in qs]
             return xlsx_response(table_xlsx(title, [c['label'] for c in cols], rows), f'{title}.xlsx')
         try:
@@ -96,10 +109,11 @@ class RecordListView(APIView):
         start = (page - 1) * PAGE_SIZE
         extra = {'overdue': {'tab': spec.overdue, 'count': tabs[spec.overdue](model.objects.all()).count()}} if spec.overdue else {}
         return Response(extra | {'title': title, 'tabs': [{'key': k, 'label': n} for k, n, _ in spec.tabs],
-                         'columns': _columns(model, spec.columns, sorts), 'filters': listing.public(filters),
+                         'columns': _columns(model, names, sorts), 'filters': listing.public(filters),
+                         'default_columns': list(spec.columns), 'all_columns': _columns(model, _column_choices(model, spec)),
                          'count': count, 'page': page,
                          'has_more': start + PAGE_SIZE < count,
-                         'results': [_row(o, spec.columns) for o in qs[start:start + PAGE_SIZE]],
+                         'results': [_row(o, names) for o in qs[start:start + PAGE_SIZE]],
                          'can_add': request.user.has_perm(f'{model._meta.app_label}.add_{model._meta.model_name}'),
                          'new_url': _new_url(model, spec)})
 
@@ -119,6 +133,26 @@ class RecordListView(APIView):
             raise ValidationError(bad)
         obj = rules.save_new(model, spec.create, request.user, values, request.FILES)
         return Response({'id': obj.pk, 'url': record_url(obj)}, status=201)
+
+
+class RecordColumnsView(APIView):
+    """목록 열 설정 저장: {columns: [...]}. 빈 목록이면 기본 열로 돌아간다. 본인 설정만 바꾼다."""
+    schema = None
+
+    def post(self, request, label):
+        model, spec = _model(request.user, label)
+        cols = request.data.get('columns')
+        if not isinstance(cols, list) or not all(isinstance(c, str) for c in cols):
+            raise ValidationError('columns는 열 이름 목록이어야 합니다.')
+        allowed = _column_choices(model, spec)
+        if bad := [c for c in cols if c not in allowed]:
+            raise ValidationError(f'고를 수 없는 열입니다: {", ".join(bad)}')
+        cols = list(dict.fromkeys(cols))
+        if cols:
+            ListColumns.objects.update_or_create(user=request.user, label=label, defaults={'columns': cols})
+        else:
+            ListColumns.objects.filter(user=request.user, label=label).delete()
+        return Response({'columns': cols or list(spec.columns)})
 
 
 NO_ADD = {'core.hold', 'qms.ppapelement'}  # 보류는 부적합 등록으로, PPAP 요소는 제출마다 저절로 생긴다

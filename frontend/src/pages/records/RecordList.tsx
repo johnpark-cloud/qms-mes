@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { Button, Spin } from 'antd'
-import { useCallback } from 'react'
+import { Button, Modal, Select, Space, Spin, message } from 'antd'
+import { useCallback, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../../api/client'
 import DataList, { type ListFilter } from '../../components/DataList'
@@ -11,6 +11,36 @@ export interface ListPage {
   title: string; tabs: { key: string; label: string }[]; columns: { key: string; label: string; sortable: boolean }[]; filters: ListFilter[]
   count: number; page: number; has_more: boolean; results: Row[]; can_add: boolean; new_url: string | null
   overdue?: { tab: string; count: number } // 기한 지난 미완료 건(설명서 overdue가 있는 기록만)
+  default_columns: string[]; all_columns: { key: string; label: string }[] // 열 설정: 기본 열, 고를 수 있는 열
+}
+
+// 열 설정: 고른 순서가 열 순서. 사용자마다 따로 저장한다
+function ColumnPicker({ base, h, onSaved }: { base: string; h: ListPage; onSaved: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [cols, setCols] = useState<string[]>([])
+  const save = async (columns: string[]) => {
+    try {
+      await api(`${base}columns/`, { method: 'POST', body: JSON.stringify({ columns }) })
+      setOpen(false)
+      onSaved()
+    } catch (e) {
+      message.error((e as Error).message)
+    }
+  }
+  return (
+    <>
+      <Button onClick={() => { setCols(h.columns.map((c) => c.key)); setOpen(true) }}>열 설정</Button>
+      <Modal title="열 설정" open={open} onCancel={() => setOpen(false)}
+        footer={<Space>
+          <Button onClick={() => save([])}>기본으로</Button>
+          <Button type="primary" disabled={!cols.length} onClick={() => save(cols)}>저장</Button>
+        </Space>}>
+        <p className="doc-hint">보고 싶은 열을 고르세요. 고른 순서대로 왼쪽부터 보입니다. 이 설정은 나에게만 적용됩니다.</p>
+        <Select mode="multiple" style={{ width: '100%' }} value={cols} onChange={setCols} aria-label="보일 열"
+          options={h.all_columns.map((c) => ({ value: c.key, label: c.label }))} />
+      </Modal>
+    </>
+  )
 }
 
 export default function RecordList() {
@@ -32,7 +62,7 @@ export default function RecordList() {
     <div>
       <h1 className="page-title">{h.title}</h1>
       <DataList<Row>
-        key={label}
+        key={`${label}:${h.columns.map((c) => c.key).join(',')}`}
         columns={h.columns.map((c) => ({ title: c.label, key: c.key, sorter: c.sortable, render: (_: unknown, r: Row) => r.cells[c.key] }))}
         filters={h.filters}
         tabs={h.tabs}
@@ -42,11 +72,14 @@ export default function RecordList() {
         exportHref={(tab, q, extra) => `${base}?tab=${tab}&q=${encodeURIComponent(q)}${extra}&export=xlsx`}
         onOpen={(r) => nav(`/r/${app}/${model}/${r.id}`)}
         rowKey={(r) => r.id}
-        toolbar={h.can_add && h.new_url ? (
-          <Button type="primary" href={h.new_url} onClick={(e) => {
-            if (h.new_url!.startsWith('/app/')) { e.preventDefault(); nav(h.new_url!.slice(4)) }
-          }}>새로 만들기</Button>
-        ) : undefined}
+        toolbar={<Space>
+          <ColumnPicker base={base} h={h} onSaved={() => head.refetch()} />
+          {h.can_add && h.new_url && (
+            <Button type="primary" href={h.new_url} onClick={(e) => {
+              if (h.new_url!.startsWith('/app/')) { e.preventDefault(); nav(h.new_url!.slice(4)) }
+            }}>새로 만들기</Button>
+          )}
+        </Space>}
       />
     </div>
   )

@@ -59,7 +59,7 @@ LABELS = {'core.downtime': {'duration_min': '정지 시간(분)'},
           'qms.risk': {'level': '등급'},
           'qms.fmeaaction': {'before_ap': '조치 전 AP', 'after_ap': '재평가 AP'},
           'qms.lpaaudit': {'next_due': '다음 감사 기한', 'ng_count': 'NG', 'unanswered': '미확인'},
-          'core.salesorder': {'status': '상태'},
+          'core.salesorder': {'status': '상태', 'total_qty': '수량', 'due': '납기일'},
           'core.salesorderline': {'due': '납기', 'shipped_qty': '출하 수량', 'otd': '납기 준수'},
           'core.purchaseorder': {'status': '상태'},
           'core.purchaseorderline': {'received_qty': '입고 수량'},
@@ -702,9 +702,9 @@ SPECS = {
         create=('lot', 'qty', 'reason', 'note', 'adjusted_at')),
     # 수주(ERP I1, ISO 9001 8.2): 상태는 줄의 작업지시·출하로 계산(SalesOrder.status). 취소 수주로는 출하하지 못한다(Shipment.clean)
     'core.salesorder': Spec(
-        sections=(('수주', ('number', 'customer', 'customer_po_no', 'ordered_on', 'sales_rep', 'status')),
+        sections=(('수주', ('number', 'customer', 'customer_po_no', 'ordered_on', 'total_qty', 'due', 'sales_rep', 'status')),
                   ('취소·비고', ('cancelled_on', 'note'))),
-        fields=('number', 'customer', 'customer_po_no', 'ordered_on', 'sales_rep', 'status', 'cancelled_on', 'note'),
+        fields=('number', 'customer', 'customer_po_no', 'ordered_on', 'total_qty', 'due', 'sales_rep', 'status', 'cancelled_on', 'note'),
         columns=('number', 'customer', 'customer_po_no', 'ordered_on', 'status'),
         search=('number', 'customer__name', 'customer_po_no'),
         # shortcut: 상태가 계산 속성이라 파이썬으로 거른다. 수주가 수천 건이 되면 상태 칸을 저장하도록 바꾼다

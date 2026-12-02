@@ -1313,6 +1313,17 @@ try:
             ok, page_err = False, str(e)[:120]
         check('ERP: 재고 현황', ok, page.url if ok else page_err)
 
+        # 목록 열 설정: 수주 목록에서 창 열고 닫기(저장은 안 함)
+        try:
+            page.goto('/app/r/core/salesorder')
+            page.get_by_role('button', name='열 설정').click(timeout=5000)
+            page.get_by_role('dialog', name='열 설정').wait_for(timeout=5000)
+            page.keyboard.press('Escape')
+            ok, page_err = True, ''
+        except Exception as e:
+            ok, page_err = False, str(e)[:120]
+        check('목록 열 설정 창', ok, page.url if ok else page_err)
+
         # 사용자·조직도(W5·P4): 새 부서(오른쪽 창) → 새 사용자 → 관리자 비밀번호 확인 → 조직도 상자에 나타남
         try:
             page.goto('/app/users')
