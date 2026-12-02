@@ -561,19 +561,64 @@ class ControlPlanLine(models.Model):
 
     @property
     def action_priority(self):
-        s, o, d = self.severity, self.occurrence, self.detection
-        if None in (s, o, d):
-            return ''
-        # shortcut: AIAG-VDA AP 표를 단순화한 규칙, 고객이 표 그대로를 요구하면 표 전체로 교체
-        if (s >= 9 and (o >= 4 or d >= 7)) or (s >= 7 and o >= 6) or (s >= 5 and o >= 8):
-            return 'H'
-        if s >= 9 or (s >= 7 and (o >= 4 or d >= 7)) or (s >= 4 and o >= 6):
-            return 'M'
-        return 'L'
+        return action_priority(self.severity, self.occurrence, self.detection)
 
     def save(self, *args, **kwargs):
         if self.plan.is_approved and not getattr(self, '_edit_unlocked', False):
             raise ValidationError('승인된 관리계획서의 항목은 수정할 수 없습니다. 새 개정을 만드세요.')
+        super().save(*args, **kwargs)
+
+
+def action_priority(s, o, d):
+    if None in (s, o, d):
+        return ''
+    # shortcut: AIAG-VDA AP 표를 단순화한 규칙, 고객이 표 그대로를 요구하면 표 전체로 교체
+    if (s >= 9 and (o >= 4 or d >= 7)) or (s >= 7 and o >= 6) or (s >= 5 and o >= 8):
+        return 'H'
+    if s >= 9 or (s >= 7 and (o >= 4 or d >= 7)) or (s >= 4 and o >= 6):
+        return 'M'
+    return 'L'
+
+
+class FmeaAction(models.Model):
+    """PFMEA 조치 추적(AIAG-VDA 6단계 최적화). 관리계획서 항목의 고장 모드마다 조치·담당·기한을 두고,
+    완료하려면 조치 뒤 재평가(S·O·D)를 적는다. 승인된 계획서에도 기록한다(항목 값은 다음 개정에서 바꾼다)."""
+    line = models.ForeignKey(ControlPlanLine, on_delete=models.CASCADE, related_name='actions', verbose_name='관리계획서 항목')
+    action = models.TextField('조치 내용')
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+', verbose_name='담당자')
+    due_date = models.DateField('기한')
+    done_on = models.DateField('완료일', null=True, blank=True)
+    new_severity = models.PositiveSmallIntegerField('재평가 심각도(S)', null=True, blank=True)
+    new_occurrence = models.PositiveSmallIntegerField('재평가 발생도(O)', null=True, blank=True)
+    new_detection = models.PositiveSmallIntegerField('재평가 검출도(D)', null=True, blank=True)
+    outcome = models.TextField('조치 결과·근거', blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = 'FMEA 조치'
+        ordering = ['done_on', 'due_date', 'pk']
+
+    def __str__(self):
+        return f'{self.line.characteristic} · {self.action[:30]}'
+
+    @property
+    def before_ap(self):
+        return self.line.action_priority
+
+    @property
+    def after_ap(self):
+        return action_priority(self.new_severity, self.new_occurrence, self.new_detection)
+
+    def clean(self):
+        bad = {f: '1~10으로 적으세요.' for f in ('new_severity', 'new_occurrence', 'new_detection')
+               if getattr(self, f) is not None and not 1 <= getattr(self, f) <= 10}
+        if bad:
+            raise ValidationError(bad)
+        if self.done_on and None in (self.new_severity, self.new_occurrence, self.new_detection):
+            raise ValidationError({'done_on': '완료하려면 조치 뒤 재평가(심각도·발생도·검출도)를 적어야 합니다.'})
+
+    def save(self, *args, **kwargs):
+        self.clean()
         super().save(*args, **kwargs)
 
 

@@ -79,6 +79,11 @@ class RecordsApiTest(TestCase):
         from qms.models import ManagementReview, ManagementReviewAction
         mr = ManagementReview.objects.create(period_start=today, period_end=today, chair=self.root, attendees='대표')
         ManagementReviewAction.objects.create(review=mr, task='검사 인원 충원', owner=self.root, due_date=today)
+        from core.models import Process
+        from qms.models import ControlPlan, ControlPlanLine, FmeaAction
+        cpl = ControlPlanLine.objects.create(plan=ControlPlan.objects.create(item=self.lot.item), process=Process.objects.create(code='P-FM', name='프레스'), characteristic='두께',
+                                             failure_mode='두께 미달', severity=9, occurrence=5, detection=6)
+        FmeaAction.objects.create(line=cpl, action='금형 보정', owner=self.root, due_date=today)
         from qms.models import DocumentDistribution, RetentionRule, Risk
         issued = DocumentRevision.objects.create(document=Document.objects.create(number='QP-02', title='배포 문서'), body='본문',
                                                  change_note='제정', approved_by=self.root, approved_at=timezone.now())

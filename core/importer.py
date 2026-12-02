@@ -62,6 +62,7 @@ EXCLUDED = {'core.numberrule', 'core.fielddef', 'core.importprofile', 'qms.excel
             'qms.documentrevision',  # 설정·파일 기록: 화면에서만 만든다(data-flow.md 6절)
             'qms.documentdistribution',  # 배포 대장: 개정을 고르는 화면에서 쓴다
             'qms.managementreview', 'qms.managementreviewaction',  # 경영검토 회의록: 회의 때 화면에서 쓴다
+            'qms.fmeaaction',  # FMEA 조치: 관리계획서 항목에 유일 키가 없어 화면에서 쓴다
             'core.salesorder', 'core.salesorderline',  # 수주: 줄에 유일 키가 없어 다시 들여오면 겹친다. 화면에서 쓴다
             'core.purchaseorder', 'core.purchaseorderline',  # 발주: 수주와 같은 이유
             'core.defectentry'}  # 불량 유형별 수량: 생산실적에 유일 키가 없다. 실적 화면에서 쓴다

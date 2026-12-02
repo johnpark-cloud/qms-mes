@@ -19,7 +19,7 @@ from core.relations import trace_url
 from core.rules import child_editable
 
 from .models import (AuditChecklist, AuditFinding, AuditItem, Capa, Certificate, ChangeRequest, Characteristic, Clause, ClauseDocument, ControlPlan,
-                     ControlPlanLine, CustomerClaim, CustomerRule, Document, DocumentDistribution, DocumentForm, DocumentRevision, FormRecord, Evidence, ExcelTemplate, Gauge,
+                     ControlPlanLine, FmeaAction, CustomerClaim, CustomerRule, Document, DocumentDistribution, DocumentForm, DocumentRevision, FormRecord, Evidence, ExcelTemplate, Gauge,
                      GaugeCalibration, MsaStudy,
                      Inspection, InspectionSpec, InternalAudit, ManagementReview, ManagementReviewAction, Measurement, Memo, MemoPhoto, PpapElement, PpapSubmission, ObjectiveResult, Qualification, QualityObjective, RetentionRule, Risk, Scar, Standard,
                      Competency, CustomerSatisfaction, Training, TrainingAttendance)
@@ -202,6 +202,12 @@ class ControlPlanLineInline(LockedWhenApprovedInline):
     fields = ['process', 'characteristic', 'special', 'lsl', 'usl', 'unit', 'method', 'sampling', 'inspection_type',
               'reaction', 'failure_mode', 'effect', 'cause', 'prevention', 'severity', 'occurrence', 'detection', 'action_priority',
               'recommended_action']
+
+
+@admin.register(FmeaAction)
+class FmeaActionAdmin(BaseAdmin):
+    list_display = ['line', 'action', 'owner', 'due_date', 'done_on']
+    search_fields = ['action', 'line__characteristic']
 
 
 @admin.register(ControlPlan)

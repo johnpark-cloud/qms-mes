@@ -87,7 +87,7 @@ SUB = {'생산실적': '작업지시', '불량 유형별 수량': '작업지시'
        '채번 코드값': '채번 규칙', '보전 이력': '설비·예방보전', '비가동': '설비·예방보전',
        '문서 관리': '문서 체계', '양식': '문서 체계', '문서 배포': '문서 체계', '기록 보존 기간': '문서 체계',
        '수주 품목': '수주', '발주 품목': '발주', '교육 이력': '역량 매트릭스', '역량 평가': '역량 매트릭스', '고객 만족도': '고객 평가',
-       '설계변경(ECO)': '변경점 관리(4M)'}
+       '설계변경(ECO)': '변경점 관리(4M)', 'FMEA 조치': '관리계획서'}
 
 NAV = [
     ('통합 업무 홈', [('내 할 일', 'todo', None),
@@ -152,6 +152,7 @@ NAV = [
                        ('공정', 'admin:core_process_changelist', 'core.view_process'),
                        ('검사기준서', 'admin:qms_inspectionspec_changelist', 'qms.view_inspectionspec'),
                        ('관리계획서', 'admin:qms_controlplan_changelist', 'qms.view_controlplan'),
+                       ('FMEA 조치', 'admin:qms_fmeaaction_changelist', 'qms.view_fmeaaction'),
                        ('채번 규칙', 'admin:core_numberrule_changelist', 'core.view_numberrule'),
                        ('채번 코드값', 'admin:core_codevalue_changelist', 'core.view_codevalue'),
                        ('엑셀 일괄 등록', 'import', 'core.view_importprofile'),

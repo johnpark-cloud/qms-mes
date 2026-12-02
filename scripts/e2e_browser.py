@@ -1238,6 +1238,26 @@ try:
             ok, page_err = False, str(e)[:120]
         check('설계변경(ECO): 승인 후 초품 미확인 경고 띠 + 승인 시점 BOM', ok, page.url if ok else page_err)
 
+        # FMEA 조치(K1): 기한 지난 조치 → 지연 탭 목록 + 기록 화면 조치 전 AP
+        fa_pk = manage('shell', '-c', (
+            "import datetime; from django.contrib.auth.models import User; from django.utils import timezone; from core.models import Item, Process;"
+            "from qms.models import ControlPlan, ControlPlanLine, FmeaAction;"
+            "i = Item.objects.create(code='E2E-FMEA-I', name='E2E FMEA 품목', item_type=Item.FINISHED);"
+            "l = ControlPlanLine.objects.create(plan=ControlPlan.objects.create(item=i), process=Process.objects.create(code='E2E-FMEA-P', name='E2E 프레스'), characteristic='E2E 두께',"
+            " failure_mode='E2E 두께 미달', severity=9, occurrence=5, detection=6);"
+            "a = FmeaAction.objects.create(line=l, action='E2E 금형 보정', owner=User.objects.filter(is_superuser=True).first(),"
+            " due_date=timezone.localdate() - datetime.timedelta(days=1));"
+            "print(a.pk)")).stdout.decode().split()[-1]
+        try:
+            page.goto('/app/r/qms/fmeaaction?tab=late')
+            page.get_by_text('E2E 금형 보정', exact=False).first.wait_for(timeout=5000)
+            page.goto(f'/app/r/qms/fmeaaction/{fa_pk}')
+            page.get_by_text('조치 전 AP', exact=False).first.wait_for(timeout=5000)
+            ok, page_err = True, ''
+        except Exception as e:
+            ok, page_err = False, str(e)[:120]
+        check('FMEA 조치: 지연 탭 목록 + 조치 전 AP', ok, page.url if ok else page_err)
+
         # 사용자·조직도(W5·P4): 새 부서(오른쪽 창) → 새 사용자 → 관리자 비밀번호 확인 → 조직도 상자에 나타남
         try:
             page.goto('/app/users')
