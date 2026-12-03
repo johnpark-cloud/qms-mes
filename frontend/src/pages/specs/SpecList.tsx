@@ -10,10 +10,9 @@ import useProjectFilter from '../../components/useProjectFilter'
 import { addRecent } from '../../lib/recent'
 
 const TABS = [
-  { key: 'all', label: '전체' },
+  { key: 'latest', label: '최신 승인본' },
   { key: 'draft', label: '초안' },
-  { key: 'approved', label: '승인됨' },
-  { key: 'current', label: '최신 승인본만' },
+  { key: 'all', label: '전체 개정' },
 ]
 
 const COLUMNS: ColumnsType<SpecRow> = [
@@ -31,6 +30,12 @@ const COLUMNS: ColumnsType<SpecRow> = [
         {r.is_current ? ' · 유효' : ''}
       </Tag>
     ),
+  },
+  {
+    // 최신 승인본 위에 진행 중인 새 개정 초안이 있으면 알려 준다(구버전·초안은 기록 화면 「개정본」 탭)
+    title: '개정 중',
+    dataIndex: 'draft_id',
+    render: (v: number | null) => (v ? <Tag color="blue">새 개정 초안</Tag> : ''),
   },
   { title: '항목 수', dataIndex: 'char_count', align: 'right' },
   { title: '승인자·승인일', render: (_, r) => (r.approved_by ? `${r.approved_by} · ${r.approved_at?.slice(0, 10) ?? ''}` : '') },

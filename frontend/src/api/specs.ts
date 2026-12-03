@@ -9,6 +9,7 @@ export interface SpecRow {
   revision: number
   status: string
   is_current: boolean
+  draft_id: number | null
   char_count: number
   approved_by: string
   approved_at: string | null
@@ -56,6 +57,7 @@ export interface SpecDetail {
   can_approve: boolean
   can_delete_rows: boolean
   prev_id: number | null
+  revisions: { id: number; revision: number; status: string; is_current: boolean; approved_by: string; approved_at: string | null }[]
   characteristics: CharRow[]
   plan_line_options: Option[]
   special_options: Option[]

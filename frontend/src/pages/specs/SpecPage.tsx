@@ -222,6 +222,17 @@ export default function SpecPage() {
         props={props}
         side={[
           { key: 'relations', label: '연결', node: <RelationsPanel ct="qms.inspectionspec" id={id} /> },
+          { key: 'revs', label: '개정본', node: (
+            <ul style={{ paddingLeft: 18, margin: 0 }}>
+              {d.revisions.map((v) => (
+                <li key={v.id}>
+                  {v.id === id ? <strong>Rev.{v.revision}</strong> : <Link to={`/specs/${v.id}`}>Rev.{v.revision}</Link>} · {v.status}
+                  {v.is_current ? ' · 유효' : ''}
+                  {v.approved_at ? ` · ${v.approved_by} · ${v.approved_at.slice(0, 10)}` : ''}
+                </li>
+              ))}
+            </ul>
+          ) },
           { key: 'log', label: '개정 이력', node: history },
           { key: 'memo', label: '메모', node: <a href="/app/memos">미분류 메모 열기</a> },
           { key: 'files', label: '첨부', node: <AttachmentPanel ct="qms.inspectionspec" id={id} /> },

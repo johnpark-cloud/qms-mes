@@ -214,6 +214,14 @@ class SpecApiTest(TestCase):
         self.assertEqual([x['id'] for x in r.json()['results']], [self.spec.pk])
         self.assertEqual(self.c(self.eng).get('/api/qms/specs/?tab=draft').json()['count'], 1)
 
+    def test_list_latest_hides_old_revisions(self):
+        # 목록 기본은 품목·구분마다 한 줄: 최신 승인본(새 개정 초안은 표시만), 승인본이 없으면 초안
+        draft = self.new_draft()
+        r = self.c(self.eng).get('/api/qms/specs/?tab=latest').json()
+        self.assertEqual([(x['item_code'], x['revision'], x['draft_id']) for x in r['results']], [('R1', 1, draft.pk), ('R2', 1, None)])
+        d = self.c(self.eng).get(f'/api/qms/specs/{draft.pk}/').json()
+        self.assertEqual([(v['revision'], v['status'], v['is_current']) for v in d['revisions']], [(2, '초안', False), (1, '승인됨', True)])
+
     def test_list_project_filter(self):
         pj = Project.objects.create(name='NE', customer=Partner.objects.create(name='현대', is_customer=True))
         Item.objects.filter(pk=self.item.pk).update(project=pj)

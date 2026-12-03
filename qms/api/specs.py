@@ -1,6 +1,6 @@
 from django.contrib.contenttypes.models import ContentType
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Exists, OuterRef, Q
+from django.db.models import Count, Exists, OuterRef, Q, Subquery
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from rest_framework.response import Response
@@ -48,10 +48,17 @@ def _filtered(request):
     tab, q = request.query_params.get('tab', 'all'), request.query_params.get('q', '').strip()
     higher = InspectionSpec.objects.filter(item=OuterRef('item'), inspection_type=OuterRef('inspection_type'),
                                            revision__gt=OuterRef('revision'), approved_at__isnull=False)
+    same = dict(item=OuterRef('item'), inspection_type=OuterRef('inspection_type'))
+    newer_draft = InspectionSpec.objects.filter(**same, revision__gt=OuterRef('revision'), approved_at__isnull=True)
     qs = (InspectionSpec.objects.select_related('item__project', 'approved_by').annotate(char_count=Count('characteristics'))
-          .annotate(is_current=Q(approved_at__isnull=False) & ~Exists(higher))
+          .annotate(is_current=Q(approved_at__isnull=False) & ~Exists(higher),
+                    draft_id=Subquery(newer_draft.order_by('-revision').values('pk')[:1]))
           .order_by('item__code', 'inspection_type', '-revision'))
-    if tab == 'draft':
+    if tab == 'latest':  # 품목·구분마다 한 줄: 최신 승인본, 승인본이 아직 없으면 맨 위 초안
+        never = ~Exists(InspectionSpec.objects.filter(**same, approved_at__isnull=False))
+        top = ~Exists(InspectionSpec.objects.filter(**same, revision__gt=OuterRef('revision')))
+        qs = qs.filter((Q(approved_at__isnull=False) & ~Exists(higher)) | (never & top))
+    elif tab == 'draft':
         qs = qs.filter(approved_at__isnull=True)
     elif tab == 'approved':
         qs = qs.filter(approved_at__isnull=False)
@@ -67,7 +74,7 @@ def _row(s):
             'inspection_type': s.inspection_type,
             'inspection_type_display': s.get_inspection_type_display(), 'revision': s.revision, 'status': _status(s),
             'is_current': s.is_current, 'char_count': s.char_count, 'approved_by': _who(s.approved_by),
-            'approved_at': _day(s.approved_at)}
+            'approved_at': _day(s.approved_at), 'draft_id': getattr(s, 'draft_id', None)}
 
 
 def _detail(spec, user):
@@ -75,6 +82,9 @@ def _detail(spec, user):
     prev = prev_revision(spec)
     lines = ControlPlanLine.objects.filter(plan__item=spec.item).select_related('plan').order_by('pk')
     ct = ContentType.objects.get_for_model(InspectionSpec)
+    revs = list(InspectionSpec.objects.filter(item=spec.item, inspection_type=spec.inspection_type)
+                .select_related('approved_by').order_by('-revision'))
+    current = next((r.pk for r in revs if r.approved_at), None)
     return {
         'id': spec.pk, 'title': str(spec), 'item': {'id': spec.item.pk, 'code': spec.item.code, 'name': spec.item.name},
         'inspection_type': spec.inspection_type, 'inspection_type_display': spec.get_inspection_type_display(),
@@ -85,6 +95,8 @@ def _detail(spec, user):
         'can_approve': bool(is_approver(user) and not spec.approved_at),
         'can_delete_rows': user.has_perm('qms.delete_characteristic'),
         'prev_id': prev.pk if prev else None,
+        'revisions': [{'id': r.pk, 'revision': r.revision, 'status': _status(r), 'is_current': r.pk == current,
+                       'approved_by': _who(r.approved_by), 'approved_at': _day(r.approved_at)} for r in revs],
         'characteristics': [{'id': c.pk, 'name': c.name, 'lsl': _num(c.lsl), 'usl': _num(c.usl), 'unit': c.unit,
                              'special': c.special, 'gauge_kind': c.gauge_kind, 'plan_line': c.plan_line_id, 'spc_url': app_href(reverse('spc', args=[c.pk]))}
                             for c in spec.characteristics.order_by('pk')],
