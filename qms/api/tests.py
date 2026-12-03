@@ -13,7 +13,7 @@ from openpyxl import load_workbook
 from rest_framework.test import APIClient
 
 from core.export import XLSX
-from core.models import EditRequest, Hold, Item, Lot, Nonconformance, Partner, Project, WorkOrder
+from core.models import BomLine, EditRequest, Hold, Item, Lot, Nonconformance, Partner, Process, Project, RoutingStep, WorkOrder
 from qms.models import (AuditFinding, Capa, ChangeRequest, Characteristic, CustomerClaim, CustomerRule, Gauge, Inspection, InspectionSpec,
                         InternalAudit, Measurement, PpapSubmission, Scar)
 from qms.overview import sections
@@ -394,6 +394,40 @@ class InspectApiTest(TestCase):
 
     def counts(self):
         return Inspection.objects.count(), Measurement.objects.count()
+
+    def test_guide_counts_and_lots_without_spec(self):
+        # 기준 없는 원자재 LOT은 대기에 안 뜬다 → 안내가 그 LOT과 품목을 알려 준다
+        bare = Item.objects.create(code='D-2', name='볼트', item_type=Item.RAW)
+        Lot.objects.create(number='N-1', item=bare, qty=1)
+        InspectionSpec.objects.create(item=bare, inspection_type=InspectionSpec.INCOMING)  # 승인 전 초안
+        r = self.c().get('/api/qms/inspect/guide/').json()['tabs']
+        self.assertEqual(r['INCOMING']['waiting'], 1)
+        self.assertEqual(r['INCOMING']['spec_items'], 1)
+        self.assertEqual(r['INCOMING']['draft_specs'], 1)
+        self.assertEqual(r['INCOMING']['no_spec_lots'], 1)
+        self.assertEqual(r['INCOMING']['no_spec_items'], [{'id': bare.pk, 'code': 'D-2', 'name': '볼트'}])
+        self.assertEqual((r['PROCESS']['waiting'], r['PROCESS']['no_spec_lots']), (0, 0))  # 작업지시 LOT만 공정검사 대상
+        self.assertEqual(r['OUTGOING']['no_spec_lots'], 0)  # 완제품 LOT만 출하검사 대상
+        self.assertEqual(self.c(self.lead).get('/api/qms/inspect/guide/').status_code, 403)
+
+    def test_item_flow_tree(self):
+        fin = Item.objects.create(code='F-1', name='브래킷', item_type=Item.FINISHED)
+        BomLine.objects.create(parent=fin, component=self.item, qty=2)
+        BomLine.objects.create(parent=self.item, component=fin, qty=1)  # 순환이어도 멈춘다
+        RoutingStep.objects.create(item=fin, seq=10, process=Process.objects.create(code='P-1', name='프레스'))
+        OutSpec = InspectionSpec.objects.create(item=fin, inspection_type=InspectionSpec.OUTGOING)
+        self.user.user_permissions.add(Permission.objects.get(codename='view_item', content_type__app_label='core'))
+        r = self.c().get(f'/api/qms/inspect/flow/{fin.pk}/').json()
+        self.assertEqual((r['code'], r['routing']), ('F-1', [{'seq': 10, 'process': '프레스'}]))
+        checks = {c['type']: (c['state'], c['spec_id']) for c in r['checks']}
+        self.assertEqual(checks, {'PROCESS': ('none', None), 'OUTGOING': ('draft', OutSpec.pk)})  # 라우팅 → 공정, 완제품 → 출하
+        child = r['children'][0]
+        self.assertEqual((child['code'], child['qty']), ('D-1', '2'))
+        self.assertEqual([(c['type'], c['state'], c['waiting']) for c in child['checks']], [('INCOMING', 'approved', 1)])
+        self.assertEqual(child['children'][0]['children'], [])  # 순환은 한 번만 보이고 끊는다
+        self.assertTrue(child['children'][0]['cycle'])
+        self.assertEqual(self.c(self.lead).get(f'/api/qms/inspect/flow/{fin.pk}/').status_code, 403)
+        self.assertEqual(self.c().get('/api/qms/inspect/flow/999999/').status_code, 404)
 
     def test_queue_lists_uninspected_oldest_first(self):
         q0 = Lot.objects.create(number='Q-0', item=self.item, qty=1, created_at=timezone.now() - datetime.timedelta(days=3))

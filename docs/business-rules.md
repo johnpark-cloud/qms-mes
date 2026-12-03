@@ -169,7 +169,7 @@
 | 재고 잔량 = LOT 수량 − 투입(계보) − 출하 + 재고 조정. 투입·출하 초과는 막지 않고 재고 현황에 「재고 부족」 경고만 한다. 재고 조정 수량은 0이 아니어야 하고, 조정 후 잔량이 0보다 작아지면 저장을 막는다. 보류 LOT도 폐기·반품 조정은 된다. 보류 LOT 잔량은 가용에서 뺀다. 재고 현황 API는 `core.view_lot` 권한이 있어야 한다 | `core/models.py` `Lot.on_hand`, `StockAdjustment.clean`, `core/inventory.py` / `core/tests_inventory.py` |
 | 수주는 고객 구분 거래처만 받고, 거래 중지 고객은 새 수주·고객 변경을 막는다(이미 받은 수주의 정정은 막지 않음). 수주 품목 수량은 0보다 커야 한다. 작업지시·출하의 수주 품목은 품목이 같아야 하고, 취소일이 있는 수주로는 새 출하를 연결할 수 없다. 출하 고객사를 비우면 거래처·수주 고객 이름으로 채우고, 셋 다 없으면 저장을 막는다 | `core/models.py` `SalesOrder.clean`, `SalesOrderLine`, `WorkOrder.clean`, `Shipment.clean` |
 | 강화 검사 대상 공급자(등급 C·D 또는 상태 조건부 승인·거래 중지)의 LOT은 수입검사 입력 화면(`watch`)과 LOT 기록 화면 위 안내 띠에 경고만 띄운다. 입고·검사·판정은 막지 않고 검사기준 샘플링도 바꾸지 않는다. LOT의 거래처 연결이 먼저, 없으면 공급자 이름이 같은 공급자 거래처를 본다. | `core/models.py` `Partner.watch_message`, `Lot.supplier_watch`, `qms/api/inspections.py`, `core/api/records.py` `_notices` |
-| KPI는 소속 부서 것만 본다(`/kpi/` 화면과 내 할 일 KPI 위젯 모두). 부서는 역할 그룹 묶음이고 지금은 `품질`(품질엔지니어·품질팀장·검사원)뿐이다. PPM·직행률·8D·실패비용·부적합 유형 파레토는 품질, 공정 수율은 품질·생산 부서 KPI다. 품질팀장·시스템 관리자는 모든 부서 KPI를 본다. KPI 위젯은 `/kpi/`와 같은 `qms.view_customerclaim` 권한도 있어야 보인다. 부서를 늘리려면 `DEPARTMENTS`에 그룹을 더한다. | `qms/kpi.py` `DEPARTMENTS`·`KPI_DEPARTMENTS`·`can_see`, `qms/views.py` `kpi_view`, `qms/widgets.py` `kpi_allowed` |
+| KPI는 소속 부서 것만 본다(`/kpi/` 화면과 내 할 일 KPI 위젯 모두). 부서는 역할 그룹 묶음이고 지금은 `품질`(품질엔지니어·품질팀장·검사원)뿐이다. PPM·1회 합격률(FPY)·8D·실패비용·부적합 유형 파레토는 품질, 공정 수율은 품질·생산 부서 KPI다. 품질팀장·시스템 관리자는 모든 부서 KPI를 본다. KPI 위젯은 `/kpi/`와 같은 `qms.view_customerclaim` 권한도 있어야 보인다. 부서를 늘리려면 `DEPARTMENTS`에 그룹을 더한다. | `qms/kpi.py` `DEPARTMENTS`·`KPI_DEPARTMENTS`·`can_see`, `qms/views.py` `kpi_view`, `qms/widgets.py` `kpi_allowed` |
 
 ### 모듈 설정
 

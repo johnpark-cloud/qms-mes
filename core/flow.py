@@ -1,9 +1,17 @@
 """업무 흐름: 수주 줄마다 수주 → 발주 → 입고(수입검사) → 작업지시 → 공정별 생산(인계 결재) → 출하검사 → 출하 단계 상태.
+수주 없는 사내 작업지시(반제품·재고 생산)는 발주 → 입고검사 → 작업지시 → 생산 → 출하검사 줄로 따로 보인다.
 발주·입고는 작업지시 LOT의 투입 계보(Lot.ancestors)에서 발주 품목이 있는 LOT으로 잇는다. 상태: done·active·wait·sign·late·ng·none."""
 from django.utils import timezone
 
-from .models import Lot, SalesOrderLine, result_text
+from .models import Lot, SalesOrderLine, WorkOrder, result_text
 from .relations import record_url, trace_url
+
+# 영업·생산·품질 누구든 볼 수 있다(core/nav.py 홈 묶음, core/api/views.py FlowView)
+PERMS = ('core.view_salesorder', 'core.view_workorder', 'qms.view_inspection')
+
+
+def can_view(user):
+    return any(user.has_perm(p) for p in PERMS)
 
 
 def _f(v):
@@ -27,11 +35,11 @@ def _insp_stage(key, title, lots, itype):
     return {'key': key, 'title': title, 'state': state, 'summary': f'합격 {done}/{len(items)} LOT', 'items': items}
 
 
-def _steps(line, wos):
+def _steps(item, qty, wos):
     """라우팅 공정마다 양품 합·인계 결재 대기. 공정 담당자가 있으면 결재 안 된 양품 실적이 있을 때 sign."""
-    target = sum((w.planned_qty for w in wos), 0) or line.qty
+    target = sum((w.planned_qty for w in wos), 0) or qty
     out = []
-    for step in line.item.routing.select_related('process__owner'):
+    for step in item.routing.select_related('process__owner'):
         results = list(step.results.filter(work_order__in=wos).order_by('-started_at', '-pk'))
         good = sum((r.good_qty for r in results), 0)
         pending = [r for r in results if step.process.owner_id and r.good_qty > 0 and r.handover_at is None]
@@ -43,18 +51,14 @@ def _steps(line, wos):
     return out
 
 
-def _row(line, today):
-    so = line.order
-    wos = list(line.work_orders.all())
+def _middle(item, qty, wos, today):
+    """발주 → 입고검사 → 작업지시 → 생산 단계와 작업지시 LOT. 수주 줄·사내 작업지시가 함께 쓴다."""
     lots = list(Lot.objects.filter(work_order__in=wos).select_related('item').order_by('number'))
     sources = {a.pk: a for lot in lots for a in lot.ancestors() if a.po_line_id}
     raw = sorted(sources.values(), key=lambda a: a.number)
     po_lines = {a.po_line_id: a.po_line for a in raw}
 
-    stages = [{'key': 'order', 'title': '수주', 'state': 'done', 'summary': f'{so.number} · {_f(line.qty):g}개',
-               'items': [{'label': so.number, 'sub': f'납기 {line.due}', 'state': 'done', 'url': record_url(so)}]}]
-
-    items = []
+    stages, items = [], []
     for pl in sorted(po_lines.values(), key=lambda p: (p.order.number, p.line_no)):
         got = pl.received_qty
         st = 'done' if got >= pl.qty else 'late' if pl.due_on < today else 'active'
@@ -74,12 +78,21 @@ def _row(line, today):
                    'state': 'wait' if not items else 'done' if states == {'done'} else 'active' if states & {'active', 'done'} else 'wait',
                    'summary': f'작업지시 {len(items)}건' if items else '작업지시 없음'})
 
-    steps = _steps(line, wos)
+    steps = _steps(item, qty, wos)
     states = {s['state'] for s in steps}
     stages.append({'key': 'production', 'title': '생산', 'items': [], 'steps': steps,
                    'state': 'none' if not steps else 'sign' if 'sign' in states else 'done' if states == {'done'} else
                    'wait' if states == {'wait'} else 'active',
                    'summary': f'인계 결재 대기 {sum(s["pending"] for s in steps)}건' if 'sign' in states else f'공정 {len(steps)}개'})
+    return stages, lots
+
+
+def _row(line, today):
+    so = line.order
+    wos = list(line.work_orders.all())
+    stages, lots = _middle(line.item, line.qty, wos, today)
+    stages.insert(0, {'key': 'order', 'title': '수주', 'state': 'done', 'summary': f'{so.number} · {_f(line.qty):g}개',
+                      'items': [{'label': so.number, 'sub': f'납기 {line.due}', 'state': 'done', 'url': record_url(so)}]})
 
     shipped_lots = {s.lot for s in line.shipments.select_related('lot__item')}
     stages.append(_insp_stage('outgoing', '출하검사', sorted(set(lots) | shipped_lots, key=lambda x: x.number), 'OUTGOING'))
@@ -90,14 +103,23 @@ def _row(line, today):
     stages.append({'key': 'shipment', 'title': '출하', 'state': st, 'summary': f'출하 {_f(shipped):g}/{_f(line.qty):g} · {line.otd}',
                    'items': [{'label': str(s.lot), 'sub': f'{_f(s.qty):g}개 · {timezone.localtime(s.shipped_at):%m-%d}', 'state': 'done',
                               'url': record_url(s)} for s in line.shipments.select_related('lot')]})
-    return {'id': line.pk, 'line_no': line.line_no, 'item': f'{line.item.code} {line.item.name}', 'qty': _f(line.qty),
+    return {'key': f'so-{line.pk}', 'id': line.pk, 'line_no': line.line_no, 'item': f'{line.item.code} {line.item.name}', 'qty': _f(line.qty),
             'due': line.due, 'status': so.status,
             'order': {'number': so.number, 'customer': str(so.customer), 'customer_po_no': so.customer_po_no, 'url': record_url(so)},
             'stages': stages}
 
 
+def _wo_row(wo, today):
+    """수주 없는 사내 작업지시 한 건."""
+    stages, lots = _middle(wo.item, wo.planned_qty, [wo], today)
+    stages.append(_insp_stage('outgoing', '출하검사', lots, 'OUTGOING'))
+    return {'key': f'wo-{wo.pk}', 'id': wo.pk, 'line_no': None, 'item': f'{wo.item.code} {wo.item.name}', 'qty': _f(wo.planned_qty),
+            'due': wo.due_date, 'status': wo.get_status_display(), 'order': None,
+            'work_order': {'number': wo.number, 'url': record_url(wo)}, 'stages': stages}
+
+
 def lines(done=False, limit=50):
-    """취소 안 된 수주 줄(최근 수주 먼저). done=False면 완료된 수주는 뺀다."""
+    """취소 안 된 수주 줄(최근 수주 먼저) 다음 수주 없는 사내 작업지시. done=False면 완료된 수주·작업지시는 뺀다."""
     today = timezone.localdate()
     qs = (SalesOrderLine.objects.filter(order__cancelled_on__isnull=True).select_related('order__customer', 'item')
           .order_by('-order__ordered_on', '-order__pk', 'line_no'))
@@ -108,4 +130,7 @@ def lines(done=False, limit=50):
         rows.append(_row(line, today))
         if len(rows) >= limit:
             break
-    return rows
+    wos = WorkOrder.objects.filter(so_line__isnull=True).select_related('item').order_by('-pk')
+    if not done:
+        wos = wos.exclude(status=WorkOrder.DONE)
+    return rows + [_wo_row(wo, today) for wo in wos[:limit]]

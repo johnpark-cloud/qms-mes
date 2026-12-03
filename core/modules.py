@@ -22,7 +22,7 @@ class Module(NamedTuple):
 
 MODULES = {
     'erp': Module('영업·구매·재고 (수주·발주·재고)', ('core.salesorder', 'core.salesorderline', 'core.purchaseorder', 'core.purchaseorderline',
-                                              'core.stockadjustment'), ('inventory/', 'api/core/inventory/', 'flow/', 'api/core/flow/')),
+                                              'core.stockadjustment'), ('inventory/', 'api/core/inventory/')),
     'mes': Module('생산관리 (작업지시·실적·출하·설비)', ('core.workorder', 'core.workresult', 'core.shipment', 'core.equipment', 'core.pmrecord', 'core.downtime', 'core.defectentry')),
     'qms_inspection': Module(
         '검사 (검사기준·관리계획서·검사·계측기·검사원 자격)',
@@ -84,7 +84,7 @@ BASE_APPS = ('auth', 'personal')  # 사용자·권한, 개인 연차·급여
 # 관리 화면 밖의 기본 플랫폼 주소. 라벨을 인자로 받는 approve/·request/·print/·relations/는 미들웨어가 인자로 다시 판정한다.
 BASE_PATHS = (
     'app/', 'me/', 'todo/', 'overview/', 'dashboard/', 'brand/', 'search/', 'trace/', 'nc/', 'attachments/', 'import/',
-    'approve/', 'request/', 'print/', 'memo/', 'media/',
+    'approve/', 'request/', 'print/', 'memo/', 'media/', 'flow/', 'api/core/flow/',  # 업무 흐름은 영업·생산·품질 공통
     # 엑셀 보고서는 뷰가 양식 대상 모델로 check_label 한다(MOD-12)
     'report/',
     'api/auth/', 'api/personal/', 'api/search/', 'api/hub/', 'api/items/', 'api/core/lots/', 'api/core/trace/', 'api/core/items/',

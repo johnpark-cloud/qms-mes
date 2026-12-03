@@ -158,3 +158,11 @@ export interface LedgerData {
 
 export const ledgerQuery = (type: string, item: number | null, q: string) =>
   `/api/qms/inspections/ledger/?type=${type}&item=${item ?? ''}&q=${encodeURIComponent(q)}`
+
+// qms/api/inspections.py InspectGuideView · ItemFlowView
+export interface GuideTab { waiting: number; spec_items: number; draft_specs: number; no_spec_lots: number; no_spec_items: { id: number; code: string; name: string }[] }
+export const fetchGuide = () => api<{ tabs: Record<string, GuideTab> }>('/api/qms/inspect/guide/')
+export interface FlowCheck { type: string; type_display: string; state: 'approved' | 'draft' | 'none'; spec_id: number | null; waiting: number }
+export interface FlowNode { id: number; code: string; name: string; type: string; qty: string | null; cycle?: boolean
+  routing: { seq: number; process: string }[]; checks: FlowCheck[]; children: FlowNode[] }
+export const fetchFlow = (id: number) => api<FlowNode>(`/api/qms/inspect/flow/${id}/`)

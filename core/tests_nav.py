@@ -34,7 +34,9 @@ class NavTreeTest(TestCase):
                          ['역량 매트릭스', '역량 매트릭스', '고객 평가'])  # 새 메뉴도 한 화면 탭으로 묶는다
         self.assertEqual([items[k]['parent'] for k in ('문서 배포', '기록 보존 기간')], ['문서 체계', '문서 체계'])
         self.assertEqual(items['수주 품목']['parent'], '수주')
-        self.assertEqual(items['업무 흐름']['parent'], '수주')
+        # 업무 흐름은 영업·생산·품질 모두 보는 화면이라 홈 묶음에 둔다
+        self.assertIn('업무 흐름', [i['label'] for i in nav['통합 업무 홈']['items']])
+        self.assertNotIn('parent', items['업무 흐름'])
         self.assertEqual(items['품질비용(COPQ)']['parent'], '품질 KPI')
         self.assertEqual(items['발주 품목']['parent'], '발주')
         self.assertEqual(items['재고 조정']['parent'], '재고 현황')

@@ -25,6 +25,8 @@ urlpatterns = [
     path('inspections/<int:pk>/', inspections.InspectionDetailView.as_view()),
     path('inspections/<int:pk>/document/', inspections.InspectionDocumentView.as_view()),
     path('inspect/queue/', inspections.QueueView.as_view()),
+    path('inspect/guide/', inspections.InspectGuideView.as_view()),
+    path('inspect/flow/<int:item_id>/', inspections.ItemFlowView.as_view()),
     path('inspect/lot/', inspections.LotLookupView.as_view()),
     path('inspect/receive/', inspections.ReceiveView.as_view()),
     path('inspect/form/<int:lot_id>/<int:spec_id>/', inspections.FormView.as_view()),

@@ -3,11 +3,12 @@ from urllib.parse import urlencode
 
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.api.permissions import require_perm
-from core.models import Partner
+from core.models import ListColumns, Partner
 from core.relations import record_url
 from qms import kpi, spc
 from qms.models import Characteristic, QualityObjective
@@ -24,8 +25,30 @@ def _num(v):
     return None if v is None else float(v)
 
 
+KPI_TILES = ('ppm', 'fpy', 'otd', 'copq', 'd3_on_time')  # 그래프 칸으로 고를 수 있는 월별 지표(kpi.monthly 키)
+DEFAULT_TILES = ['ppm', 'fpy', 'otd', 'copq']
+TILES_LABEL = 'kpi.tiles'  # 사용자 화면 설정은 ListColumns에 둔다(기록 종류 대신 이 이름)
+
+
+def _tiles(user):
+    saved = ListColumns.objects.filter(user=user, label=TILES_LABEL).values_list('columns', flat=True).first()
+    return DEFAULT_TILES if saved is None else [t for t in saved if t in KPI_TILES]
+
+
 class KpiView(APIView):
     schema = None
+
+    def post(self, request):
+        """KPI 그래프 칸 고르기(사용자마다). tiles=null이면 기본으로."""
+        require_perm(request.user, 'qms.view_customerclaim')
+        tiles = request.data.get('tiles')
+        if tiles is None:
+            ListColumns.objects.filter(user=request.user, label=TILES_LABEL).delete()
+        else:
+            if not isinstance(tiles, list) or any(t not in KPI_TILES for t in tiles):
+                raise ValidationError(f'고를 수 있는 지표: {", ".join(KPI_TILES)}')
+            ListColumns.objects.update_or_create(user=request.user, label=TILES_LABEL, defaults={'columns': list(dict.fromkeys(tiles))})
+        return Response({'tiles': _tiles(request.user)})
 
     def get(self, request):
         # 옛 화면(qms/views.py kpi_view)과 같은 권한: PPM·COPQ는 클레임·비용 자료라 클레임 보기 권한이 있어야 한다
@@ -42,7 +65,7 @@ class KpiView(APIView):
         yields = [{**y, 'input': _num(y['input']), 'good': _num(y['good']), 'defect': _num(y['defect'])}
                   for y in kpi.process_yield(months)] if show['yield'] else []
         return Response({'months': months, 'show': show, 'rows': rows, 'costs': costs, 'pareto': pareto, 'yields': yields,
-                         'objectives': _objectives(request.user)})
+                         'objectives': _objectives(request.user), 'tiles': _tiles(request.user)})
 
 
 def _objectives(user):

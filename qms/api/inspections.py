@@ -15,7 +15,7 @@ from rest_framework.views import APIView
 from core.api import listing
 from core.api.permissions import require_perm
 from core.export import XLSX, document_xlsx, table_xlsx, xlsx_response
-from core.models import Hold, ImportLog, Item, Lot, Nonconformance
+from core.models import BomLine, Hold, ImportLog, Item, Lot, Nonconformance, RoutingStep
 from core.relations import record_url, trace_url
 from qms.models import Capa, ExcelTemplate, Gauge, Inspection, InspectionSpec
 from qms.rules import (RECEIVE_MSG, UPLOAD_GUIDE, UPLOAD_RESULT, gauge_kind, measurement, pick_gauge, receive_lot, submit_inspection,
@@ -91,6 +91,74 @@ class QueueView(APIView):
         return Response({'count': count, 'page': page, 'has_more': start + PAGE_SIZE < count,
                          'results': [{**_lot(x, x.held), 'created_at': timezone.localtime(x.created_at).isoformat(), 'spec_id': x.spec_id}
                                      for x in qs[start:start + PAGE_SIZE]]})
+
+
+def _relevant(tab):
+    """그 구분 검사가 걸리는 LOT: 수입=작업지시 없는 LOT(사 온 것), 공정=작업지시 LOT, 출하=완제품 LOT."""
+    lots = Lot.objects.all()
+    if tab == InspectionSpec.INCOMING:
+        return lots.filter(work_order__isnull=True)
+    if tab == InspectionSpec.PROCESS:
+        return lots.filter(work_order__isnull=False)
+    return lots.filter(item__item_type=Item.FINISHED)
+
+
+class InspectGuideView(APIView):
+    """검사 대기가 왜 비었는지 알려 준다: 구분별 대기 수, 승인된 기준 품목 수, 초안 기준 수, 기준이 없어 대기에 못 오는 LOT."""
+    schema = None
+
+    def get(self, request):
+        require_perm(request.user, PERM)
+        tabs = {}
+        for tab in dict(InspectionSpec.TYPES):
+            approved = InspectionSpec.objects.filter(item=OuterRef('item'), inspection_type=tab, approved_at__isnull=False)
+            untested = ~Exists(Inspection.objects.filter(lot=OuterRef('pk'), spec__inspection_type=tab))
+            specs = InspectionSpec.objects.filter(inspection_type=tab)
+            bare = _relevant(tab).filter(untested, ~Exists(approved))
+            items = Item.objects.filter(pk__in=bare.values('item')).order_by('code')
+            tabs[tab] = {'waiting': Lot.objects.filter(Exists(approved), untested).count(),
+                         'spec_items': specs.filter(approved_at__isnull=False).values('item').distinct().count(),
+                         'draft_specs': specs.filter(approved_at__isnull=True).count(),
+                         'no_spec_lots': bare.count(),
+                         'no_spec_items': [{'id': i.pk, 'code': i.code, 'name': i.name} for i in items[:20]]}
+        return Response({'tabs': tabs})
+
+
+def _checks(item):
+    """품목에 걸리는 검사: 원자재·라우팅 없는 반제품=수입, 라우팅 있음=공정, 완제품=출하, 그 밖에 기준이 있는 구분."""
+    has_routing = item.routing.exists()
+    types = {t for t, on in ((InspectionSpec.INCOMING, item.item_type != Item.FINISHED and not has_routing),
+                             (InspectionSpec.PROCESS, has_routing), (InspectionSpec.OUTGOING, item.item_type == Item.FINISHED)) if on}
+    types |= set(InspectionSpec.objects.filter(item=item).values_list('inspection_type', flat=True))
+    out = []
+    for t in dict(InspectionSpec.TYPES):
+        if t not in types:
+            continue
+        spec = InspectionSpec.current(item, t)
+        draft = None if spec else InspectionSpec.objects.filter(item=item, inspection_type=t).order_by('-revision').first()
+        waiting = (Lot.objects.filter(item=item).exclude(inspections__spec__inspection_type=t).count() if spec else 0)
+        out.append({'type': t, 'type_display': dict(InspectionSpec.TYPES)[t], 'state': 'approved' if spec else 'draft' if draft else 'none',
+                    'spec_id': (spec or draft).pk if (spec or draft) else None, 'waiting': waiting})
+    return out
+
+
+def _flow(item, qty, path):
+    node = {'id': item.pk, 'code': item.code, 'name': item.name, 'type': item.get_item_type_display(), 'qty': qty}
+    if item.pk in path:  # BOM 순환: 한 번만 보이고 끊는다
+        return {**node, 'cycle': True, 'routing': [], 'checks': [], 'children': []}
+    path = path | {item.pk}
+    return {**node, 'routing': [{'seq': r.seq, 'process': r.process.name} for r in RoutingStep.objects.filter(item=item).select_related('process')],
+            'checks': _checks(item),
+            'children': [_flow(b.component, _qty(b.qty), path) for b in BomLine.objects.filter(parent=item).select_related('component').order_by('component__code')]}
+
+
+class ItemFlowView(APIView):
+    """품목 공정 흐름: BOM 아래로 내려가며 품목마다 라우팅 공정과 걸리는 검사·기준 상태·대기 LOT 수."""
+    schema = None
+
+    def get(self, request, item_id):
+        require_perm(request.user, 'core.view_item')
+        return Response(_flow(get_object_or_404(Item, pk=item_id), None, frozenset()))
 
 
 class LotLookupView(APIView):

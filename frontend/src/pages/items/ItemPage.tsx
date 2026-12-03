@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { ApiError, api } from '../../api/client'
 import type { ItemDetail } from '../../api/master'
+import ItemFlow from '../../components/ItemFlow'
 import EditGrid, { isBlank, withTail, type GridColumn, type GridRow } from '../../components/EditGrid'
 import MemoPanel from '../../components/MemoPanel'
 import AttachmentPanel from '../../components/AttachmentPanel'
@@ -179,6 +180,8 @@ export default function ItemPage() {
         <EditGrid columns={bc} rows={bom} onChange={setBom} readOnly={readOnly} errors={errors} errorPrefix="bom" canDelete={d.can_delete_rows.bom} />
         <h3 style={{ marginTop: 24 }}>라우팅</h3>
         <EditGrid columns={rc} rows={routing} onChange={setRouting} readOnly={readOnly} errors={errors} errorPrefix="routing" canDelete={d.can_delete_rows.routing} />
+        <h3 style={{ marginTop: 24 }}>공정 흐름 · 검사</h3>
+        <ItemFlow id={id} />
       </RecordPage>
       {!readOnly && (
         <SaveBar count={count} saving={save.isPending} conflict={conflict} onSave={() => save.mutate()} onCancel={() => reset(d)} onReload={() => reload().catch((e) => setSaveErr(errText(e, '다시 불러오지 못했습니다.')))} />

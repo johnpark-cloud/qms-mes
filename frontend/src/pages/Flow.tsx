@@ -4,15 +4,17 @@ import { Fragment } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ApiError, api } from '../api/client'
 
-/** 업무 흐름(/app/flow): 수주 줄마다 수주 → 발주 → 입고·수입검사 → 작업지시 → 공정별 생산(인계 결재) → 출하검사 → 출하. 계산은 core/flow.py */
+/** 업무 흐름(/app/flow): 수주 줄마다 수주 → 발주 → 입고·수입검사 → 작업지시 → 공정별 생산(인계 결재) → 출하검사 → 출하.
+ * 수주 없는 사내 작업지시도 따로 보인다. 영업·생산·품질 공통 화면(홈 묶음). 계산은 core/flow.py */
 
 type State = 'done' | 'active' | 'wait' | 'sign' | 'late' | 'ng' | 'none'
 interface Item { label: string; sub: string; state: State; url: string | null }
 interface Step { seq: number; process: string; owner: string; good: number; target: number; pending: number; state: State; url: string | null }
 interface Stage { key: string; title: string; state: State; summary: string; items: Item[]; steps?: Step[] }
 interface Row {
-  id: number; line_no: number; item: string; qty: number; due: string; status: string
-  order: { number: string; customer: string; customer_po_no: string; url: string }
+  key: string; id: number; line_no: number | null; item: string; qty: number; due: string | null; status: string
+  order: { number: string; customer: string; customer_po_no: string; url: string } | null
+  work_order?: { number: string; url: string }
   stages: Stage[]
 }
 
@@ -64,7 +66,7 @@ export default function Flow() {
     <>
       <h1 className="page-title">업무 흐름</h1>
       <div className="flow-toolbar">
-        <span>수주 품목마다 수주부터 출하까지 단계별 상태입니다. 단계나 공정을 누르면 그 기록으로 갑니다.</span>
+        <span>수주 품목마다 수주부터 출하까지, 수주 없는 사내 작업지시는 자재 입고부터 출하검사까지 단계별 상태입니다. 단계나 공정을 누르면 그 기록으로 갑니다.</span>
         <label><Switch size="small" checked={all} onChange={(v) => setSp(v ? { all: '1' } : {}, { replace: true })} /> 완료된 수주 포함</label>
       </div>
       <div className="flow-legend">
@@ -72,13 +74,18 @@ export default function Flow() {
       </div>
       {q.error && <Alert type="error" showIcon title={q.error instanceof ApiError ? q.error.detail : '불러오지 못했습니다.'} />}
       {q.isLoading && <Spin />}
-      {q.data && q.data.rows.length === 0 && <Empty description="진행 중인 수주가 없습니다." />}
+      {q.data && q.data.rows.length === 0 && <Empty description="진행 중인 수주·작업지시가 없습니다." />}
       {q.data?.rows.map((r) => (
-        <section key={r.id} className="flow-row">
+        <section key={r.key} className="flow-row">
           <header>
-            <Go url={r.order.url}><b>{r.order.number}-{r.line_no}</b></Go>
-            <span>{r.order.customer}{r.order.customer_po_no && ` · 고객 발주 ${r.order.customer_po_no}`}</span>
-            <span>{r.item} · {r.qty.toLocaleString('ko-KR')}개 · 납기 {r.due}</span>
+            {r.order ? <>
+              <Go url={r.order.url}><b>{r.order.number}-{r.line_no}</b></Go>
+              <span>{r.order.customer}{r.order.customer_po_no && ` · 고객 발주 ${r.order.customer_po_no}`}</span>
+            </> : r.work_order && <>
+              <Go url={r.work_order.url}><b>{r.work_order.number}</b></Go>
+              <span>사내 작업지시(수주 없음)</span>
+            </>}
+            <span>{r.item} · {r.qty.toLocaleString('ko-KR')}개{r.due && ` · 납기 ${r.due}`}</span>
             <Tag>{r.status}</Tag>
           </header>
           <div className="flow-track">

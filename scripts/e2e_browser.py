@@ -277,6 +277,18 @@ try:
             ok = False
         check('검사 대기에 미검사 LOT', ok)
 
+        # 검사 대기까지 오는 길 안내 → 품목 공정 흐름(BOM·검사 구분·기준 상태)
+        try:
+            guide = page.get_by_label('검사 대기까지 오는 길').inner_text(timeout=5000)
+            iid = api_get(page, '/api/core/items/?q=E2E-I1')['results'][0]['id']
+            page.goto(f'/app/items/{iid}')
+            tag = page.locator('.iflow-node', has_text='E2E-I1').inner_text(timeout=5000)
+            ok, why = '③ 검사 대기' in guide and '수입검사: 기준 승인' in tag, tag[:80]
+        except Exception as e:
+            ok, why = False, str(e)[:120]
+        check('검사 대기 안내·품목 공정 흐름', ok, why)
+        page.goto('/app/inspect')
+
         try:
             page.get_by_placeholder(scan_ph).fill('E2E-IN-1')
             page.keyboard.press('Enter')
@@ -1286,6 +1298,19 @@ try:
             ok, page_err = False, str(e)[:120]
         check('품질비용: KPI 화면 COPQ 표', ok, page.url if ok else page_err)
 
+        # KPI 지표 고르기: 8D 봉쇄 기한 준수 칸을 더하고 기본으로 되돌린다
+        try:
+            page.get_by_role('button', name='지표 고르기').click()
+            page.get_by_role('checkbox', name='8D 봉쇄 기한 준수', exact=False).click()  # 값은 서버 저장 뒤 바뀐다
+            page.locator('.kpi-tile', has_text='8D 봉쇄 기한 준수').wait_for(timeout=5000)
+            page.get_by_role('button', name='기본으로').click()
+            page.locator('.kpi-tile', has_text='8D 봉쇄 기한 준수').wait_for(state='detached', timeout=5000)
+            page.keyboard.press('Escape')
+            ok, page_err = True, ''
+        except Exception as e:
+            ok, page_err = False, str(e)[:120]
+        check('KPI: 지표 고르기·기본으로', ok, page.url if ok else page_err)
+
         # SCM 납기 준수: 납기 지난 미입고 발주 줄 → 공급자 평가 화면 납기 열
         manage('shell', '-c', "import datetime; from django.utils import timezone; from core.models import Item, Partner, PurchaseOrder, PurchaseOrderLine; "
                "i, _ = Item.objects.get_or_create(code='E2E-R', defaults={'name': 'E2E 원판', 'item_type': Item.RAW}); "
@@ -1392,6 +1417,17 @@ try:
         except Exception as e:
             ok, page_err = False, str(e)[:120]
         check('출하 기록: 출하 여정(빠진 출하검사 「없음」) → 출하성적서 양식지', ok, page.url if ok else page_err)
+
+        # 업무 흐름은 홈 묶음에서 연다(영업·생산·품질 공통)
+        try:
+            page.goto('/app/overview')
+            page.locator('.ant-menu-item', has_text='업무 흐름').first.click()
+            page.wait_for_url('**/app/flow', timeout=5000)
+            page.locator('.flow-row, .ant-empty').first.wait_for(timeout=5000)
+            ok, why = True, page.url
+        except Exception as e:
+            ok, why = False, str(e)[:120]
+        check('홈 → 업무 흐름', ok, why)
 
         # 세션이 끊기면 API를 부르는 화면이 로그인으로 보내야 한다 (client.ts 의 403 처리)
         page.context.clear_cookies()

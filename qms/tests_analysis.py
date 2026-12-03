@@ -25,6 +25,23 @@ class AnalysisApiTest(TestCase):
             self.client.force_login(user)
             self.assertEqual(tuple(self.client.get(u).status_code for u in urls), codes, user)
 
+    def test_kpi_tiles_per_user(self):
+        self.client.force_login(self.lead)
+        url = '/api/qms/kpi/'
+        self.assertEqual(self.client.get(url).json()['tiles'], ['ppm', 'fpy', 'otd', 'copq'])  # 기본
+        r = self.client.post(url, {'tiles': ['otd', 'd3_on_time', 'otd']}, content_type='application/json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()['tiles'], ['otd', 'd3_on_time'])
+        self.assertEqual(self.client.get(url).json()['tiles'], ['otd', 'd3_on_time'])
+        self.assertEqual(self.client.post(url, {'tiles': []}, content_type='application/json').json()['tiles'], [])  # 모두 끔
+        self.assertEqual(self.client.get(url).json()['tiles'], [])
+        self.assertEqual(self.client.post(url, {'tiles': ['x']}, content_type='application/json').status_code, 400)
+        self.assertEqual(self.client.post(url, {'tiles': None}, content_type='application/json').json()['tiles'],
+                         ['ppm', 'fpy', 'otd', 'copq'])  # 기본으로
+        plain = User.objects.create_user('plain2', is_staff=True)
+        self.client.force_login(plain)
+        self.assertEqual(self.client.post(url, {'tiles': []}, content_type='application/json').status_code, 403)
+
     def test_kpi_and_suppliers_rows(self):
         self.raw.supplier = 'B소재'
         self.raw.save()

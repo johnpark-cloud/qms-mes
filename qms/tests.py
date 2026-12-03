@@ -626,7 +626,7 @@ class QmsTest(TestCase):
         Nonconformance.objects.filter(pk=claim.nonconformance_id).update(defect_type='용량', defect_qty=4, cost=30000)
         self.inspect('11.0').nonconformance  # 수입검사 불합격 → 부적합
         Nonconformance.objects.filter(lot=self.raw).update(defect_type='치수', defect_qty=10, cost=5000)
-        self.inspect('10.0')  # 같은 LOT 재검사 합격은 직행률에 들어가지 않는다
+        self.inspect('10.0')  # 같은 LOT 재검사 합격은 1회 합격률(FPY)에 들어가지 않는다
         Scar.objects.create(number='S-1', supplier='B소재', lot=self.raw, request='개선', response_due=timezone.localdate() - datetime.timedelta(days=1))
 
         this_month = kpi.monthly(1)[0]

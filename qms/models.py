@@ -1803,9 +1803,9 @@ class Risk(models.Model):
 
 class QualityObjective(models.Model):
     """품질목표(ISO 9001 6.2). 달성 계획(무엇·자원·담당·기한)이 있어야 하고, 가장 최근 월 실적으로 달성·미달을 판정한다.
-    KPI 지표(PPM·초도 합격률·부적합 비용·D3 준수율)는 방향·단위를 고정하고, 실적을 비우면 그 달 KPI 값으로 채운다."""
+    KPI 지표(PPM·1회 합격률(FPY)·부적합 비용·D3 준수율)는 방향·단위를 고정하고, 실적을 비우면 그 달 KPI 값으로 채운다."""
     MANUAL, PPM, FPY, COPQ, D3, OTD = 'MANUAL', 'PPM', 'FPY', 'COPQ', 'D3', 'OTD'
-    METRIC_CHOICES = [(MANUAL, '직접 입력'), (PPM, '고객 불량 PPM'), (FPY, '초도 합격률'), (COPQ, '부적합 비용'),
+    METRIC_CHOICES = [(MANUAL, '직접 입력'), (PPM, '고객 불량 PPM'), (FPY, '1회 합격률(FPY)'), (COPQ, '부적합 비용'),
                       (D3, 'D3 봉쇄 기한 준수율'), (OTD, '납기 준수율(OTD)')]
     GE, LE = 'GE', 'LE'
     DIRECTION_CHOICES = [(GE, '이상'), (LE, '이하')]

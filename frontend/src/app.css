@@ -257,6 +257,8 @@ a.flow-box:hover { border-color: currentColor; }
 .kpi-tile, .kpi-goals { display: block; border: 1px solid var(--app-border); border-radius: 8px; padding: 10px 12px; color: inherit; }
 .kpi-tile:hover { border-color: var(--app-neutral); }
 .kpi-name { font-size: 13px; color: var(--app-label); }
+.kpi-help { font-size: 12px; color: var(--app-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi-bar-top { display: flex; justify-content: flex-end; margin-bottom: -4px; }
 .kpi-value { font-size: 26px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .kpi-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 12px; min-height: 18px; color: var(--app-label); }
 .kpi-good, .kpi-met { color: var(--app-positive); }
@@ -278,3 +280,11 @@ a.flow-box:hover { border-color: currentColor; }
 .kpi-bar { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: currentColor; }
 .kpi-tick { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--app-label); }
 .kpi-goal-text { color: var(--app-label); }
+/* 품목 공정 흐름(ItemFlow): BOM 트리 */
+.iflow, .iflow ul { list-style: none; margin: 0; padding-left: 20px; }
+.iflow { padding-left: 0; }
+.iflow ul { border-left: 1px solid var(--app-border); margin-left: 8px; }
+.iflow-node { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 0; }
+.inspect-guide { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.inspect-guide > div { border: 1px solid var(--app-border); border-radius: 8px; padding: 8px 12px; }
+.inspect-guide b { font-size: 18px; }

@@ -40,7 +40,7 @@ export function Kpi() {
     { title: '출하 수량', dataIndex: 'shipped', align: 'right', render: (v) => n(v, 0) },
     { title: '클레임', dataIndex: 'claims', align: 'right' },
     { title: '고객 PPM', dataIndex: 'ppm', align: 'right', render: (v) => n(v, 0) },
-    { title: '직행률(%)', dataIndex: 'fpy', align: 'right', render: (v) => n(v) },
+    { title: '1회 합격률(FPY, %)', dataIndex: 'fpy', align: 'right', render: (v) => n(v) },
     { title: '8D 봉쇄 기한 준수(%)', dataIndex: 'd3_on_time', align: 'right', render: (v) => n(v) },
     { title: '납기 준수(OTD %)', dataIndex: 'otd', align: 'right', render: (v) => n(v) },
     { title: '실패비용(원)', dataIndex: 'copq', align: 'right', render: (v) => n(v, 0) },

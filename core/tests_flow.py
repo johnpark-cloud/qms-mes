@@ -69,3 +69,24 @@ class FlowTest(TestCase):
         res = self.client.get('/api/core/flow/?all=1')
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json()['rows'][0]['order']['number'], self.line.order.number)
+
+    def test_api_open_to_production_and_quality(self):
+        for codename in ('view_workorder', 'view_inspection'):
+            user = User.objects.create_user(f'u-{codename}', password='pw', is_staff=True)
+            user.user_permissions.add(Permission.objects.get(codename=codename))
+            self.client.force_login(user)
+            self.assertEqual(self.client.get('/api/core/flow/').status_code, 200, codename)
+
+    def test_internal_work_order_row(self):
+        """수주 없는 사내 작업지시(반제품 등)도 발주 → 입고검사 → 작업지시 → 생산 → 출하검사 줄로 보인다."""
+        wo = WorkOrder.objects.create(number='WO-IN', item=self.fg, planned_qty=D(50))
+        rows = {r['key']: r for r in flow.lines()}
+        self.assertIn(f'so-{self.line.pk}', rows)
+        row = rows[f'wo-{wo.pk}']
+        self.assertIsNone(row['order'])
+        self.assertEqual([s['key'] for s in row['stages']], ['purchase', 'incoming', 'work_order', 'production', 'outgoing'])
+        self.assertEqual(row['stages'][2]['items'][0]['label'], 'WO-IN')
+        self.assertEqual(row['stages'][3]['steps'][0]['target'], 50.0)
+        WorkOrder.objects.filter(pk=wo.pk).update(status=WorkOrder.DONE)
+        self.assertNotIn(f'wo-{wo.pk}', {r['key'] for r in flow.lines()})
+        self.assertIn(f'wo-{wo.pk}', {r['key'] for r in flow.lines(done=True)})

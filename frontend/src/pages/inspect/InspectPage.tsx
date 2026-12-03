@@ -1,9 +1,10 @@
 import { Alert, AutoComplete, Button, Form, Input, Modal, Select, Space, Tag, type InputRef } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../../api/client'
-import { fetchQueue, lookupLot, receiveLot, type LotResult, type Opt, type QueueRow } from '../../api/inspect'
+import { fetchGuide, fetchQueue, lookupLot, receiveLot, type LotResult, type Opt, type QueueRow } from '../../api/inspect'
 import DataList from '../../components/DataList'
 import { useLotOptions } from '../../components/lotOptions'
 
@@ -24,6 +25,33 @@ const COLUMNS: ColumnsType<QueueRow> = [
 ]
 
 const exportHref = (tab: string, q: string) => `/api/qms/inspect/queue/?tab=${tab}&q=${encodeURIComponent(q)}&export=xlsx`
+
+// 검사 대기까지 오는 길: 기준 승인 → LOT 생김 → 대기. 구분마다 LOT이 생기는 곳이 다르다.
+const SOURCE: Record<string, ReactNode> = {
+  INCOMING: <>공급사 자재가 오면 위 칸에 새 LOT 번호를 치고 Enter → 「입고 등록」 (발주는 <Link to="/r/core/purchaseorder">구매 발주</Link>)</>,
+  PROCESS: <><Link to="/r/core/workorder">작업지시</Link>에서 작업 실적을 올리면 생산 LOT이 생깁니다</>,
+  OUTGOING: <>완제품 LOT(작업지시 실적)이 생기면 출하검사 대기에 옵니다</>,
+}
+
+function Guide({ tab }: { tab: string }) {
+  const q = useQuery({ queryKey: ['inspect-guide'], queryFn: fetchGuide })
+  const g = q.data?.tabs[tab]
+  if (!g) return null
+  return (
+    <>
+      <div className="inspect-guide" aria-label="검사 대기까지 오는 길">
+        <div>① 검사기준 승인<br /><b>{g.spec_items}</b> 품목{g.draft_specs > 0 && <> · 초안 {g.draft_specs}건</>}<br /><Link to="/specs">검사기준 보기</Link></div>
+        <div>② LOT 들어오기<br />{SOURCE[tab]}</div>
+        <div>③ 검사 대기<br /><b>{g.waiting}</b> 건 · 아래 목록에서 골라 검사</div>
+      </div>
+      {g.no_spec_lots > 0 && (
+        <Alert style={{ marginBottom: 12 }} type="warning" showIcon
+          title={`승인된 검사기준이 없어 대기에 못 오는 LOT ${g.no_spec_lots}건`}
+          description={<>기준을 만들고 승인하면 대기에 뜹니다: {g.no_spec_items.map((i) => <Link key={i.id} to={`/items/${i.id}`} style={{ marginRight: 8 }}>{i.code} {i.name}</Link>)}</>} />
+      )}
+    </>
+  )
+}
 
 interface Receive {
   number: string
@@ -95,6 +123,7 @@ export default function InspectPage() {
   const [notice, setNotice] = useState('')
   const [err, setErr] = useState('')
   const [receive, setReceive] = useState<Receive | null>(null)
+  const [tab, setTab] = useState('INCOMING')
   const [open, setOpen] = useState(false) // 조회 뒤 다시 포커스해도 목록이 저절로 열려 입고 창을 가리지 않게 직접 연다
 
   useEffect(() => scan.current?.focus(), [])
@@ -193,14 +222,16 @@ export default function InspectPage() {
         </div>
       )}
       <h2 style={{ marginTop: 24 }}>검사 대기</h2>
+      <Guide tab={tab} />
       <DataList<QueueRow>
         columns={COLUMNS}
         tabs={TABS}
+        onTab={setTab}
         fetchPage={fetchQueue}
         exportHref={exportHref}
         onOpen={(r) => nav(`/inspect/${r.id}/${r.spec_id}`)}
         rowKey={(r) => r.id}
-        emptyText="검사 대기 중인 LOT이 없습니다."
+        emptyText="검사 대기 중인 LOT이 없습니다. 위 ①②를 확인하세요."
       />
       <ReceiveModal init={receive} onClose={() => setReceive(null)} onDone={received} />
     </div>

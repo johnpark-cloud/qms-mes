@@ -12,7 +12,7 @@ from .models import AuditFinding, CustomerClaim, CustomerSatisfaction, Inspectio
 
 # 부서 = 역할 그룹 묶음. 부서를 늘릴 때 여기에 그룹을 더한다(예: '생산': ('생산팀',)).
 DEPARTMENTS = {'품질': ('품질엔지니어', '품질팀장', '검사원')}
-# KPI 영역 → 볼 수 있는 부서. quality = PPM·직행률·8D·실패비용·부적합 유형 파레토, yield = 공정별 수율
+# KPI 영역 → 볼 수 있는 부서. quality = PPM·1회 합격률(FPY)·8D·실패비용·부적합 유형 파레토, yield = 공정별 수율
 KPI_DEPARTMENTS = {'quality': ('품질',), 'yield': ('품질', '생산')}
 
 

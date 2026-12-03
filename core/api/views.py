@@ -234,8 +234,9 @@ class FlowView(APIView):
     schema = None
 
     def get(self, request):
-        require_perm(request.user, 'core.view_salesorder')
         from core import flow
+        if not flow.can_view(request.user):
+            raise PermissionDenied
         return Response({'rows': flow.lines(done=bool(request.GET.get('all')))})
 
 

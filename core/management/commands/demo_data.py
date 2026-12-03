@@ -240,7 +240,9 @@ class Command(BaseCommand):
               for n, i, pr, q, d in (('EX-WO-001', self.f300, self.p['EX-P20'], 500, 14), ('EX-WO-002', self.s200, self.p['EX-P10'], 3000, 7),
                                      ('EX-WO-003', self.f310, self.p['EX-P30'], 300, 21), ('EX-WO-004', self.f310, self.p['EX-P30'], 400, 30))}
         # 원자재 입고(receive_lot) → 반제품 → 완제품 (병합·분할 계보)
-        for no, qty in (('EX-L-R100-01', '5000'), ('EX-L-R100-02', '3000'), ('EX-L-R100-03', '2000')):
+        # R100-04·05는 수입검사 대기로 남겨 둔다(검사원이 바로 연습할 수 있게)
+        for no, qty in (('EX-L-R100-01', '5000'), ('EX-L-R100-02', '3000'), ('EX-L-R100-03', '2000'),
+                        ('EX-L-R100-04', '1500'), ('EX-L-R100-05', '1200')):
             lot, new = receive_lot(no, self.r100, qty, self.supplier.name)
             if new:
                 lot.partner = self.supplier
