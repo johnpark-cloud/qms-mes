@@ -13,7 +13,7 @@ from openpyxl import load_workbook
 from rest_framework.test import APIClient
 
 from core.export import XLSX
-from core.models import BomLine, EditRequest, Hold, Item, Lot, Nonconformance, Partner, Process, Project, RoutingStep, WorkOrder
+from core.models import BomLine, EditRequest, Hold, Item, Lot, LotLink, Nonconformance, Partner, Process, Project, RoutingStep, WorkOrder
 from qms.models import (AuditFinding, Capa, ChangeRequest, Characteristic, CustomerClaim, CustomerRule, Gauge, Inspection, InspectionSpec,
                         InternalAudit, Measurement, PpapSubmission, Scar)
 from qms.overview import sections
@@ -409,6 +409,22 @@ class InspectApiTest(TestCase):
         self.assertEqual((r['PROCESS']['waiting'], r['PROCESS']['no_spec_lots']), (0, 0))  # 작업지시 LOT만 공정검사 대상
         self.assertEqual(r['OUTGOING']['no_spec_lots'], 0)  # 완제품 LOT만 출하검사 대상
         self.assertEqual(self.c(self.lead).get('/api/qms/inspect/guide/').status_code, 403)
+
+    def test_stock_lots_with_inspection_stage(self):
+        # 재고 LOT마다 걸리는 검사와 단계: 대기(기준 승인·검사 없음)·완료·기준 없음, 다 쓴 LOT은 빠진다
+        bare = Item.objects.create(code='D-2', name='볼트', item_type=Item.RAW)
+        Lot.objects.create(number='N-1', item=bare, qty=1)
+        used = Lot.objects.create(number='Q-3', item=self.item, qty=5)
+        LotLink.objects.create(parent=used, child=Lot.objects.create(number='N-2', item=bare, qty=5), qty=5)
+        r = self.c().get('/api/qms/inspect/stock/').json()['rows']
+        by = {x['number']: x for x in r}
+        self.assertNotIn('Q-3', by)  # 잔량 0
+        self.assertEqual(by['Q-1']['checks'], [{'type': 'INCOMING', 'type_display': '수입검사', 'state': 'wait', 'spec_id': self.spec.pk}])
+        self.assertEqual((by['Q-1']['next'], by['Q-1']['todo'], by['Q-1']['on_hand']), ('수입검사 대기', True, '50'))
+        self.assertEqual((by['Q-2']['checks'][0]['state'], by['Q-2']['next'], by['Q-2']['todo']), ('done', '검사 완료', False))
+        self.assertEqual((by['N-1']['checks'][0]['state'], by['N-1']['next'], by['N-1']['todo']), ('nospec', '검사기준 없음', True))
+        self.assertEqual(r[0]['number'], 'Q-1')  # 할 일(대기)이 먼저
+        self.assertEqual(self.c(self.lead).get('/api/qms/inspect/stock/').status_code, 403)
 
     def test_item_flow_tree(self):
         fin = Item.objects.create(code='F-1', name='브래킷', item_type=Item.FINISHED)

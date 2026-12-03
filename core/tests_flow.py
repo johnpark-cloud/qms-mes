@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from core import flow
-from core.models import (Item, Lot, LotLink, Partner, Process, PurchaseOrder, PurchaseOrderLine, RoutingStep, SalesOrder,
+from core.models import (BomLine, Item, Lot, LotLink, Partner, Process, PurchaseOrder, PurchaseOrderLine, RoutingStep, SalesOrder,
                          SalesOrderLine, Shipment, WorkOrder, WorkResult)
 
 
@@ -68,7 +68,7 @@ class FlowTest(TestCase):
         user.user_permissions.add(Permission.objects.get(codename='view_salesorder'))
         res = self.client.get('/api/core/flow/?all=1')
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.json()['rows'][0]['order']['number'], self.line.order.number)
+        self.assertEqual(res.json()['products'][0]['rows'][0]['order']['number'], self.line.order.number)
 
     def test_api_open_to_production_and_quality(self):
         for codename in ('view_workorder', 'view_inspection'):
@@ -90,3 +90,18 @@ class FlowTest(TestCase):
         WorkOrder.objects.filter(pk=wo.pk).update(status=WorkOrder.DONE)
         self.assertNotIn(f'wo-{wo.pk}', {r['key'] for r in flow.lines()})
         self.assertIn(f'wo-{wo.pk}', {r['key'] for r in flow.lines(done=True)})
+
+    def test_products_group_by_finished_item(self):
+        # 완제품 기준 묶음: 수주 줄은 그 완제품 아래, 반제품 사내 작업지시는 BOM 위 완제품의 부품 아래로 간다
+        semi = Item.objects.create(code='S1', name='반제품', item_type=Item.SEMI)
+        BomLine.objects.create(parent=self.fg, component=semi, qty=D(2))
+        BomLine.objects.create(parent=semi, component=self.raw_lot.item, qty=D(1))
+        WorkOrder.objects.create(number='WO-S', item=semi, planned_qty=D(50))
+        p = flow.products(done=True)
+        self.assertEqual([g['code'] for g in p], ['F1'])
+        g = p[0]
+        self.assertEqual([r['key'] for r in g['rows']], [f'so-{self.line.pk}'])
+        self.assertEqual(g['state'], 'late')  # 발주 납기 지남이 가장 나쁜 단계
+        parts = {x['code']: x for x in g['parts']}
+        self.assertEqual((parts['S1']['depth'], parts['S1']['qty'], [r['work_order']['number'] for r in parts['S1']['rows']]), (1, '2', ['WO-S']))
+        self.assertEqual((parts['R1']['depth'], parts['R1']['check'], parts['R1']['lots']), (2, '수입검사', {'total': 1, 'pass': 0, 'fail': 0, 'wait': 1}))

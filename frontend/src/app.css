@@ -288,3 +288,19 @@ a.flow-box:hover { border-color: currentColor; }
 .inspect-guide { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; margin-bottom: 12px; }
 .inspect-guide > div { border: 1px solid var(--app-border); border-radius: 8px; padding: 8px 12px; }
 .inspect-guide b { font-size: 18px; }
+/* 업무 흐름 완제품 카드: 접힌 머리 = 품목·건수·단계별 가장 나쁜 상태 칩, 펼치면 수주 흐름과 BOM 부품 상세 */
+.flow-product { border: 1px solid var(--app-border); border-left: 4px solid var(--flow-c); border-radius: 8px; margin-bottom: 10px; }
+.flow-product.flow-wait, .flow-product.flow-none { border-left-color: var(--app-border); }
+.flow-product-head { all: unset; box-sizing: border-box; width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 16px; cursor: pointer; font-size: 13px; }
+.flow-product-head:focus-visible { outline: 2px solid var(--ant-color-primary, #0a6ed1); outline-offset: -2px; border-radius: 8px; }
+.flow-product-head b { font-size: 15px; }
+.flow-caret, .flow-sub { color: var(--app-label); }
+.flow-mini { display: flex; flex-wrap: wrap; gap: 4px; flex-basis: 100%; padding-left: 22px; }
+.flow-product-body { padding: 0 16px 12px; }
+.flow-product-body h3 { font-size: 14px; margin: 12px 0 6px; }
+.flow-parts { list-style: none; padding: 0; margin: 0; }
+.flow-parts > li { border-left: 2px solid var(--app-border); padding: 4px 0 4px 10px; margin-bottom: 6px; }
+.flow-part-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin-bottom: 4px; }
+.flow-part-head small { color: var(--app-label); }
+.flow-warn { color: var(--app-critical); font-weight: 600; }
+.flow-bad { color: var(--app-negative); font-weight: 600; }

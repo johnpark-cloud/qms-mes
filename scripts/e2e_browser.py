@@ -1423,7 +1423,10 @@ try:
             page.goto('/app/overview')
             page.locator('.ant-menu-item', has_text='업무 흐름').first.click()
             page.wait_for_url('**/app/flow', timeout=5000)
-            page.locator('.flow-row, .ant-empty').first.wait_for(timeout=5000)
+            page.locator('.flow-product, .ant-empty').first.wait_for(timeout=5000)
+            if page.locator('.flow-product').count():  # 완제품을 누르면 수주 흐름·부품 상세가 펼쳐진다
+                page.locator('.flow-product-head').first.click()
+                page.locator('.flow-product-body').first.wait_for(timeout=5000)
             ok, why = True, page.url
         except Exception as e:
             ok, why = False, str(e)[:120]

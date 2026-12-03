@@ -152,6 +152,57 @@ def _flow(item, qty, path):
             'children': [_flow(b.component, _qty(b.qty), path) for b in BomLine.objects.filter(parent=item).select_related('component').order_by('component__code')]}
 
 
+STATE_TEXT = {'wait': '대기', 'nospec': '검사기준 없음', 'ng': '불합격', 'open': '판정 전', 'done': '합격'}
+
+
+class StockView(APIView):
+    """재고 LOT 검사 현황: 잔량이 있는 LOT마다 걸리는 검사(수입·공정·출하)와 그 단계. 할 일(대기·기준 없음)이 먼저.
+    걸리는 검사 = 작업지시 없는 LOT 수입, 작업지시 LOT 공정, 완제품 출하, 그리고 이미 해 본 구분."""
+    schema = None
+
+    def get(self, request):
+        require_perm(request.user, PERM)
+        from core.inventory import _sum
+        from core.models import LotLink, Shipment, StockAdjustment
+        q = request.query_params.get('q', '').strip()
+        lots = (Lot.objects.select_related('item')
+                .annotate(used=_sum(LotLink, 'parent'), shipped=_sum(Shipment, 'lot'), adjusted=_sum(StockAdjustment, 'lot'),
+                          held=Exists(Hold.objects.filter(lot=OuterRef('pk'), released_at__isnull=True)))
+                .order_by('created_at', 'pk'))
+        if q:
+            lots = lots.filter(Q(number__icontains=q) | Q(item__code__icontains=q) | Q(item__name__icontains=q) | Q(supplier__icontains=q))
+        lots = [x for x in lots if x.qty - x.used - x.shipped + x.adjusted != 0]
+        last = {}  # (lot, 구분) → 마지막 판정. 오래된 것부터 덮어쓴다.
+        for lot_id, t, res in (Inspection.objects.filter(lot__in=[x.pk for x in lots])
+                               .order_by('inspected_at', 'pk').values_list('lot_id', 'spec__inspection_type', 'result')):
+            last[lot_id, t] = res
+        specs, names, rows = {}, dict(InspectionSpec.TYPES), []
+        for x in lots:
+            types = {t for t, on in ((InspectionSpec.INCOMING, x.work_order_id is None), (InspectionSpec.PROCESS, x.work_order_id is not None),
+                                     (InspectionSpec.OUTGOING, x.item.item_type == Item.FINISHED)) if on}
+            types |= {t for (lid, t) in last if lid == x.pk}
+            checks = []
+            for t in names:
+                if t not in types:
+                    continue
+                if (x.pk, t) in last:
+                    res = last[x.pk, t]
+                    checks.append({'type': t, 'type_display': names[t], 'state': 'done' if res == Inspection.PASS else 'ng' if res else 'open', 'spec_id': None})
+                    continue
+                key = (x.item_id, t)
+                if key not in specs:
+                    specs[key] = getattr(InspectionSpec.current(x.item, t), 'pk', None)
+                checks.append({'type': t, 'type_display': names[t], 'state': 'wait' if specs[key] else 'nospec', 'spec_id': specs[key]})
+            todo = next((c for c in checks if c['state'] in ('wait', 'nospec', 'open')), None)
+            ng = next((c for c in checks if c['state'] == 'ng'), None)
+            step = (f"{todo['type_display']} {STATE_TEXT[todo['state']]}" if todo and todo['state'] != 'nospec'
+                    else '검사기준 없음' if todo else f"{ng['type_display']} 불합격" if ng else '검사 완료' if checks else '검사 없음')
+            rows.append({**_lot(x, x.held), 'on_hand': _qty(x.qty - x.used - x.shipped + x.adjusted), 'work_order': x.work_order_id is not None,
+                         'created_at': timezone.localtime(x.created_at).isoformat(), 'checks': checks, 'next': step, 'todo': todo is not None})
+        rows.sort(key=lambda r: not r['todo'])  # 안정 정렬: 할 일 먼저, 그 안은 오래된 순
+        return Response({'rows': rows[:500], 'count': len(rows)})
+
+
 class ItemFlowView(APIView):
     """품목 공정 흐름: BOM 아래로 내려가며 품목마다 라우팅 공정과 걸리는 검사·기준 상태·대기 LOT 수."""
     schema = None

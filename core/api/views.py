@@ -237,7 +237,7 @@ class FlowView(APIView):
         from core import flow
         if not flow.can_view(request.user):
             raise PermissionDenied
-        return Response({'rows': flow.lines(done=bool(request.GET.get('all')))})
+        return Response({'products': flow.products(done=bool(request.GET.get('all')))})
 
 
 class InventoryView(APIView):

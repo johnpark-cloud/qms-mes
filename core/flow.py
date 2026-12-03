@@ -3,7 +3,7 @@
 발주·입고는 작업지시 LOT의 투입 계보(Lot.ancestors)에서 발주 품목이 있는 LOT으로 잇는다. 상태: done·active·wait·sign·late·ng·none."""
 from django.utils import timezone
 
-from .models import Lot, SalesOrderLine, WorkOrder, result_text
+from .models import BomLine, Item, Lot, SalesOrderLine, WorkOrder, result_text
 from .relations import record_url, trace_url
 
 # 영업·생산·품질 누구든 볼 수 있다(core/nav.py 홈 묶음, core/api/views.py FlowView)
@@ -103,7 +103,7 @@ def _row(line, today):
     stages.append({'key': 'shipment', 'title': '출하', 'state': st, 'summary': f'출하 {_f(shipped):g}/{_f(line.qty):g} · {line.otd}',
                    'items': [{'label': str(s.lot), 'sub': f'{_f(s.qty):g}개 · {timezone.localtime(s.shipped_at):%m-%d}', 'state': 'done',
                               'url': record_url(s)} for s in line.shipments.select_related('lot')]})
-    return {'key': f'so-{line.pk}', 'id': line.pk, 'line_no': line.line_no, 'item': f'{line.item.code} {line.item.name}', 'qty': _f(line.qty),
+    return {'key': f'so-{line.pk}', 'id': line.pk, 'item_id': line.item_id, 'line_no': line.line_no, 'item': f'{line.item.code} {line.item.name}', 'qty': _f(line.qty),
             'due': line.due, 'status': so.status,
             'order': {'number': so.number, 'customer': str(so.customer), 'customer_po_no': so.customer_po_no, 'url': record_url(so)},
             'stages': stages}
@@ -113,7 +113,7 @@ def _wo_row(wo, today):
     """수주 없는 사내 작업지시 한 건."""
     stages, lots = _middle(wo.item, wo.planned_qty, [wo], today)
     stages.append(_insp_stage('outgoing', '출하검사', lots, 'OUTGOING'))
-    return {'key': f'wo-{wo.pk}', 'id': wo.pk, 'line_no': None, 'item': f'{wo.item.code} {wo.item.name}', 'qty': _f(wo.planned_qty),
+    return {'key': f'wo-{wo.pk}', 'id': wo.pk, 'item_id': wo.item_id, 'line_no': None, 'item': f'{wo.item.code} {wo.item.name}', 'qty': _f(wo.planned_qty),
             'due': wo.due_date, 'status': wo.get_status_display(), 'order': None,
             'work_order': {'number': wo.number, 'url': record_url(wo)}, 'stages': stages}
 
@@ -134,3 +134,74 @@ def lines(done=False, limit=50):
     if not done:
         wos = wos.exclude(status=WorkOrder.DONE)
     return rows + [_wo_row(wo, today) for wo in wos[:limit]]
+
+
+WORST = ('ng', 'late', 'sign', 'active', 'wait', 'done', 'none')  # 묶음 상태는 가장 나쁜 단계
+
+
+def _worst(states):
+    return next((s for s in WORST if s in states), 'none')
+
+
+def _roots(item, seen=None):
+    """이 품목을 쓰는 BOM 위 완제품들(코드 순). 완제품이면 자기 자신, 위에 완제품이 없으면 빈 목록."""
+    if item.item_type == Item.FINISHED:
+        return [item]
+    seen = (seen or set()) | {item.pk}
+    out = {}
+    for b in BomLine.objects.filter(component=item).select_related('parent'):
+        if b.parent_id not in seen:  # BOM 순환은 끊는다
+            out.update({r.pk: r for r in _roots(b.parent, seen)})
+    return sorted(out.values(), key=lambda i: i.code)
+
+
+def _lots(item):
+    """부품 LOT 검사 요약: 라우팅이 있으면 공정검사, 없으면 수입검사의 LOT별 최근 판정."""
+    itype = 'PROCESS' if item.routing.exists() else 'INCOMING'
+    count = {'total': 0, 'pass': 0, 'fail': 0, 'wait': 0}
+    for lot in Lot.objects.filter(item=item):
+        res = getattr(lot.latest_inspection(itype), 'result', '')
+        count['total'] += 1
+        count['pass' if res == 'PASS' else 'fail' if res == 'FAIL' else 'wait'] += 1
+    return ('공정검사' if itype == 'PROCESS' else '수입검사'), count
+
+
+def _parts(item, rows, depth=1, path=frozenset()):
+    """BOM 아래 부품을 깊이 우선으로 펼친다. 부품마다 소요량·사내 작업지시 줄·LOT 검사 요약."""
+    out = []
+    for b in BomLine.objects.filter(parent=item).select_related('component').order_by('component__code'):
+        c = b.component
+        if c.pk in path:
+            continue
+        check, lots = _lots(c)
+        out.append({'id': c.pk, 'code': c.code, 'name': c.name, 'type': c.get_item_type_display(), 'qty': format(b.qty.normalize(), 'f'),
+                    'depth': depth, 'check': check, 'lots': lots, 'rows': rows.get(c.pk, [])})
+        out += _parts(c, rows, depth + 1, path | {item.pk, c.pk})
+    return out
+
+
+def products(done=False, limit=50):
+    """완제품 기준 묶음: 수주 줄은 그 품목, 사내 작업지시는 BOM 위 첫 완제품(없으면 자기 품목) 아래.
+    묶음마다 단계별 가장 나쁜 상태와 BOM 부품 상세(부품 작업지시 줄·LOT 검사 요약)."""
+    groups, part_rows = {}, {}
+    for r in lines(done, limit):
+        item = Item.objects.get(pk=r['item_id'])
+        root = item if r['order'] else (_roots(item) or [item])[0]
+        g = groups.setdefault(root.pk, {'id': root.pk, 'code': root.code, 'name': root.name, 'type': root.get_item_type_display(),
+                                        'rows': [], 'part_rows': {}})
+        if root.pk == item.pk:
+            g['rows'].append(r)
+        else:
+            g['part_rows'].setdefault(item.pk, []).append(r)
+    out = []
+    for g in sorted(groups.values(), key=lambda g: g['code']):
+        root = Item.objects.get(pk=g['id'])
+        stages = {}
+        for r in g['rows'] or [x for rs in g['part_rows'].values() for x in rs]:
+            for s in r['stages']:
+                stages.setdefault(s['key'], {'key': s['key'], 'title': s['title'], 'states': set()})['states'].add(s['state'])
+        g['stages'] = [{'key': s['key'], 'title': s['title'], 'state': _worst(s['states'])} for s in stages.values()]
+        g['state'] = _worst({s['state'] for s in g['stages']} | {s['state'] for rs in g['part_rows'].values() for r in rs for s in r['stages']})
+        g['parts'] = _parts(root, g.pop('part_rows'))
+        out.append(g)
+    return out
