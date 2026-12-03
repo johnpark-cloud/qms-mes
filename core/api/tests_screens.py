@@ -50,6 +50,35 @@ class ModuleSettingsApiTest(TestCase):
         self.assertIn('심사', r.json()['detail'])
         self.assertEqual(self.post({'key': 'base', 'enabled': False}).status_code, 400)
 
+    def test_groups_cover_every_module_once(self):
+        from core.modules import GROUPS, MODULES
+        keys = [k for g in GROUPS.values() for k in g.modules]
+        self.assertEqual(sorted(keys), sorted(MODULES))
+
+    def test_group_toggle(self):
+        self.client.force_login(self.root)
+        groups = {g['key']: g for g in self.client.get('/api/core/modules/').json()['groups']}
+        self.assertEqual(groups['qms']['state'], 'on')
+        self.assertEqual(groups['erp']['area'], '엔터프라이즈 솔루션')
+        r = self.post({'group': 'crm', 'enabled': False})
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(set(ModuleSwitch.objects.filter(enabled=False).values_list('key', flat=True)), {'qms_claim', 'qms_customer'})
+        self.assertEqual(next(g for g in r.json()['groups'] if g['key'] == 'crm')['state'], 'off')
+        self.post({'group': 'crm', 'enabled': True})
+        self.assertFalse(ModuleSwitch.objects.filter(enabled=False).exists())
+
+    def test_group_off_inner_order_and_rollback(self):
+        self.client.force_login(self.root)
+        r = self.post({'group': 'qms', 'enabled': False})  # 설계변경(PLM)이 검사를 쓴다 → 전부 되돌림
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('설계변경', r.json()['detail'])
+        self.assertFalse(ModuleSwitch.objects.filter(enabled=False).exists())
+        self.assertEqual(self.post({'group': 'plm', 'enabled': False}).status_code, 200)
+        self.assertEqual(self.post({'group': 'qms', 'enabled': False}).status_code, 200)  # 심사→CAPA, 4M→검사 순서로 끈다
+        g = next(g for g in self.client.get('/api/core/modules/').json()['groups'] if g['key'] == 'qms')
+        self.assertEqual(g['state'], 'off')
+        self.assertEqual(self.post({'group': 'nope', 'enabled': False}).status_code, 400)
+
     def test_menu_opens_new_page(self):
         hrefs = [h for _, links in visible_nav(self.root) for _, h in links]
         self.assertIn('/admin/core/moduleswitch/', hrefs)  # NAV는 관리 주소, 화면으로 낼 때 새 화면

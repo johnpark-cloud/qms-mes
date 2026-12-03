@@ -102,6 +102,7 @@ React 19·TypeScript·Vite·Ant Design 새 화면. 개발 PC에서 `npm run buil
 ## 모듈 설정
 
 - 어느 모델·주소가 어느 모듈인지는 `core/modules.py`의 `MODULES`·`BASE_MODELS`·`BASE_PATHS` 한 곳에서 정한다. 새 모델·새 주소를 만들면 여기에 등록해야 `core/tests_modules.py`의 전수 테스트가 통과한다.
+- 화면 묶음은 `GROUPS`(솔루션 → 모듈 키, 켜는 순서). `/api/core/modules/`에 `{group, enabled}`를 보내면 그 순서(끌 때는 거꾸로)로 한 트랜잭션에서 바꾼다.
 - 켜짐 상태는 `core.ModuleSwitch`(행이 없으면 켜짐). 요청마다 한 번 조회하고 캐시하지 않는다.
 - `core.middleware.ModuleGate`가 인증 뒤에 꺼진 모듈의 화면·API를 닫는다. 쿼리 인자로 기록 종류를 받는 첨부·메모 API는 뷰에서 `check_label`로 막는다. 메뉴는 `core/nav.py` `visible_nav`가, React는 `/api/auth/me/`의 `modules`로 걸러 낸다.
 

@@ -182,6 +182,7 @@
 | 꺼진 모듈에서도 시스템 관리자는 열린 기록을 닫을 수 있다: CAPA·클레임·SCAR·내부심사(지적) 관리 화면 변경 폼, CAPA·클레임·SCAR·내부심사(지적) 기록 화면의 상세 저장과 「종결」(`api/records/<label>/<id>/`, `…/close/`만 — 요청·승인은 403), 검사 입력(4M 초품 판정·재작업 재검사). 그 밖의 쓰기(추가·삭제 포함)는 403이다. 초품 수동 해제 규칙은 없다. | `core/modules.py` `CLOSING`, `blocked` |
 | 인터록 거부 메시지 앞에 원인 모듈과 기록 번호를 붙인다: `[부적합] NC-…`, `[4M 변경] CR-…`. | `core/models.py` `Lot.assert_usable`, `Shipment.clean` |
 | 꺼진 모듈 기록은 할 일·기한·알림·위젯·종합현황에서 빠지고, LOT 이력·검색·관련 기록에는 「비활성 모듈 기록 N건」으로만 보인다. 엑셀 보고서(404)·엑셀 일괄 등록(거부)·`collect`(거부, 파일 유지)·심사 대응 묶음(구역 제외)도 모듈 상태를 따른다. | `qms/due.py` `DUE_MODULE`, `qms/widgets.py`, `qms/overview.py`, `core/timeline.py`, `core/search.py`, `core/relations.py`, `qms/views.py`, `core/importer.py` |
+| 솔루션 묶음 스위치는 안쪽 모듈마다 `ModuleSwitch.clean`을 그대로 거친다. 하나라도 걸리면 묶음 전체를 되돌린다(예: PLM이 켜져 있으면 QMS를 끌 수 없음). | `core/api/screens.py` `ModuleSettingsView.post`, `core/modules.py` `GROUPS` |
 | 모듈 설정은 업무 규칙을 바꾸지 않는다. 모든 모듈을 꺼도 LOT 보류 인터록은 동작한다. | `core/tests_modules.py` `test_hold_interlock_with_all_modules_off` |
 
 ## 11. 이력

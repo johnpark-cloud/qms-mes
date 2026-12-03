@@ -1017,7 +1017,7 @@ try:
         # 옛 서버 화면을 대신한 새 화면(W2-2): 모듈 설정 표, 심사 자료 출력 품번 선택
         try:
             page.goto('/app/modules')
-            page.get_by_role('switch', name='심사 켜짐').wait_for(timeout=5000)
+            page.get_by_role('switch', name='QMS 품질관리 켜짐').wait_for(timeout=5000)
             page.goto('/app/audit-pack')
             page.get_by_text('품번을 고르면').wait_for(timeout=5000)
             item = api_get(page, '/api/qms/audit-pack/')['items'][0]['id']

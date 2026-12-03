@@ -52,6 +52,27 @@ MODULES = {
     'qms_customer': Module('고객만족·납기(OTD)', ('qms.customersatisfaction',), ('customers/', 'api/qms/customers/')),
 }
 
+
+class Group(NamedTuple):
+    area: str
+    name: str
+    desc: str
+    modules: tuple  # 켜는 순서(먼저 켤 모듈 앞). 끌 때는 거꾸로
+
+
+# 모듈 설정 화면 묶음: 솔루션 단위로 한 번에 켜고 끈다. 안쪽 모듈은 펼쳐서 따로 켜고 끌 수 있다
+FACTORY, ENTERPRISE = '팩토리 솔루션', '엔터프라이즈 솔루션'
+GROUPS = {
+    'mes': Group(FACTORY, 'MES 생산관리', '작업지시·생산실적·출하·설비·예방보전', ('mes',)),
+    'qms': Group(FACTORY, 'QMS 품질관리', '검사·4M·CAPA·심사·문서·KPI·경영검토·교육·PPAP',
+                 ('qms_inspection', 'qms_change', 'qms_capa', 'qms_audit', 'qms_document', 'qms_kpi', 'qms_review',
+                  'qms_training', 'qms_ppap')),
+    'erp': Group(ENTERPRISE, 'ERP 영업·구매·재고', '수주·발주·재고·업무 흐름', ('erp',)),
+    'plm': Group(ENTERPRISE, 'PLM 설계변경', 'ECO·품목 개정·초품 확인', ('plm',)),
+    'srm': Group(ENTERPRISE, 'SRM 공급자 관리', '공급자 시정조치 요구(SCAR)·공급자 평가', ('qms_supplier',)),
+    'crm': Group(ENTERPRISE, 'CRM 고객 관리', '고객 클레임(8D)·고객만족·납기(OTD)', ('qms_claim', 'qms_customer')),
+}
+
 BASE_MODELS = (
     'core.item', 'core.codevalue', 'core.numberrule', 'core.process', 'core.bomline', 'core.routingstep',
     'core.importprofile', 'core.lot', 'core.lotlink', 'core.nonconformance', 'core.nonconformancephoto', 'core.hold',
