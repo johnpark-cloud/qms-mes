@@ -162,8 +162,9 @@ export const ledgerQuery = (type: string, item: number | null, q: string) =>
 // qms/api/inspections.py InspectGuideView · ItemFlowView
 export interface GuideTab { waiting: number; spec_items: number; draft_specs: number; no_spec_lots: number; no_spec_items: { id: number; code: string; name: string }[] }
 export interface StockCheck { type: string; type_display: string; state: 'wait' | 'nospec' | 'ng' | 'open' | 'done'; spec_id: number | null }
-export interface StockLot extends LotInfo { on_hand: string; work_order: boolean; created_at: string; checks: StockCheck[]; next: string; todo: boolean }
-export const fetchStock = (q: string) => api<{ rows: StockLot[]; count: number }>(`/api/qms/inspect/stock/?q=${encodeURIComponent(q)}`)
+export interface StockLot extends LotInfo { on_hand: string; work_order: boolean; stage: string; created_at: string; checks: StockCheck[]; next: string; todo: boolean }
+export interface HeldLot extends StockLot { holds: { nc_id: number; nc_number: string; reason: string; created_at: string }[] }
+export const fetchStock = (q: string) => api<{ rows: StockLot[]; count: number; stages: string[]; held: HeldLot[] }>(`/api/qms/inspect/stock/?q=${encodeURIComponent(q)}`)
 export const fetchGuide = () => api<{ tabs: Record<string, GuideTab> }>('/api/qms/inspect/guide/')
 export interface FlowCheck { type: string; type_display: string; state: 'approved' | 'draft' | 'none'; spec_id: number | null; waiting: number }
 export interface FlowNode { id: number; code: string; name: string; type: string; qty: string | null; cycle?: boolean

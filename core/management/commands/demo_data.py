@@ -170,8 +170,9 @@ class Command(BaseCommand):
                 ('EX-G004', '디지털 토크 테스터', '토크 테스터', '토닉', 'TT-5', '0-5N·m', '0.01N·m', add_months(t, -1), 6, 'INTERNAL'))
         self.g = {}
         for i, (no, name, kind, maker, model, rng, res, last, months, cal) in enumerate(rows, 1):
+            lo, hi = (Decimal(x) for x in rng.rstrip('mN·').split('-'))  # '0-25mm' → 0, 25 (검사 입력 자동 선정용)
             self.g[no] = self.get(Gauge, {'number': no}, name=name, kind=kind, maker=maker, model_no=model, serial_no=f'SN-EX-{i:04d}',
-                                  measuring_range=rng, resolution=res, last_calibrated=last, interval_months=months, department=self.dept,
+                                  measuring_range=rng, range_min=lo, range_max=hi, resolution=res, last_calibrated=last, interval_months=months, department=self.dept,
                                   location='품질팀 계측실', owner=self.u['inspector'], cal_type=cal,
                                   cal_agency='' if cal == 'INTERNAL' else '한국계측교정원')
             # 교정 이력은 최근 교정일 이하로만 넣어 계측기의 최근 교정일·기한을 바꾸지 않는다

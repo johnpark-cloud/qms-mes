@@ -1,5 +1,6 @@
 import calendar
 import datetime
+import re
 from decimal import Decimal
 
 from django.conf import settings
@@ -337,6 +338,9 @@ class Gauge(models.Model):
     serial_no = models.CharField('시리얼 번호', max_length=100, blank=True)
     measuring_range = models.CharField('측정 범위', max_length=100, blank=True, help_text='예: 0-25mm')
     resolution = models.CharField('분해능', max_length=50, blank=True, help_text='예: 0.001mm')
+    range_min = models.DecimalField('측정 범위 하한', max_digits=12, decimal_places=4, null=True, blank=True,
+                                    help_text='검사 입력에서 규격(LSL~USL)을 덮는 계측기를 자동으로 고를 때 쓴다. 비면 측정 범위 표기(0-25mm)를 읽는다')
+    range_max = models.DecimalField('측정 범위 상한', max_digits=12, decimal_places=4, null=True, blank=True)
     department = models.ForeignKey('core.Department', on_delete=models.PROTECT, null=True, blank=True, related_name='+',
                                    verbose_name='관리 부서')
     location = models.CharField('보관 위치', max_length=100, blank=True)
@@ -358,6 +362,13 @@ class Gauge(models.Model):
 
     def usable_on(self, day):
         return self.active and day <= self.next_due
+
+    def span(self):
+        """측정 범위 (하한, 상한). 숫자 칸이 비면 표기 '0-25mm'·'0~150 mm'를 읽는다. 모르면 None."""
+        if self.range_min is not None and self.range_max is not None:
+            return self.range_min, self.range_max
+        m = re.match(r'\s*(\d+(?:\.\d+)?)\s*[-~]\s*(\d+(?:\.\d+)?)', self.measuring_range)
+        return (Decimal(m[1]), Decimal(m[2])) if m else None
 
 
 class GaugeCalibration(models.Model):

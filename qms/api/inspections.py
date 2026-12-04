@@ -2,7 +2,7 @@
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Count, Exists, OuterRef, Q, Subquery
+from django.db.models import Count, Exists, F, OuterRef, Q, Subquery
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
@@ -70,14 +70,11 @@ class QueueView(APIView):
         tab = request.query_params.get('tab')
         tab = tab if tab in dict(InspectionSpec.TYPES) else InspectionSpec.INCOMING
         q = request.query_params.get('q', '').strip()
-        approved = InspectionSpec.objects.filter(item=OuterRef('item'), inspection_type=tab, approved_at__isnull=False)
-        qs = (Lot.objects.select_related('item')
-              .filter(Exists(approved), ~Exists(Inspection.objects.filter(lot=OuterRef('pk'), spec__inspection_type=tab)))
-              .annotate(held=Exists(Hold.objects.filter(lot=OuterRef('pk'), released_at__isnull=True)),
-                        spec_id=Subquery(approved.order_by('-revision').values('pk')[:1]))
-              .order_by('created_at', 'pk'))
+        base, approved = _waiting(tab)
         if q:
-            qs = qs.filter(Q(number__icontains=q) | Q(item__code__icontains=q) | Q(supplier__icontains=q))
+            base = base.filter(Q(number__icontains=q) | Q(item__code__icontains=q) | Q(supplier__icontains=q))
+        qs = (base.filter(held=False).select_related('item')
+              .annotate(spec_id=Subquery(approved.order_by('-revision').values('pk')[:1])).order_by('created_at', 'pk'))
         if request.query_params.get('export') == 'xlsx':
             rows = [[x.number, x.item.code, x.item.name, x.supplier, _qty(x.qty),
                      timezone.localtime(x.created_at).strftime('%Y-%m-%d'), '보류' if x.held else ''] for x in qs]
@@ -103,6 +100,21 @@ def _relevant(tab):
     return lots.filter(item__item_type=Item.FINISHED)
 
 
+def _stocked(lots):
+    """잔량(left)과 열린 보류(held)를 붙인다."""
+    from core.inventory import _sum
+    from core.models import LotLink, Shipment, StockAdjustment
+    return lots.annotate(left=F('qty') - _sum(LotLink, 'parent') - _sum(Shipment, 'lot') + _sum(StockAdjustment, 'lot'),
+                         held=Exists(Hold.objects.filter(lot=OuterRef('pk'), released_at__isnull=True)))
+
+
+def _waiting(tab):
+    """정상 검사 대기 후보: 그 구분이 걸리는 LOT 중 승인 기준 있음·그 구분 검사 없음·잔량 있음. 보류 여부(held)는 부르는 쪽이 가른다."""
+    approved = InspectionSpec.objects.filter(item=OuterRef('item'), inspection_type=tab, approved_at__isnull=False)
+    lots = _relevant(tab).filter(Exists(approved), ~Exists(Inspection.objects.filter(lot=OuterRef('pk'), spec__inspection_type=tab)))
+    return _stocked(lots).filter(left__gt=0), approved
+
+
 class InspectGuideView(APIView):
     """검사 대기가 왜 비었는지 알려 준다: 구분별 대기 수, 승인된 기준 품목 수, 초안 기준 수, 기준이 없어 대기에 못 오는 LOT."""
     schema = None
@@ -116,7 +128,7 @@ class InspectGuideView(APIView):
             specs = InspectionSpec.objects.filter(inspection_type=tab)
             bare = _relevant(tab).filter(untested, ~Exists(approved))
             items = Item.objects.filter(pk__in=bare.values('item')).order_by('code')
-            tabs[tab] = {'waiting': Lot.objects.filter(Exists(approved), untested).count(),
+            tabs[tab] = {'waiting': _waiting(tab)[0].filter(held=False).count(),
                          'spec_items': specs.filter(approved_at__isnull=False).values('item').distinct().count(),
                          'draft_specs': specs.filter(approved_at__isnull=True).count(),
                          'no_spec_lots': bare.count(),
@@ -162,16 +174,20 @@ class StockView(APIView):
 
     def get(self, request):
         require_perm(request.user, PERM)
-        from core.inventory import _sum
-        from core.models import LotLink, Shipment, StockAdjustment
+        from core.models import WorkResult
         q = request.query_params.get('q', '').strip()
-        lots = (Lot.objects.select_related('item')
-                .annotate(used=_sum(LotLink, 'parent'), shipped=_sum(Shipment, 'lot'), adjusted=_sum(StockAdjustment, 'lot'),
-                          held=Exists(Hold.objects.filter(lot=OuterRef('pk'), released_at__isnull=True)))
-                .order_by('created_at', 'pk'))
+        lots = _stocked(Lot.objects.select_related('item', 'work_order__process')).exclude(left=0).order_by('created_at', 'pk')
         if q:
             lots = lots.filter(Q(number__icontains=q) | Q(item__code__icontains=q) | Q(item__name__icontains=q) | Q(supplier__icontains=q))
-        lots = [x for x in lots if x.qty - x.used - x.shipped + x.adjusted != 0]
+        lots = list(lots)
+        # 공정: 그 LOT의 마지막 작업 실적 공정 → 작업지시 공정 → 작업지시 없으면 입고
+        procs = {}
+        for lot_id, code, name in (WorkResult.objects.filter(lot__in=[x.pk for x in lots]).order_by('started_at', 'pk')
+                                   .values_list('lot_id', 'step__process__code', 'step__process__name')):
+            procs[lot_id] = (code, name)
+        for x in lots:
+            p = x.work_order and x.work_order.process
+            x.stage = procs.get(x.pk) or ((p.code, p.name) if p else ('', '입고') if x.work_order_id is None else ('~', '공정 미지정'))
         last = {}  # (lot, 구분) → 마지막 판정. 오래된 것부터 덮어쓴다.
         for lot_id, t, res in (Inspection.objects.filter(lot__in=[x.pk for x in lots])
                                .order_by('inspected_at', 'pk').values_list('lot_id', 'spec__inspection_type', 'result')):
@@ -197,10 +213,21 @@ class StockView(APIView):
             ng = next((c for c in checks if c['state'] == 'ng'), None)
             step = (f"{todo['type_display']} {STATE_TEXT[todo['state']]}" if todo and todo['state'] != 'nospec'
                     else '검사기준 없음' if todo else f"{ng['type_display']} 불합격" if ng else '검사 완료' if checks else '검사 없음')
-            rows.append({**_lot(x, x.held), 'on_hand': _qty(x.qty - x.used - x.shipped + x.adjusted), 'work_order': x.work_order_id is not None,
+            rows.append({**_lot(x, x.held), 'on_hand': _qty(x.left), 'work_order': x.work_order_id is not None, 'stage': x.stage[1],
                          'created_at': timezone.localtime(x.created_at).isoformat(), 'checks': checks, 'next': step, 'todo': todo is not None})
         rows.sort(key=lambda r: not r['todo'])  # 안정 정렬: 할 일 먼저, 그 안은 오래된 순
-        return Response({'rows': rows[:500], 'count': len(rows)})
+        stages = [name for _, name in sorted({x.stage for x in lots})]
+        # 보류 LOT은 정상 검사 대기가 아니다 → 본 목록에서 빼고 보류 사유(부적합)와 함께 따로
+        held = [r for r in rows if r['on_hold']]
+        reasons = {}
+        for h in (Hold.objects.filter(lot__in=[r['id'] for r in held], released_at__isnull=True)
+                  .select_related('nonconformance').order_by('created_at', 'pk')):
+            reasons.setdefault(h.lot_id, []).append({'nc_id': h.nonconformance_id, 'nc_number': h.nonconformance.number,
+                                                     'reason': h.nonconformance.description[:120],
+                                                     'created_at': timezone.localtime(h.created_at).isoformat()})
+        rows = [r for r in rows if not r['on_hold']]
+        return Response({'rows': rows[:500], 'count': len(rows), 'stages': stages,
+                         'held': [{**r, 'holds': reasons.get(r['id'], [])} for r in held[:500]]})
 
 
 class ItemFlowView(APIView):
@@ -266,8 +293,8 @@ class FormView(APIView):
             return _bad(e.messages[0])
         usable = usable_gauges()
 
-        def pick(key):
-            g = pick_gauge(key, usable)
+        def pick(c):
+            g = pick_gauge(c, usable)
             return g.pk if g else None
 
         chars = spec.characteristics.select_related('plan_line').order_by('pk')
@@ -275,7 +302,7 @@ class FormView(APIView):
             'lot': _lot(lot), 'spec': {'id': spec.pk, 'title': str(spec), 'sampling': spec.sampling},
             'characteristics': [{'id': c.pk, 'name': c.name, 'spec_text': c.spec_text(), 'unit': c.unit,
                                  'is_variable': c.is_variable, 'special': c.special, 'gauge_kind': gauge_kind(c),
-                                 'gauge': pick(gauge_kind(c)) if c.is_variable else None}
+                                 'gauge': pick(c) if c.is_variable else None}
                                 for c in chars],
             'gauges': [{'value': g.pk, 'label': str(g)} for g in usable],
             'defect_types': DEFECT_TYPES,

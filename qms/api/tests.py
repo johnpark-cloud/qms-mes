@@ -434,6 +434,27 @@ class InspectApiTest(TestCase):
         self.assertEqual(r[0]['number'], 'Q-1')  # 할 일(대기)이 먼저
         self.assertEqual(self.c(self.lead).get('/api/qms/inspect/stock/').status_code, 403)
 
+    def test_stock_lots_by_process_and_held_apart(self):
+        # 공정별로 나누고(마지막 작업 실적 공정 → 작업지시 공정 → 입고), 보류 LOT은 본 목록에서 빼서 사유와 함께 따로 준다
+        from core.models import WorkResult
+        press, weld = Process.objects.create(code='P-10', name='프레스'), Process.objects.create(code='P-20', name='용접')
+        semi = Item.objects.create(code='S-1', name='브래킷', item_type=Item.SEMI)
+        s10, s20 = (RoutingStep.objects.create(item=semi, seq=n, process=p) for n, p in ((10, press), (20, weld)))
+        wo = WorkOrder.objects.create(number='WO-1', item=semi, planned_qty=5, process=press)
+        a = Lot.objects.create(number='W-1', item=semi, qty=5, work_order=wo)
+        Lot.objects.create(number='W-2', item=semi, qty=5, work_order=wo)
+        WorkResult.objects.create(work_order=wo, step=s10, lot=a, input_qty=5, good_qty=5, started_at=timezone.now() - datetime.timedelta(hours=2))
+        WorkResult.objects.create(work_order=wo, step=s20, lot=a, input_qty=5, good_qty=5)
+        nc = Nonconformance.objects.create(lot=self.q1, description='찍힘 발견, 선별 필요')
+        r = self.c().get('/api/qms/inspect/stock/').json()
+        by = {x['number']: x['stage'] for x in r['rows']}
+        self.assertEqual(by, {'Q-2': '입고', 'W-1': '용접', 'W-2': '프레스'})  # Q-1은 보류라 빠짐
+        self.assertEqual(r['stages'], ['입고', '프레스', '용접'])  # 입고 → 라우팅 순
+        held = r['held']
+        self.assertEqual([(h['number'], h['stage'], h['on_hand']) for h in held], [('Q-1', '입고', '50')])
+        self.assertEqual(held[0]['holds'][0]['nc_id'], nc.pk)
+        self.assertEqual((held[0]['holds'][0]['nc_number'], held[0]['holds'][0]['reason']), (nc.number, '찍힘 발견, 선별 필요'))
+
     def test_item_flow_tree(self):
         fin = Item.objects.create(code='F-1', name='브래킷', item_type=Item.FINISHED)
         BomLine.objects.create(parent=fin, component=self.item, qty=2)
@@ -460,13 +481,21 @@ class InspectApiTest(TestCase):
         row = r['results'][1]
         self.assertEqual((row['item_code'], row['qty'], row['spec_id'], row['on_hold']), ('D-1', '50', self.spec.pk, False))
         q0.delete()
-        Nonconformance.objects.create(lot=self.q1, description='찍힘')
-        r = self.c().get('/api/qms/inspect/queue/?tab=bad').json()
-        self.assertEqual([x['number'] for x in r['results']], ['Q-1'])
-        self.assertTrue(r['results'][0]['on_hold'])
         self.assertEqual(self.c().get('/api/qms/inspect/queue/?tab=PROCESS').json()['count'], 0)
         self.assertEqual(self.c().get('/api/qms/inspect/queue/?q=nope').json()['count'], 0)
         self.assertEqual(self.c().get('/api/qms/inspect/queue/?q=성일').json()['count'], 1)
+        # 정상 대기품만: 보류 LOT·다 쓴 LOT·작업지시 LOT(수입 대상 아님)은 빠진다(보류는 재고 현황 「보류」에서)
+        LotLink.objects.create(parent=Lot.objects.create(number='Q-9', item=self.item, qty=3),
+                               child=Lot.objects.create(number='X-1', item=Item.objects.create(code='X', name='x', item_type=Item.SEMI), qty=3), qty=3)
+        Lot.objects.create(number='Q-8', item=self.item, qty=1, work_order=WorkOrder.objects.create(number='WO-8', item=self.item, planned_qty=1))
+        Nonconformance.objects.create(lot=self.q1, description='찍힘')
+        r = self.c().get('/api/qms/inspect/queue/?tab=bad').json()
+        self.assertEqual(r['results'], [])
+        self.assertEqual(self.c().get('/api/qms/inspect/guide/').json()['tabs']['INCOMING']['waiting'], 0)
+        Hold.objects.filter(lot=self.q1).update(released_at=timezone.now())
+        r = self.c().get('/api/qms/inspect/queue/').json()
+        self.assertEqual([x['number'] for x in r['results']], ['Q-1'])
+        self.assertFalse(r['results'][0]['on_hold'])
         r = self.c().get('/api/qms/inspect/queue/?export=xlsx')
         self.assertEqual(r.status_code, 200)
         self.assertIn('spreadsheetml', r['Content-Type'])

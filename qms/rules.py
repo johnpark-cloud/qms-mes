@@ -75,9 +75,23 @@ def gauge_kind(char):
     return (char.gauge_kind or (char.plan_line.method if char.plan_line else '')).strip()
 
 
-def pick_gauge(key, usable):
-    """종류·이름에 그 말이 들어 있는 첫 계측기. 없으면 None."""
-    return next((g for g in usable if key.lower() in f'{g.kind} {g.name}'.lower()), None) if key else None
+def pick_gauge(char, usable):
+    """검사항목에 맞는 계측기. 종류(gauge_kind)가 맞고 측정 범위가 규격(LSL~USL)을 덮는 것 중 범위가 가장 좁은 것,
+    없으면 범위를 모르는 같은 종류 첫 계측기. 범위가 규격을 못 덮는 계측기는 고르지 않는다. 없으면 None."""
+    key = gauge_kind(char).lower()
+    limits = [v for v in (char.lsl, char.usl) if v is not None]
+    fit, unknown = [], []
+    for g in usable:
+        if key and key not in f'{g.kind} {g.name}'.lower():
+            continue
+        span = g.span()
+        if span is None or not limits:
+            unknown.append(g)
+        elif all(span[0] <= v <= span[1] for v in limits):
+            fit.append((span[1] - span[0], g))
+    if fit:
+        return min(fit, key=lambda x: x[0])[1]
+    return unknown[0] if key and unknown else None
 
 
 # ---------- 측정 원자료 업로드 (docs/data-flow.md 5절) ----------
@@ -119,7 +133,7 @@ def _upload_group(lot_no, t, lines, user, usable):
             raise ValidationError(f'{line}행: {name} 값 "{value}"이(가) 숫자가 아닙니다.')
         values[c.pk] = value
         if c.is_variable:  # 계측기 칸이 비면 검사 입력 화면과 같이 맞는 계측기를 고른다
-            g = Gauge.objects.filter(number=number).first() if number else pick_gauge(gauge_kind(c), usable)
+            g = Gauge.objects.filter(number=number).first() if number else pick_gauge(c, usable)
             if number and g is None:
                 raise ValidationError(f'{line}행: 계측기 "{number}"이(가) 없습니다.')
             if g:

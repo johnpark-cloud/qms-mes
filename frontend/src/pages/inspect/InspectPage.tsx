@@ -1,10 +1,10 @@
-import { Alert, AutoComplete, Button, Form, Input, Modal, Select, Space, Switch, Table, Tag, type InputRef } from 'antd'
+import { Alert, AutoComplete, Button, Form, Input, Modal, Segmented, Select, Space, Switch, Table, Tag, type InputRef } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../../api/client'
-import { fetchGuide, fetchQueue, fetchStock, lookupLot, receiveLot, type LotResult, type Opt, type QueueRow, type StockLot } from '../../api/inspect'
+import { fetchGuide, fetchQueue, fetchStock, lookupLot, receiveLot, type HeldLot, type LotResult, type Opt, type QueueRow, type StockLot } from '../../api/inspect'
 import DataList from '../../components/DataList'
 import { useLotOptions } from '../../components/lotOptions'
 
@@ -21,7 +21,6 @@ const COLUMNS: ColumnsType<QueueRow> = [
   { title: '공급자', dataIndex: 'supplier' },
   { title: '수량', dataIndex: 'qty', align: 'right' },
   { title: '생성일', dataIndex: 'created_at', render: (v: string) => v.slice(0, 10) },
-  { title: '보류', dataIndex: 'on_hold', render: (v: boolean) => (v ? <Tag color="red">보류</Tag> : null) },
 ]
 
 const exportHref = (tab: string, q: string) => `/api/qms/inspect/queue/?tab=${tab}&q=${encodeURIComponent(q)}&export=xlsx`
@@ -57,13 +56,39 @@ const STATE: Record<string, [string, string]> = {
   wait: ['blue', '대기'], nospec: ['orange', '기준 없음'], open: ['gold', '판정 전'], ng: ['red', '불합격'], done: ['green', '합격'],
 }
 
-/** 재고 LOT 검사 현황: 번호를 몰라도 재고에서 골라 검사한다. 할 일(대기·기준 없음)이 먼저. */
+const HELD = '보류'
+
+/** 보류 LOT: 정상 검사 대기가 아니라 따로 본다. 사유는 그 LOT을 보류시킨 부적합. */
+function HeldLots({ rows, onFind }: { rows: HeldLot[]; onFind: (number: string) => void }) {
+  return (
+    <Table<HeldLot> size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 10, hideOnSinglePage: true }}
+      locale={{ emptyText: '보류된 재고 LOT이 없습니다.' }}
+      onRow={(x) => ({ onClick: () => onFind(x.number), style: { cursor: 'pointer' } })}
+      columns={[
+        { title: 'LOT', dataIndex: 'number' },
+        { title: '품목', render: (_, x) => `${x.item_code} ${x.item_name}` },
+        { title: '공정', dataIndex: 'stage' },
+        { title: '잔량', dataIndex: 'on_hand', align: 'right' },
+        { title: '보류 사유', render: (_, x) => x.holds.map((h) => (
+          <div key={h.nc_id}>
+            <Link to={`/r/core/nonconformance/${h.nc_id}`} onClick={(e) => e.stopPropagation()}>{h.nc_number}</Link> {h.reason}
+            <span className="palette-sub"> · {h.created_at.slice(0, 10)}</span>
+          </div>)) },
+      ]} />
+  )
+}
+
+/** 재고 LOT 검사 현황: 번호를 몰라도 재고에서 골라 검사한다. 공정별로 나눠 보고, 할 일(대기·기준 없음)이 먼저. 보류 LOT은 따로. */
 function StockLots({ onFind }: { onFind: (number: string) => void }) {
   const nav = useNavigate()
   const [q, setQ] = useState('')
   const [todo, setTodo] = useState(true)
+  const [stage, setStage] = useState('')
   const r = useQuery({ queryKey: ['inspect-stock', q], queryFn: () => fetchStock(q) })
-  const rows = (r.data?.rows ?? []).filter((x) => !todo || x.todo)
+  const all = r.data?.rows ?? []
+  const held = r.data?.held ?? []
+  const rows = all.filter((x) => (!todo || x.todo) && (!stage || x.stage === stage))
+  const count = (s: string) => all.filter((x) => (!todo || x.todo) && x.stage === s).length
   const wait = (x: StockLot) => x.checks.find((c) => c.state === 'wait')
   const open = (x: StockLot) => {
     const w = wait(x)
@@ -77,22 +102,27 @@ function StockLots({ onFind }: { onFind: (number: string) => void }) {
         <span><Switch size="small" checked={todo} onChange={setTodo} aria-label="검사할 LOT만" /> 검사할 LOT만</span>
         <span className="palette-sub">재고 {r.data?.count ?? 0}건 · 새로 들어온 자재는 위 칸에 새 LOT 번호를 치고 Enter → 입고 등록</span>
       </Space>
-      <Table<StockLot> size="small" rowKey="id" loading={r.isLoading} dataSource={rows} pagination={{ pageSize: 10, hideOnSinglePage: true }}
+      <Segmented style={{ marginBottom: 8, display: 'flex', width: 'fit-content', maxWidth: '100%', overflowX: 'auto' }} value={stage} onChange={(v) => setStage(String(v))}
+        options={[{ value: '', label: `전체 ${all.filter((x) => !todo || x.todo).length}` },
+          ...(r.data?.stages ?? []).map((s) => ({ value: s, label: `${s} ${count(s)}` })),
+          { value: HELD, label: <span style={{ color: held.length ? 'var(--app-negative)' : undefined }}>{HELD} {held.length}</span> }]} />
+      {stage === HELD ? <HeldLots rows={held} onFind={onFind} /> : <Table<StockLot> size="small" rowKey="id" loading={r.isLoading} dataSource={rows} pagination={{ pageSize: 10, hideOnSinglePage: true }}
         locale={{ emptyText: todo ? '검사할 재고 LOT이 없습니다.' : '재고 LOT이 없습니다.' }}
         onRow={(x) => ({ onClick: () => open(x), style: { cursor: 'pointer' } })}
         columns={[
           { title: 'LOT', dataIndex: 'number' },
           { title: '품목', render: (_, x) => `${x.item_code} ${x.item_name}` },
+          { title: '공정', dataIndex: 'stage' },
           { title: '출처', render: (_, x) => (x.work_order ? '생산' : x.supplier || '구매') },
           { title: '잔량', dataIndex: 'on_hand', align: 'right' },
           { title: '검사', render: (_, x) => x.checks.map((c) => <Tag key={c.type} color={STATE[c.state][0]}>{c.type_display} {STATE[c.state][1]}</Tag>) },
-          { title: '단계', render: (_, x) => <>{x.next}{x.on_hold && <Tag color="red" style={{ marginLeft: 6 }}>보류</Tag>}</> },
+          { title: '단계', dataIndex: 'next' },
           { title: '', width: 110, render: (_, x) => (wait(x)
             ? <Button size="small" type="primary" onClick={(e) => { e.stopPropagation(); open(x) }}>검사하기</Button>
             : x.checks.some((c) => c.state === 'nospec')
               ? <Link to={`/items/${x.item_id}`} onClick={(e) => e.stopPropagation()}>기준 만들기</Link>
               : null) },
-        ]} />
+        ]} />}
     </>
   )
 }

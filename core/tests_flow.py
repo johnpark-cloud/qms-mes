@@ -105,3 +105,22 @@ class FlowTest(TestCase):
         parts = {x['code']: x for x in g['parts']}
         self.assertEqual((parts['S1']['depth'], parts['S1']['qty'], [r['work_order']['number'] for r in parts['S1']['rows']]), (1, '2', ['WO-S']))
         self.assertEqual((parts['R1']['depth'], parts['R1']['check'], parts['R1']['lots']), (2, '수입검사', {'total': 1, 'pass': 0, 'fail': 0, 'wait': 1}))
+
+    def test_product_process_order_and_current_stage(self):
+        # 펼친 흐름은 공정 순서: 수주 → 발주 → 자재 입고·수입검사 → 반제품 공정 → 완제품 공정 → 출하검사 → 출하. 머리에는 현재 단계 하나
+        semi = Item.objects.create(code='S1', name='반제품', item_type=Item.SEMI)
+        BomLine.objects.create(parent=self.fg, component=semi, qty=D(2))
+        BomLine.objects.create(parent=semi, component=self.raw_lot.item, qty=D(1))
+        RoutingStep.objects.create(item=semi, seq=10, process=Process.objects.create(code='P05', name='절단'))
+        WorkOrder.objects.create(number='WO-S', item=semi, planned_qty=D(50))
+        g = flow.products(done=True)[0]
+        nodes = g['process']
+        self.assertEqual([n['key'] for n in nodes],
+                         ['order', 'purchase', 'incoming', f'make-{semi.pk}', f'make-{self.fg.pk}', 'outgoing', 'shipment'])
+        self.assertEqual(nodes[2]['items'][0]['label'], 'R1 원판')
+        self.assertEqual(nodes[2]['state'], 'wait')  # 자재 LOT 수입검사 대기
+        self.assertEqual([(s['process'], s['good']) for s in nodes[3]['steps']], [('절단', 0)])
+        self.assertEqual([(s['process'], s['good']) for s in nodes[4]['steps']], [('프레스', 100), ('용접', 0)])
+        self.assertEqual([i['label'] for i in nodes[4]['items']], ['WO-1'])
+        self.assertEqual(g['current'], {'title': '발주', 'state': 'late'})  # 끝나지 않은 첫 단계
+        self.assertEqual(g['rows'][0]['current'], {'title': '발주', 'state': 'late'})

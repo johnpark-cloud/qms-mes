@@ -182,7 +182,7 @@ try:
             page.locator('[data-row]').first.wait_for(timeout=5000)
         except Exception:
             pass
-        want = api_get(page, '/api/qms/specs/?tab=all')['count']
+        want = api_get(page, '/api/qms/specs/?tab=latest')['count']
         check('검사기준 목록 줄 수가 API와 같음', want > 0 and page.locator('[data-row]').count() == want, f'API {want}')
         try:
             with page.expect_download(timeout=5000) as dl:

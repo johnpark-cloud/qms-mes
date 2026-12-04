@@ -295,12 +295,10 @@ a.flow-box:hover { border-color: currentColor; }
 .flow-product-head:focus-visible { outline: 2px solid var(--ant-color-primary, #0a6ed1); outline-offset: -2px; border-radius: 8px; }
 .flow-product-head b { font-size: 15px; }
 .flow-caret, .flow-sub { color: var(--app-label); }
-.flow-mini { display: flex; flex-wrap: wrap; gap: 4px; flex-basis: 100%; padding-left: 22px; }
 .flow-product-body { padding: 0 16px 12px; }
 .flow-product-body h3 { font-size: 14px; margin: 12px 0 6px; }
-.flow-parts { list-style: none; padding: 0; margin: 0; }
-.flow-parts > li { border-left: 2px solid var(--app-border); padding: 4px 0 4px 10px; margin-bottom: 6px; }
-.flow-part-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin-bottom: 4px; }
-.flow-part-head small { color: var(--app-label); }
 .flow-warn { color: var(--app-critical); font-weight: 600; }
 .flow-bad { color: var(--app-negative); font-weight: 600; }
+.flow-orders { list-style: none; padding: 0; margin: 0; }
+.flow-orders > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 6px 0; border-top: 1px solid var(--app-border); font-size: 13px; color: var(--app-label); }
+.flow-orders b { color: var(--app-text, inherit); }

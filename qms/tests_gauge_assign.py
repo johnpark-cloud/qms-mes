@@ -59,3 +59,20 @@ class GaugeAssignTest(TestCase):
         save_spec(draft, lead, {}, [{'id': c.pk, 'gauge_kind': '핀 게이지'}], None)
         c.refresh_from_db()
         self.assertEqual(c.gauge_kind, '핀 게이지')
+
+    def test_range_picks_narrowest_gauge_covering_spec(self):
+        """측정 범위(하한·상한)가 규격(LSL~USL)을 덮는 계측기 중 범위가 가장 좁은 것을 고른다. 범위 밖 계측기는 고르지 않는다."""
+        today = timezone.localdate()
+        Gauge.objects.filter(pk=self.micro.pk).update(range_min=Decimal('25'), range_max=Decimal('50'))  # 두께 9.9~10.1을 못 덮는다
+        fit = Gauge.objects.create(number='G-04', name='마이크로미터', kind='외측 마이크로미터', last_calibrated=today,
+                                   range_min=Decimal('0'), range_max=Decimal('25'))
+        Gauge.objects.create(number='G-05', name='마이크로미터 0-100', kind='외측 마이크로미터', last_calibrated=today,
+                             range_min=Decimal('0'), range_max=Decimal('100'))  # 덮지만 더 넓다
+        wide = Gauge.objects.create(number='G-06', name='핀게이지 세트', kind='핀게이지', last_calibrated=today,
+                                    measuring_range='0-10mm')  # 숫자 칸이 비면 표기(0-10mm)를 읽는다
+        Gauge.objects.create(number='G-07', name='핀게이지 큰', kind='핀게이지', last_calibrated=today,
+                             range_min=Decimal('10'), range_max=Decimal('20'))
+        f = self.form()
+        self.assertEqual(f['두께']['gauge'], fit.pk)
+        self.assertEqual(f['구멍']['gauge'], wide.pk)
+        self.assertEqual(f['폭']['gauge'], self.vernier.pk)  # 범위를 모르면 종류만으로 고른다

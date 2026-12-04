@@ -223,10 +223,10 @@ SPECS = {
         edit=('target', 'years', 'basis', 'form', 'disposal'),
         create=('target', 'years', 'basis', 'form', 'disposal')),
     'qms.gauge': Spec(
-        sections=(('기본 정보', ('number', 'name', 'kind', 'maker', 'model_no', 'serial_no', 'measuring_range', 'resolution')),
+        sections=(('기본 정보', ('number', 'name', 'kind', 'maker', 'model_no', 'serial_no', 'measuring_range', 'range_min', 'range_max', 'resolution')),
                   ('관리', ('department', 'location', 'owner', 'active')),
                   ('교정', ('cal_type', 'cal_agency', 'interval_months', 'last_calibrated', 'next_due', 'certificate'))),
-        fields=('number', 'name', 'kind', 'maker', 'model_no', 'serial_no', 'measuring_range', 'resolution',
+        fields=('number', 'name', 'kind', 'maker', 'model_no', 'serial_no', 'measuring_range', 'range_min', 'range_max', 'resolution',
                 'department', 'location', 'owner', 'cal_type', 'cal_agency', 'interval_months', 'last_calibrated', 'next_due',
                 'certificate', 'active'),
         columns=('number', 'name', 'kind', 'location', 'last_calibrated', 'next_due', 'active'),
@@ -243,9 +243,9 @@ SPECS = {
         side=('relations', 'files', 'history'),
         order=('number',),
         # 최근 교정일은 교정 이력(합격)으로 바뀌는 것이 원칙이나, 이력 없이 쓰던 대장을 위해 직접 고치는 칸도 둔다
-        edit=('number', 'name', 'kind', 'maker', 'model_no', 'serial_no', 'measuring_range', 'resolution', 'department', 'location',
+        edit=('number', 'name', 'kind', 'maker', 'model_no', 'serial_no', 'measuring_range', 'range_min', 'range_max', 'resolution', 'department', 'location',
               'owner', 'cal_type', 'cal_agency', 'interval_months', 'last_calibrated', 'active'),
-        create=('number', 'name', 'kind', 'maker', 'model_no', 'serial_no', 'measuring_range', 'resolution', 'department',
+        create=('number', 'name', 'kind', 'maker', 'model_no', 'serial_no', 'measuring_range', 'range_min', 'range_max', 'resolution', 'department',
                 'location', 'owner', 'cal_type', 'cal_agency', 'interval_months', 'last_calibrated', 'active')),
     'qms.gaugecalibration': Spec(
         fields=('gauge', 'calibrated_on', 'cal_type', 'agency', 'result', 'cert_no', 'certificate', 'note'),
