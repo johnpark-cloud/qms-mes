@@ -444,7 +444,20 @@ class NcReportTest(TestCase):
         insp.finalize()
         self.assertEqual(insp.nonconformance.origin, 'INCOMING')
         claim = CustomerClaim.objects.create(number='CL-1', customer='B사', lot=self.lot, description='용량 부족')
-        self.assertEqual(claim.nonconformance.origin, 'CLAIM')
+        self.assertEqual(claim.nonconformance.origin, 'CLAIM')  # 보류 인터록용 연동 부적합 (NCR 목록에는 안 나온다)
+
+    def test_outgoing_inspection_nc_is_process_origin(self):
+        """부적합(NCR) 유형은 공급업체·사내 공정 둘뿐: 출하검사 불합격도 사내 공정으로 등록한다."""
+        from decimal import Decimal
+        from qms.models import Characteristic, Inspection, InspectionSpec, Measurement
+        from qms.tests import approve
+        spec = InspectionSpec.objects.create(item=self.item, inspection_type='OUTGOING')
+        thk = Characteristic.objects.create(spec=spec, name='두께', lsl=Decimal('9.5'), usl=Decimal('10.5'))
+        approve(spec, self.lead)
+        insp = Inspection.objects.create(lot=self.lot, spec=spec)
+        Measurement.objects.create(inspection=insp, characteristic=thk, value=Decimal('11'))
+        insp.finalize()
+        self.assertEqual(insp.nonconformance.origin, 'PROCESS')
 
     def test_delete_removes_photo_file(self):
         import os
@@ -560,7 +573,11 @@ class NcQuickTest(TestCase):
         self.assertIn('photos', r.json()['fields'])
         self.assertEqual(Nonconformance.objects.count(), 0)
         origins = self.client.get('/api/core/nc-quick/').json()['origins']
-        self.assertEqual(origins[0], {'value': 'INCOMING', 'label': '수입검사·공급자'})
+        self.assertEqual(origins, [{'value': 'INCOMING', 'label': '공급업체 부적합'}, {'value': 'PROCESS', 'label': '사내 공정 부적합'}])
+        # 고객 불만은 VoC 메뉴에서만 등록한다: 새 부적합 화면은 CLAIM·RETURN을 받지 않는다
+        r = self.client.post('/api/core/nc-quick/', {'lot': 'L1', 'origin': 'CLAIM', 'description': '불만', 'defect_qty': '1'})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('origin', r.json()['fields'])
         self.client.force_login(User.objects.create_user('nop', is_staff=True))
         self.assertEqual(self.client.get('/api/core/nc-quick/').status_code, 403)
         self.assertEqual(self.client.post('/api/core/nc-quick/', {'lot': 'L1'}).status_code, 403)

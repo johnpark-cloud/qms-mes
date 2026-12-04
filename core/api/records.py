@@ -157,7 +157,7 @@ class RecordColumnsView(APIView):
 
 NO_ADD = {'core.hold', 'qms.ppapelement'}  # 보류는 부적합 등록으로, PPAP 요소는 제출마다 저절로 생긴다
 # 새로 만들기가 없는 종류: 주소로 들어오면 어디서 생기는지 알려 준다
-NO_CREATE = {'core.nonconformance': '부적합은 부적합 등록 화면에서 등록합니다. 등록하면 LOT이 바로 보류됩니다.',
+NO_CREATE = {'core.nonconformance': '부적합은 부적합 등록 화면에서 등록합니다. 등록하면 LOT이 바로 보류됩니다. 고객 불만은 VoC 메뉴에서 등록합니다.',
              'core.hold': '보류는 부적합을 등록하면 저절로 걸리고, 부적합 처분으로만 풀립니다.',
              'qms.ppapelement': 'PPAP 요소는 PPAP 제출을 만들면 저절로 생깁니다.'}
 

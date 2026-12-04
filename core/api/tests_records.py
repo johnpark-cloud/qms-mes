@@ -211,7 +211,7 @@ class RecordsApiTest(TestCase):
         from core.models import Item, Lot, Nonconformance
         other = Lot.objects.create(number='L-9', item=Item.objects.get(code='R1'))
         Nonconformance.objects.create(lot=other, description='긁힘')
-        n = Nonconformance.objects.count()
+        n = Nonconformance.objects.exclude(origin__in=Nonconformance.VOC_ORIGINS).count()  # 고객 불만 연동 건은 NCR 목록에 없다
         self.assertEqual(self.client.get(f'/api/records/core.nonconformance/?tab=all&f_lot={other.pk}').json()['count'], 1)
         self.assertEqual(self.client.get('/api/records/core.nonconformance/?tab=all&f_lot=999999').json()['count'], n)
         today = timezone.localdate().isoformat()
@@ -549,6 +549,26 @@ class RecordsNcApiTest(TestCase):
         self.assertEqual(len(kids['holds']['rows']), 1)
         d = self.client.get('/api/records/core.lot/?tab=hold').json()
         self.assertEqual(sorted(r['cells']['number'] for r in d['results']), ['FG-1', 'RAW-1'])  # 하위 계보도 보류
+
+    def test_ncr_list_has_only_supplier_and_process(self):
+        """NCR 목록에는 고객 불만(CLAIM·RETURN) 연동 부적합이 없다. VoC 메뉴에서만 본다. 보류 인터록은 그대로."""
+        from core.models import Nonconformance
+        from qms.models import CustomerClaim
+        claim = CustomerClaim.objects.create(number='CL-1', customer='B사', lot=self.fg, description='용량 부족')
+        voc_nc = claim.nonconformance
+        self.assertEqual(voc_nc.origin, 'CLAIM')
+        self.assertTrue(voc_nc.holds.filter(lot=self.fg).exists())  # LOT 보류는 그대로 걸린다
+        proc = Nonconformance.objects.create(lot=self.fg, origin='OUTGOING', description='출하', defect_type='외관')
+        for tab, want in (('open', {self.nc.number, proc.number}), ('all', {self.nc.number, proc.number}),
+                          ('supplier', {self.nc.number}), ('process', {proc.number})):
+            d = self.client.get(f'/api/records/core.nonconformance/?tab={tab}').json()
+            self.assertEqual({r['cells']['number'] for r in d['results']}, want, tab)
+        self.assertNotIn(voc_nc.number, {r['cells']['number'] for r in
+                                         self.client.get('/api/records/core.nonconformance/?tab=closed').json()['results']})
+        # 연동 부적합은 종류 변경 목록에서도 고를 수 없다
+        d = self.get('core.nonconformance', self.nc.pk).json()
+        origin = {e['key']: e for e in d['edit']}['origin']
+        self.assertEqual([c['value'] for c in origin['choices']], ['INCOMING', 'PROCESS'])
 
     def test_hold_is_read_only(self):
         for user in (self.boss, self.root):

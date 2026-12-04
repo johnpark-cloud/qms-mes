@@ -84,7 +84,12 @@ EVIDENCE_RECORDS = {'qms.controlplan': 'item', 'qms.inspectionspec': 'item', 'qm
 EVIDENCE_LIMIT = 50  # 종류마다 최근 기록만 고를 수 있게 보인다
 
 # 승인 서명만 넣는 선택지: 수정 드롭다운에서 뺀다(모델 clean도 막는다)
-SIGN_CHOICES = {'qms.changerequest': {'stage': {'APPROVED'}}}
+SIGN_CHOICES = {'qms.changerequest': {'stage': {'APPROVED'}},
+                'core.nonconformance': {'origin': {'OUTGOING', 'CLAIM', 'RETURN'}}}  # 옛 값은 보이기만, 새로 고르지 않는다
+
+
+def _ncr(qs):
+    return qs.exclude(origin__in=('CLAIM', 'RETURN'))
 # 양식지 끝에 변경 이력(simple-history)을 「개정 이력」 표로 붙이는 기록
 HISTORY_DOCS = {'qms.changerequest'}
 
@@ -314,8 +319,12 @@ SPECS = {
                 'approved_at', 'closed_at'),
         columns=('number', 'origin', 'lot', 'defect_type', 'detected_at', 'disposition', 'closed_at'),
         search=('number', 'lot__number', 'description', 'defect_type'),
-        tabs=(('open', '진행', lambda qs: qs.filter(closed_at__isnull=True)), ALL,
-              ('closed', '종결', lambda qs: qs.filter(closed_at__isnull=False))),
+        # 고객 불만(CLAIM·RETURN)이 LOT 보류용으로 만든 연동 부적합은 VoC 메뉴에서 보고 여기에는 나오지 않는다
+        tabs=(('open', '진행', lambda qs: _ncr(qs).filter(closed_at__isnull=True)),
+              ('supplier', '공급업체', lambda qs: qs.filter(origin='INCOMING')),
+              ('process', '사내 공정', lambda qs: qs.filter(origin__in=('PROCESS', 'OUTGOING'))),
+              ('all', '전체', lambda qs: _ncr(qs)),
+              ('closed', '종결', lambda qs: _ncr(qs).filter(closed_at__isnull=False))),
         children=(Child('holds', '보류', ('lot', 'created_at', 'released_at'), ('-created_at', '-pk')),
                   Child('photos', '사진', ('caption', 'file', 'uploaded_at'), ('pk',))),
         order=('-detected_at', '-pk'),

@@ -159,7 +159,7 @@ class NcQuickView(APIView):
 
     def get(self, request):
         require_perm(request.user, 'core.add_nonconformance')
-        return Response({'origins': [{'value': v, 'label': label} for v, label in Nonconformance.ORIGINS]})
+        return Response({'origins': [{'value': v, 'label': label} for v, label in Nonconformance.NCR_ORIGINS]})
 
     def post(self, request):
         from core.views import QuickNcForm, save_quick_nc

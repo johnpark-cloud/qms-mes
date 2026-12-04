@@ -34,7 +34,7 @@ MODULES = {
     # 초품(FAI) 확인이 검사 판정을 본다
     'plm': Module('설계변경 (ECO·품목 개정·초품 확인)', ('core.engineeringchange',), requires=('qms_inspection',)),
     'qms_capa': Module('시정조치(CAPA)', ('qms.capa',)),
-    'qms_claim': Module('고객 클레임 (8D)', ('qms.customerclaim', 'qms.customerrule'), ('api/qms/customer-rules/',)),
+    'qms_claim': Module('VoC(고객 불만)', ('qms.customerclaim', 'qms.customerrule'), ('api/qms/customer-rules/',)),
     'qms_supplier': Module('공급자 시정조치 요구(SCAR)·평가', ('qms.scar',), ('suppliers/', 'api/qms/suppliers/')),
     'qms_ppap': Module('PPAP', ('qms.ppapsubmission', 'qms.ppapelement')),
     # 심사 발견사항이 CAPA를 외래키로 가리킨다
@@ -70,7 +70,7 @@ GROUPS = {
     'erp': Group(ENTERPRISE, 'ERP 영업·구매·재고', '수주·발주·재고·업무 흐름', ('erp',)),
     'plm': Group(ENTERPRISE, 'PLM 설계변경', 'ECO·품목 개정·초품 확인', ('plm',)),
     'srm': Group(ENTERPRISE, 'SRM 공급자 관리', '공급자 시정조치 요구(SCAR)·공급자 평가', ('qms_supplier',)),
-    'crm': Group(ENTERPRISE, 'CRM 고객 관리', '고객 클레임(8D)·고객만족·납기(OTD)', ('qms_claim', 'qms_customer')),
+    'crm': Group(ENTERPRISE, 'CRM 고객 관리', 'VoC(고객 불만)·고객만족·납기(OTD)', ('qms_claim', 'qms_customer')),
 }
 
 BASE_MODELS = (

@@ -80,13 +80,14 @@ export default function NcNew() {
         />
       )}
       {meta.error && <Alert style={{ marginBottom: 12 }} type="error" message={meta.error instanceof ApiError ? meta.error.detail : '불러오지 못했습니다.'} />}
-      <Form form={form} layout="vertical" initialValues={{ lot: lotText, origin: params.get('origin') || 'PROCESS', description: params.get('description') ?? undefined, defect_qty: 1 }} onFinish={submit} autoComplete="off">
+      <Form form={form} layout="vertical" initialValues={{ lot: lotText, origin: params.get('origin') === 'INCOMING' ? 'INCOMING' : 'PROCESS', description: params.get('description') ?? undefined, defect_qty: 1 }} onFinish={submit} autoComplete="off">
         <Form.Item label="LOT 번호" name="lot" rules={[{ required: true, whitespace: true, message: 'LOT 번호를 입력하세요.' }]}>
           <AutoComplete options={lotOptions} onChange={setLotText} defaultActiveFirstOption={false}>
             <Input size="large" placeholder="스캔하거나 번호·품번 일부 입력" />
           </AutoComplete>
         </Form.Item>
-        <Form.Item label="발생 유형" name="origin" rules={[{ required: true, message: '발생 유형을 고르세요.' }]}>
+        <Form.Item label="발생 유형" name="origin" rules={[{ required: true, message: '발생 유형을 고르세요.' }]}
+          extra="고객 불만은 여기가 아니라 「VoC(고객 불만)」 메뉴에서 등록합니다.">
           <Select options={meta.data?.origins ?? []} loading={meta.isLoading} />
         </Form.Item>
         <Form.Item label="부적합 내용" name="description" rules={[{ required: true, whitespace: true, message: '부적합 내용을 입력하세요.' }]}>

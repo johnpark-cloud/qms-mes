@@ -568,7 +568,7 @@ class LotAdmin(BaseAdmin):
                      ('부적합', obj.nonconformances.all(), q),
                      ('보류', obj.holds.select_related('nonconformance'), q),
                      ('출하', obj.shipments.all(), q),
-                     ('고객 클레임', CustomerClaim.objects.filter(lot=obj), q),
+                     ('VoC(고객 불만)', CustomerClaim.objects.filter(lot=obj), q),
                      ('SCAR', Scar.objects.filter(lot=obj), q)]
 
 
@@ -671,7 +671,7 @@ class NonconformanceAdmin(ReportLinksMixin, BaseAdmin):
         q = f'nonconformance__id__exact={obj.pk}'
         return obj.lot, [('원 검사', Inspection.objects.filter(nonconformance=obj).select_related('lot', 'spec'), q),
                          ('보류', obj.holds.select_related('lot'), q),
-                         ('고객 클레임', CustomerClaim.objects.filter(nonconformance=obj), q),
+                         ('VoC(고객 불만)', CustomerClaim.objects.filter(nonconformance=obj), q),
                          ('SCAR', obj.scars.all(), q)]
 
     def get_form(self, request, obj=None, **kwargs):

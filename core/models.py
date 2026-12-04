@@ -710,8 +710,12 @@ def _nc_number():
 
 
 class Nonconformance(models.Model):
-    ORIGINS = [('INCOMING', '수입검사·공급자'), ('PROCESS', '공정 내부'), ('OUTGOING', '출하검사'), ('CLAIM', '고객 클레임'),
-               ('RETURN', '반품')]
+    # 부적합(NCR)은 공급업체·사내 공정 둘만 새로 등록한다. 나머지는 옛 기록을 보여 주기 위해 남긴 값이다:
+    # OUTGOING(출하검사)은 사내 공정으로 합쳤고, CLAIM·RETURN은 고객 불만(VoC)이 LOT 보류용으로 자동 만든 연동 부적합이다.
+    ORIGINS = [('INCOMING', '공급업체 부적합'), ('PROCESS', '사내 공정 부적합'), ('OUTGOING', '사내 공정 부적합(출하검사)'),
+               ('CLAIM', 'VoC(고객 불만)'), ('RETURN', 'VoC(고객 반품)')]
+    NCR_ORIGINS = ORIGINS[:2]
+    VOC_ORIGINS = ('CLAIM', 'RETURN')
     AFTER_APPROVAL = {'cost', 'customer_notified_on', 'capa_required', 'mailed_at'}  # 승인 뒤에도 기록하는 칸
     INTERLOCK = ['lot', 'detected_at', 'disposition', 'customer_approval_ref']  # 종결 뒤 바뀌면 보류 계산이 어긋나는 칸
     REWORK, REPAIR, SCRAP, RETURN, CONCESSION = 'REWORK', 'REPAIR', 'SCRAP', 'RETURN', 'CONCESSION'

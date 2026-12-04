@@ -99,7 +99,7 @@ export default function AuditPack() {
             <>
               <h2>4. 연결 시정조치(CAPA)·8D·SCAR</h2>
               {refs('CAPA', d.capas!)}
-              {refs('고객 클레임(8D)', d.claims!)}
+              {refs('VoC(고객 불만)', d.claims!)}
               {refs('SCAR', d.scars!)}
             </>
           )}

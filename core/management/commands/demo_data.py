@@ -366,15 +366,15 @@ class Command(BaseCommand):
             nc.disposition, nc.customer_approval_ref = 'CONCESSION', 'EX-CUST-APR-002'
             nc.approved_by, nc.approved_at, nc.capa_required = self.u['lead'], self.now, False
             nc.save()
-        nc = self.nc('EX-L-F300-03', '출하 전 도금 외관 얼룩', origin='OUTGOING', process=self.p['EX-P40'], defect_type='외관(얼룩)',
+        nc = self.nc('EX-L-F300-03', '출하 전 도금 외관 얼룩', origin='PROCESS', process=self.p['EX-P40'], defect_type='외관(얼룩)',
                      defect_qty=D(6), inspected_qty=D(150), contained_qty=D(6), sorting_result='재고 150개 선별, 6개 격리', special_char='SC')
-        nc = self.nc('EX-L-F310-02', '고객 반품 - 힌지 소음', origin='RETURN', defect_type='소음', defect_qty=D(4), inspected_qty=D(80),
+        nc = self.nc('EX-L-F310-02', '출하 전 힌지 소음 - 선별 후 반품', origin='PROCESS', process=self.p['EX-P40'], defect_type='소음', defect_qty=D(4), inspected_qty=D(80),
                      contained_qty=D(4), sorting_result='반품 4개 격리')
         if nc:
             nc.disposition, nc.approved_by, nc.approved_at = 'RETURN', self.u['lead'], self.now
             nc.save()
 
-        # 고객 클레임(8D): 접수 = 부적합 자동 등록 + LOT 보류
+        # VoC(고객 불만·8D): 접수 = 연동 부적합 자동 등록 + LOT 보류 (연동 부적합은 NCR 목록에 나오지 않는다)
         c = list(self.cust.values())
         full = dict(d1_team='품질 팀장·생산 반장·설비 담당', d2_problem='시트 레일 전장이 도면 상한보다 큼', d3_containment='재고·재공·출하분 선별, 의심 LOT 격리',
                     d4_root_cause='용접 지그 마모로 위치 편차', d5_corrective='지그 교체, 설비 점검 주기 단축', d6_verification='3개 LOT 전수 측정 합격',

@@ -243,7 +243,8 @@ class Inspection(models.Model):
         self.result = self.FAIL if failed else self.PASS
         if failed:
             self.nonconformance = Nonconformance.objects.create(
-                lot=self.lot, detected_at=self.inspected_at, origin=self.spec.inspection_type,
+                lot=self.lot, detected_at=self.inspected_at,
+                origin='INCOMING' if self.spec.inspection_type == 'INCOMING' else 'PROCESS',  # 출하검사도 사내 공정
                 description=f'{self.spec} 불합격: {", ".join(failed)}')
         self._finalizing = True
         self.save()
@@ -855,7 +856,7 @@ class CustomerClaim(models.Model):
     history = HistoricalRecords()
 
     class Meta:
-        verbose_name = verbose_name_plural = '고객 클레임(8D)'
+        verbose_name = verbose_name_plural = 'VoC(고객 불만)'
 
     def __str__(self):
         return f'{self.number} {self.customer}'
@@ -1056,7 +1057,7 @@ class DocumentForm(models.Model):
                ('ledger:OUTGOING', '출하검사 관리대장'), ('qms.inspectionspec', '검사기준서'), ('qms.controlplan', '관리계획서'),
                ('core.workorder', '작업지시'), ('core.workresult', '생산실적'), ('core.shipment', '출하'),
                ('core.nonconformance', '부적합(NCR)'), ('qms.capa', '시정조치(CAPA)'), ('qms.changerequest', '변경점(4M)'),
-               ('qms.customerclaim', '고객 클레임(8D)'), ('qms.scar', '공급자 시정조치(SCAR)'),
+               ('qms.customerclaim', 'VoC(고객 불만)'), ('qms.scar', '공급자 시정조치(SCAR)'),
                ('qms.ppapsubmission', 'PPAP'), ('qms.gaugecalibration', '교정 이력'), ('qms.msastudy', '측정시스템 분석(MSA)'),
                ('qms.qualification', '검사원 자격'), ('core.pmrecord', '보전 이력'), ('qms.internalaudit', '내부 심사'),
                ('qms.managementreview', '경영검토')]
@@ -1546,7 +1547,7 @@ def _capa_number():
 
 class Capa(models.Model):
     """시정·예방조치. 8D·SCAR·심사 발견사항·SPC·부적합 어디서 나왔든 한 목록에서 유효성 확인까지 추적한다."""
-    SOURCES = [('8D', '고객 클레임(8D)'), ('SCAR', '공급자(SCAR)'), ('AUDIT', '심사'), ('SPC', 'SPC 경보'),
+    SOURCES = [('8D', 'VoC(고객 불만)'), ('SCAR', '공급자(SCAR)'), ('AUDIT', '심사'), ('SPC', 'SPC 경보'),
                ('NC', '부적합'), ('OTHER', '기타')]
 
     number = models.CharField('CAPA 번호', max_length=50, unique=True, default=_capa_number)
