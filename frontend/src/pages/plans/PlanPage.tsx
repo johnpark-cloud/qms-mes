@@ -187,10 +187,10 @@ export default function PlanPage() {
     ...(d.can_approve && !approved ? [{ key: 'log', label: '이력 남기기', disabled: count > 0, onClick: () => setLogOpen(true) }] : []),
     ...(d.prev_id !== null ? [{ key: 'compare', label: compare ? '비교 닫기' : '이전 개정과 비교', onClick: () => setCompare(!compare) }] : []),
     ...(d.can_make_specs ? [{ key: 'make-specs', label: '검사기준 초안 만들기', disabled: makeSpecs.isPending, onClick: () => makeSpecs.mutate() }] : []),
-    { key: 'xlsx', label: <a href={`/api/qms/plans/${id}/document/?export=xlsx`} download>엑셀 받기</a> },
-    { key: 'pdf', label: <Link to={`/plans/${id}/print`}>인쇄/PDF</Link> },
-    { key: 'pfmea-xlsx', label: <a href={`/api/qms/plans/${id}/document/?kind=pfmea&export=xlsx`} download>PFMEA 엑셀 받기</a> },
-    { key: 'pfmea-pdf', label: <Link to={`/plans/${id}/print?kind=pfmea`}>PFMEA 인쇄/PDF</Link> },
+    { key: 'xlsx', label: <a href={`/api/qms/plans/${id}/document/?export=xlsx`} download>내보내기 · 엑셀(.xlsx)</a> },
+    { key: 'pdf', label: <Link to={`/plans/${id}/print`}>내보내기 · PDF</Link> },
+    { key: 'pfmea-xlsx', label: <a href={`/api/qms/plans/${id}/document/?kind=pfmea&export=xlsx`} download>PFMEA 내보내기 · 엑셀(.xlsx)</a> },
+    { key: 'pfmea-pdf', label: <Link to={`/plans/${id}/print?kind=pfmea`}>PFMEA 내보내기 · PDF</Link> },
   ]
 
   const props = [

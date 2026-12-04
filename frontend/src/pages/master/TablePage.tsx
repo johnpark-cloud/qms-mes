@@ -3,6 +3,7 @@ import { Alert, message } from 'antd'
 import { useEffect, useMemo, useState } from 'react'
 import { ApiError, api } from '../../api/client'
 import type { TableData } from '../../api/master'
+import ExportMenu from '../../components/ExportMenu'
 import EditGrid, { isBlank, withTail, type GridColumn, type GridRow } from '../../components/EditGrid'
 import SaveBar from '../../components/SaveBar'
 
@@ -10,14 +11,13 @@ interface Props {
   title: string
   endpoint: string
   columns: GridColumn[]
-  exportName: string
 }
 
 const norm = (v: unknown) => String(v ?? '')
 const errText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback)
 
 // 공정·고객사별 8D 기한처럼 모델 전체를 한 표로 고치는 화면.
-export default function TablePage({ title, endpoint, columns, exportName }: Props) {
+export default function TablePage({ title, endpoint, columns }: Props) {
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ['table', endpoint], queryFn: () => api<TableData>(endpoint) })
   const d = q.data
@@ -95,9 +95,7 @@ export default function TablePage({ title, endpoint, columns, exportName }: Prop
     <div style={{ paddingBottom: 72 }}>
       <h1 className="page-title">{title}</h1>
       <p>
-        <a href={`${endpoint}?export=xlsx`} download={`${exportName}.xlsx`}>
-          엑셀 받기
-        </a>
+        <ExportMenu href={endpoint} />
       </p>
       {(saveErr || otherErrors.length > 0) && (
         <Alert

@@ -158,7 +158,7 @@ class ShellTest(TestCase):
         self.assertIn('검사 입력', side(self.client.get(SIDE).content.decode()))
         # 걸러 연 관리 목록도 현재 메뉴로 표시된다
         html = side(self.client.get('/admin/qms/inspection/?spec__inspection_type__exact=INCOMING').content.decode())
-        self.assertIn('aria-current="page">검사 실적', html)  # 수입·공정·출하는 검사 실적 한 메뉴(구분 필터)
+        self.assertIn('aria-current="page">검사 기록', html)  # 수입·공정·출하는 검사 기록 한 메뉴(구분 필터)
 
     def test_sidebar_groups_collapse(self):
         # 홈과 지금 화면이 속한 묶음만 펼쳐서 시작한다 (변경 화면도 그 목록의 묶음)

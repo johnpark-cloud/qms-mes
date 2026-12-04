@@ -848,10 +848,19 @@ class InspectionApiTest(TestCase):
         self.make(self.lots[0], 'INCOMING', '10.0')
         r = self.c().get(f'/api/qms/inspections/ledger/?type=INCOMING&item={self.item.pk}&export=xlsx')
         ws = load_workbook(BytesIO(r.content)).active
-        self.assertEqual([c.value for c in ws[1]], ['검사 일시', 'LOT', '품번', '품명', '공급자', '검사자', '두께 (9.9 ~ 10.1 mm)', '판정', '부적합'])
-        self.assertEqual([c.value for c in ws[2]][1:], ['L-1', 'D-1', '강판', '성일철강', 'insp', '10', '합격', None])  # 빈 칸은 None
+        rows = [[c.value for c in row] for row in ws.iter_rows()]
+        self.assertIn('수입검사 관리대장', [x[0] for x in rows[:2]])  # CI 양식: 제목(회사 이름 띠가 있으면 그 밑)
+        h = next(i for i, x in enumerate(rows) if x[0] == '검사 일시')  # 표 머리 줄
+        self.assertEqual(rows[h][:9], ['검사 일시', 'LOT', '품번', '품명', '공급자', '검사자', '두께 (9.9 ~ 10.1 mm)', '판정', '부적합'])
+        self.assertEqual(rows[h + 1][1:9], ['L-1', 'D-1', '강판', '성일철강', 'insp', '10', '합격', None])  # 빈 칸은 None
+        self.assertIn(['작성', None, None], [x[:3] for x in rows])  # 작성·승인 서명 칸
         r = self.c().get('/api/qms/inspections/ledger/?type=OUTGOING&export=xlsx')
-        self.assertEqual([c.value for c in load_workbook(BytesIO(r.content)).active[1]][4], '작업지시')
+        rows = [[c.value for c in row] for row in load_workbook(BytesIO(r.content)).active.iter_rows()]
+        self.assertEqual(next(x for x in rows if x[0] == '검사 일시')[4], '작업지시')
+        r = self.c().get(f'/api/qms/inspections/ledger/?type=INCOMING&item={self.item.pk}&export=pdf').json()  # 인쇄·PDF 화면이 그릴 문서
+        self.assertEqual((r['title'], r['landscape'], r['tables'][0]['columns'][1]), ('수입검사 관리대장', True, 'LOT'))
+        self.assertIn(['품목', str(self.item)], r['head'])
+        self.assertEqual(r['tables'][0]['rows'][0][1], 'L-1')
         nobody = User.objects.create_user('nobody', password='x', is_staff=True)
         self.assertEqual(self.c(nobody).get('/api/qms/inspections/ledger/?type=INCOMING').status_code, 403)
         self.assertEqual(self.c().get('/api/qms/inspections/ledger/?type=INCOMING&item=x').json()['item'], None)

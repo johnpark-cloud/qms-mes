@@ -45,8 +45,9 @@ PostgreSQL `COPY`나 pgAdmin으로 CSV를 테이블에 바로 넣으면 아래�
 
 | 통로 | 내용 | 위치 |
 | --- | --- | --- |
-| 목록 「엑셀 받기」 | 기록 목록(현재 탭·검색·필터·정렬 그대로) | `core/api/records.py` (`?export=xlsx`) |
-| 전용 화면 목록 엑셀 받기 | 품목, 공정, 고객사별 8D 기한, 검사 대기, 검사 기록, 검사기준, 관리계획서 | `core/api/master.py`, `qms/api/inspections.py`·`specs.py`·`plans.py` |
+| 목록 「내보내기」 | 기록 목록(현재 탭·검색·필터·정렬 그대로). `?export=xlsx`는 파일, `?export=pdf`는 인쇄 화면용 문서 JSON(`/app/print/table`, 브라우저 「PDF로 저장」) | `core/api/records.py`, `core/export.py` `export_table` |
+| 전용 화면 목록 내보내기 | 품목, 공정, 고객사별 8D 기한, 검사 대기, 검사 기록, 검사기준, 관리계획서 | `core/api/master.py`, `qms/api/inspections.py`·`specs.py`·`plans.py` |
+| 검사 관리대장 CI 양식 | 회사 이름 띠(`data/brand/name.txt`)·제목·조건·항목 열·작성/승인 칸(`formal=True`). PDF 화면에는 `data/brand/logo.*`도 나온다 | `qms/api/inspections.py`, `core/export.py` |
 | 문서 엑셀 | 검사기준서, 관리계획서, PFMEA(`?kind=pfmea`), 검사 성적서 (`document_xlsx`) | `qms/api/specs.py`·`plans.py`·`inspections.py` |
 | 엑셀 보고서 양식 | 성적서(COA) 등 회사 양식 | `qms/models.py` `ExcelTemplate` |
 | 첨부 받기, 백업 `backup` | 파일, DB 전체 | `core/management/commands/backup.py` |

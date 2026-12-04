@@ -42,6 +42,7 @@ import RecordList from './pages/records/RecordList'
 import RecordNew from './pages/records/RecordNew'
 import RecordView from './pages/records/RecordView'
 import RecordPrint from './pages/records/RecordPrint'
+import TablePrint from './pages/records/TablePrint'
 import Todo from './pages/Todo'
 import EditRequestPage from './pages/EditRequestPage'
 import AuditPack from './pages/AuditPack'
@@ -81,6 +82,7 @@ function App() {
             <Route path="plans/:id/print" element={<PlanPrint />} />
             <Route path="inspections/:id/print" element={<InspectionPrint />} />
             <Route path="r/:app/:model/:id/print" element={<RecordPrint />} />
+            <Route path="print/table" element={<TablePrint />} />
             <Route element={<AppLayout />}>
               <Route path="overview" element={<Overview />} />
               <Route path="todo" element={<Todo />} />
@@ -97,8 +99,8 @@ function App() {
               <Route path="import" element={<ImportPage />} />
               <Route path="items" element={<ItemList />} />
               <Route path="items/:id" element={<ItemPage />} />
-              <Route path="processes" element={<TablePage title="공정" endpoint="/api/core/processes/" exportName="공정" columns={PROCESS_COLUMNS} />} />
-              <Route path="customer-rules" element={<TablePage title="고객사별 8D 기한" endpoint="/api/qms/customer-rules/" exportName="고객사별 8D 기한" columns={RULE_COLUMNS} />} />
+              <Route path="processes" element={<TablePage title="공정" endpoint="/api/core/processes/" columns={PROCESS_COLUMNS} />} />
+              <Route path="customer-rules" element={<TablePage title="고객사별 8D 기한" endpoint="/api/qms/customer-rules/" columns={RULE_COLUMNS} />} />
               <Route path="inspect" element={<InspectPage />} />
               <Route path="inspect/:lotId/:specId" element={<MeasurePage />} />
               <Route path="inspections" element={<InspectionList />} />

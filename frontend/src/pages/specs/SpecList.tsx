@@ -44,7 +44,7 @@ const COLUMNS: ColumnsType<SpecRow> = [
 const fetchPage = (tab: string, q: string, page: number, extra: string) =>
   api<Page<SpecRow>>(`/api/qms/specs/?tab=${tab}&q=${encodeURIComponent(q)}&page=${page}${extra}`)
 
-const exportHref = (tab: string, q: string, extra: string) => `/api/qms/specs/?tab=${tab}&q=${encodeURIComponent(q)}&export=xlsx${extra}`
+const exportHref = (tab: string, q: string, extra: string) => `/api/qms/specs/?tab=${tab}&q=${encodeURIComponent(q)}${extra}`
 
 function Peek({ row }: { row: SpecRow }) {
   const { data, error } = useQuery({ queryKey: ['spec', row.id], queryFn: () => api<SpecDetail>(`/api/qms/specs/${row.id}/`) })

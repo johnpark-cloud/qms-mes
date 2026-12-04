@@ -14,7 +14,7 @@ from rest_framework.views import APIView
 
 from core.api import listing
 from core.api.permissions import require_perm
-from core.export import XLSX, document_xlsx, table_xlsx, xlsx_response
+from core.export import XLSX, document_xlsx, export_table, xlsx_response
 from core.models import BomLine, Hold, ImportLog, Item, Lot, Nonconformance, RoutingStep
 from core.relations import record_url, trace_url
 from qms.models import Capa, ExcelTemplate, Gauge, Inspection, InspectionSpec
@@ -75,10 +75,10 @@ class QueueView(APIView):
             base = base.filter(Q(number__icontains=q) | Q(item__code__icontains=q) | Q(supplier__icontains=q))
         qs = (base.filter(held=False).select_related('item')
               .annotate(spec_id=Subquery(approved.order_by('-revision').values('pk')[:1])).order_by('created_at', 'pk'))
-        if request.query_params.get('export') == 'xlsx':
+        if request.query_params.get('export') in ('xlsx', 'pdf'):
             rows = [[x.number, x.item.code, x.item.name, x.supplier, _qty(x.qty),
                      timezone.localtime(x.created_at).strftime('%Y-%m-%d'), '보류' if x.held else ''] for x in qs]
-            return xlsx_response(table_xlsx('검사 대기', QUEUE_COLUMNS, rows), '검사 대기.xlsx')
+            return export_table(request, '검사 대기', QUEUE_COLUMNS, rows)
         try:
             page = min(max(int(request.query_params.get('page', 1)), 1), 10**6)
         except ValueError:
@@ -453,11 +453,11 @@ class InspectionListView(APIView):
         sorts.update(lot_number='lot__number', item_code='lot__item__code', item_name='lot__item__name',
                      supplier='lot__supplier', spec_title='spec__item__code', inspector='inspector__username')
         qs = listing.apply(qs, request.query_params, sorts, filters, ('-inspected_at', '-pk'))
-        if request.query_params.get('export') == 'xlsx':
+        if request.query_params.get('export') in ('xlsx', 'pdf'):
             rows = [[_day(x.inspected_at), x.lot.number, x.lot.item.code, x.lot.item.name, x.lot.supplier, str(x.spec),
                      _who(x.inspector), x.get_result_display() or '미판정', x.nonconformance.number if x.nonconformance else '']
                     for x in qs]
-            return xlsx_response(table_xlsx('검사 기록', LIST_COLUMNS, rows), '검사 기록.xlsx')
+            return export_table(request, '검사 기록', LIST_COLUMNS, rows)
         try:
             page = min(max(int(request.query_params.get('page', 1)), 1), 10**6)
         except ValueError:
@@ -572,7 +572,7 @@ class LedgerView(APIView):
         def values(x):  # 옛 개정으로 잰 값도 항목 이름으로 맞춘다
             return {m.characteristic.name: _ledger_value(m) for m in x.measurements.all()} if item else {}
 
-        if p.get('export') == 'xlsx':
+        if p.get('export') in ('xlsx', 'pdf'):
             head = ['검사 일시', 'LOT', '품번', '품명', '공급자' if incoming else '작업지시', '검사자',
                     *[f'{c.name} ({c.spec_text()})' for c in chars], '판정', '부적합']
             rows = []
@@ -582,7 +582,8 @@ class LedgerView(APIView):
                              *[(v.get(c.name) or {}).get('value') or '' for c in chars],
                              x.get_result_display() or '미판정', x.nonconformance.number if x.nonconformance else ''])
             name = f'{dict(InspectionSpec.TYPES)[kind]} 관리대장'
-            return xlsx_response(table_xlsx(name, head, rows), f'{name}.xlsx')
+            cond = [('품목', str(item) if item else '전체')] + ([('검색', q)] if q else [])
+            return export_table(request, name, head, rows, head=cond, formal=True)  # CI 양식(회사 이름·작성/승인 칸)
         try:
             page = min(max(int(p.get('page', 1)), 1), 10**6)
         except ValueError:

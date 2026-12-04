@@ -29,6 +29,15 @@ def find_logo():
             return path
 
 
+def find_brand_name():
+    """data/brand/name.txt 첫 줄. 회사 이름은 코드가 아니라 설치 쪽 데이터라 저장소에 두지 않는다."""
+    path = settings.DATA_DIR / 'brand' / 'name.txt'
+    try:
+        return path.read_text(encoding='utf-8-sig').strip().splitlines()[0].strip()[:60]
+    except (OSError, IndexError, UnicodeDecodeError):
+        return ''
+
+
 def brand_logo(request):
     # 로그인 화면에서도 보여야 해서 인증 없이 제공한다
     path = find_logo()

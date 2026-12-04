@@ -29,7 +29,7 @@ const COLUMNS: ColumnsType<ItemRow> = [
 const fetchPage = (tab: string, q: string, page: number, extra: string) =>
   api<Page<ItemRow>>(`/api/core/items/?tab=${tab}&q=${encodeURIComponent(q)}&page=${page}${extra}`)
 
-const exportHref = (tab: string, q: string, extra: string) => `/api/core/items/?tab=${tab}&q=${encodeURIComponent(q)}&export=xlsx${extra}`
+const exportHref = (tab: string, q: string, extra: string) => `/api/core/items/?tab=${tab}&q=${encodeURIComponent(q)}${extra}`
 
 function NewItem({ open, onClose }: { open: boolean; onClose: () => void }) {
   const nav = useNavigate()

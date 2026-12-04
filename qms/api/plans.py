@@ -6,7 +6,7 @@ from rest_framework.views import APIView
 
 from core.api.master import by_project, project_name
 from core.api.permissions import require_perm
-from core.export import document_xlsx, table_xlsx, xlsx_response
+from core.export import document_xlsx, export_table, xlsx_response
 from core.models import Item, Process, is_approver
 from core.records import edit_unlocked, is_locked
 from core.rules import approve, approve_and_log, request_revision_log
@@ -82,10 +82,10 @@ class PlanListView(APIView):
     def get(self, request):
         require_perm(request.user, 'qms.view_controlplan')
         qs = _filtered(request)
-        if request.query_params.get('export') == 'xlsx':
+        if request.query_params.get('export') in ('xlsx', 'pdf'):
             rows = [[p.item.code, p.item.name, p.get_stage_display(), f'Rev.{p.revision}', _status(p), p.line_count,
                      _who(p.approved_by), p.approved_at.strftime('%Y-%m-%d') if p.approved_at else ''] for p in qs]
-            return xlsx_response(table_xlsx('관리계획서', LIST_COLUMNS, rows), '관리계획서.xlsx')
+            return export_table(request, '관리계획서', LIST_COLUMNS, rows)
         try:
             page = min(max(int(request.query_params.get('page', 1)), 1), 10**6)
         except ValueError:

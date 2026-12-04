@@ -186,10 +186,22 @@ try:
         check('검사기준 목록 줄 수가 API와 같음', want > 0 and page.locator('[data-row]').count() == want, f'API {want}')
         try:
             with page.expect_download(timeout=5000) as dl:
-                page.get_by_role('link', name='엑셀 받기').click()
-            check('목록 엑셀로 받기', open(dl.value.path(), 'rb').read(2) == b'PK', dl.value.suggested_filename)
+                page.get_by_role('button', name='내보내기').click()
+                page.get_by_role('menuitem', name='엑셀 (.xlsx)').click()
+            check('목록 내보내기 · 엑셀', open(dl.value.path(), 'rb').read(2) == b'PK', dl.value.suggested_filename)
         except Exception as e:
-            check('목록 엑셀로 받기', False, str(e)[:80])
+            check('목록 내보내기 · 엑셀', False, str(e)[:80])
+        try:  # PDF = 표 인쇄 화면(회사 이름 띠 + 표) → 인쇄창에서 「PDF로 저장」
+            page.get_by_role('button', name='내보내기').click()
+            page.get_by_role('menuitem', name='PDF', exact=True).click()
+            page.wait_for_url('**/app/print/table**', timeout=8000)
+            page.get_by_role('button', name='PDF로 내보내기', exact=False).wait_for(timeout=8000)
+            ok = page.locator('.doc-table').count() >= 1
+            check('목록 내보내기 · PDF(표 인쇄 화면)', ok, page.url)
+            page.go_back()
+            page.wait_for_url('**/app/specs**', timeout=8000)
+        except Exception as e:
+            check('목록 내보내기 · PDF(표 인쇄 화면)', False, str(e)[:80])
 
         # 기록 페이지: 엑셀 붙여넣기 → 저장 → 승인 → 새 개정
         tsv = '\n'.join(f'항목{i}\t{i},000.5\t{i + 1},000.9\tmm' if i != 3 else f'항목{i}\t\t\t' for i in range(1, 11))
@@ -368,7 +380,7 @@ try:
             ok = False
         check('검사 목록 탭', ok, page.url)
 
-        try:  # 요약 타일 = API 요약, 검사 실적은 검사 입력의 하위 탭이라 사이드바는 「검사 입력」이 강조된다(core/nav.py SUB)
+        try:  # 요약 타일 = API 요약, 검사 기록은 검사 입력의 하위 탭이라 사이드바는 「검사 입력」이 강조된다(core/nav.py SUB)
             page.goto('/app/inspections')
             page.locator('[data-summary]').wait_for(timeout=5000)
             s = api_get(page, '/api/qms/inspections/?tab=INCOMING')['summary']
@@ -417,7 +429,7 @@ try:
             menu.wait_for(timeout=5000)
             deletes = menu.get_by_role('menuitem', name='삭제').count()  # 「삭제」와 「삭제 요청」 모두 잡힌다
             outside = page.get_by_role('button', name='삭제').count()
-            primary = page.get_by_role('button', name='인쇄/PDF').count()
+            primary = page.get_by_role('button', name='내보내기 · PDF').count()
             page.keyboard.press('Escape')
             ok = verdict.inner_text() in ('합격', '불합격', '미판정') and heads == want and deletes == 1 and outside == 0 and primary == 1
             why = f'판정 {verdict.inner_text()!r}, 머리글 {heads}, 메뉴 삭제 {deletes}, 버튼 삭제 {outside}, 인쇄 {primary}'
@@ -514,7 +526,7 @@ try:
             page.get_by_role('menuitem', name='검사 입력', exact=True).click()
             page.wait_for_url('**/app/inspect')
             ok = page.url.endswith('/app/inspect')
-            page.get_by_role('tab', name='검사 실적', exact=True).click()  # 하위 메뉴는 화면 위 탭
+            page.get_by_role('tab', name='검사 기록', exact=True).click()  # 하위 메뉴는 화면 위 탭
             page.wait_for_url('**/app/inspections')
             ok = ok and page.url.endswith('/app/inspections')
         except Exception:

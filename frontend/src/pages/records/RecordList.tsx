@@ -69,7 +69,7 @@ export default function RecordList() {
         tab={h.tabs.some((x) => x.key === sp.get('tab')) ? (sp.get('tab') as string) : h.tabs[0].key}
         onTab={(k) => setSp({ tab: k }, { replace: true })}
         fetchPage={fetchPage}
-        exportHref={(tab, q, extra) => `${base}?tab=${tab}&q=${encodeURIComponent(q)}${extra}&export=xlsx`}
+        exportHref={(tab, q, extra) => `${base}?tab=${tab}&q=${encodeURIComponent(q)}${extra}`}
         onOpen={(r) => nav(`/r/${app}/${model}/${r.id}`)}
         rowKey={(r) => r.id}
         toolbar={<Space>

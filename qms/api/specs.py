@@ -8,7 +8,7 @@ from rest_framework.views import APIView
 
 from core.api.master import by_project, project_name
 from core.api.permissions import require_perm
-from core.export import document_xlsx, table_xlsx, xlsx_response
+from core.export import document_xlsx, export_table, xlsx_response
 from core.nav import app_href
 from core.models import Item, is_approver
 from core.records import edit_unlocked, is_locked
@@ -121,11 +121,11 @@ class SpecListView(APIView):
     def get(self, request):
         require_perm(request.user, 'qms.view_inspectionspec')
         qs = _filtered(request)
-        if request.query_params.get('export') == 'xlsx':
+        if request.query_params.get('export') in ('xlsx', 'pdf'):
             rows = [[s.item.code, s.item.name, s.get_inspection_type_display(), f'Rev.{s.revision}', _status(s),
                      s.char_count, _who(s.approved_by), s.approved_at.strftime('%Y-%m-%d') if s.approved_at else '']
                     for s in qs]
-            return xlsx_response(table_xlsx('검사기준', LIST_COLUMNS, rows), '검사기준.xlsx')
+            return export_table(request, '검사기준', LIST_COLUMNS, rows)
         try:
             page = min(max(int(request.query_params.get('page', 1)), 1), 10**6)
         except ValueError:

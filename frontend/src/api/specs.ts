@@ -85,6 +85,7 @@ export interface DocStruct {
   revision: string
   draft: boolean
   landscape?: boolean
+  brand?: string  // 관리대장의 CI 띠 글자(xlsx용). 화면은 me.brand_name을 쓴다
   head: [string, string][]
   tables: { title: string; columns: string[]; rows: string[][] }[]
   body?: string | null  // 문서 본문(W7, 줄바꿈 그대로)

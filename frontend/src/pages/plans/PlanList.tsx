@@ -40,7 +40,7 @@ const COLUMNS: ColumnsType<PlanRow> = [
 const fetchPage = (tab: string, q: string, page: number, extra: string) =>
   api<Page<PlanRow>>(`/api/qms/plans/?tab=${tab}&q=${encodeURIComponent(q)}&page=${page}${extra}`)
 
-const exportHref = (tab: string, q: string, extra: string) => `/api/qms/plans/?tab=${tab}&q=${encodeURIComponent(q)}&export=xlsx${extra}`
+const exportHref = (tab: string, q: string, extra: string) => `/api/qms/plans/?tab=${tab}&q=${encodeURIComponent(q)}${extra}`
 
 function Peek({ row }: { row: PlanRow }) {
   const { data, error } = useQuery({ queryKey: ['plan', row.id], queryFn: () => api<PlanDetail>(`/api/qms/plans/${row.id}/`) })

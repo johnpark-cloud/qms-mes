@@ -57,7 +57,7 @@ class NavTreeTest(TestCase):
         self.client.force_login(u)
         items = {i['label']: i for g in nav_of(self.client).values() for i in g['items']}
         self.assertNotIn('검사 입력', items)  # qms.add_inspection 없음
-        self.assertNotIn('parent', items['검사 실적'])
+        self.assertNotIn('parent', items['검사 기록'])
 
     def test_role_sees_grouped_quality_menus(self):
         u = User.objects.create_user('lead', password='pw', is_staff=True)

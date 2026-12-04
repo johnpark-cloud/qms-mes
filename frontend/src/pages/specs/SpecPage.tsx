@@ -171,8 +171,8 @@ export default function SpecPage() {
   const menu: MenuProps['items'] = [
     ...(d.can_approve && !approved ? [{ key: 'log', label: '이력 남기기', disabled: count > 0, onClick: () => setLogOpen(true) }] : []),
     ...(d.prev_id !== null ? [{ key: 'compare', label: compare ? '비교 닫기' : '이전 개정과 비교', onClick: () => setCompare(!compare) }] : []),
-    { key: 'xlsx', label: <a href={`/api/qms/specs/${id}/document/?export=xlsx`} download>엑셀 받기</a> },
-    { key: 'pdf', label: <Link to={`/specs/${id}/print`}>인쇄/PDF</Link> },
+    { key: 'xlsx', label: <a href={`/api/qms/specs/${id}/document/?export=xlsx`} download>내보내기 · 엑셀(.xlsx)</a> },
+    { key: 'pdf', label: <Link to={`/specs/${id}/print`}>내보내기 · PDF</Link> },
     ...d.templates.map((t) => ({ key: `t${t.id}`, label: <a href={t.url} download>엑셀 양식: {t.name}</a> })),
   ]
 

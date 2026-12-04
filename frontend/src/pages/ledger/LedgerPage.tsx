@@ -3,6 +3,7 @@ import { useInfiniteQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, ApiError } from '../../api/client'
+import ExportMenu from '../../components/ExportMenu'
 import {
   checkValues, fetchForm, ledgerQuery, lookupLot, submitInspection,
   type FormData, type LedgerData, type LedgerRow, type SubmitResult,
@@ -125,7 +126,10 @@ function NewRow({ kind, onLot, onSaved }: { kind: string; onLot: (item: number) 
     </Button>
   )
   return (
-    <Card size="small" title="새 줄 입력" style={{ marginBottom: 16 }}>
+    <Card size="small" title="대장에 바로 입력" style={{ marginBottom: 16 }}>
+      <p className="page-hint" style={{ marginTop: 0 }}>
+        LOT를 스캔하면 검사기준이 정해지고, 칸에 측정값을 넣어 판정하면 이 대장에 한 줄이 더해집니다. 검사 입력 화면과 같은 규칙(승인된 기준만, 판정 후 수정 불가, 불합격은 부적합 등록)이 적용됩니다.
+      </p>
       <Space wrap align="end">
         <div>
           <div className="ledger-label">LOT</div>
@@ -239,6 +243,10 @@ export default function LedgerPage() {
   return (
     <div>
       <h1 className="page-title">검사 관리대장</h1>
+      <p className="page-hint">
+        검사 구분(수입·공정·출하)별로 품목의 검사 결과를 한 장의 표로 모아 봅니다. 「내보내기」는 회사 로고·이름이 들어간 관리대장 양식으로 엑셀(.xlsx)이나 PDF를 만듭니다.
+        검사 한 건씩 보려면 「검사 기록」, 측정값을 자세히 입력하려면 「검사 입력」을 쓰세요.
+      </p>
       <Space wrap style={{ marginBottom: 12 }}>
         <Segmented value={kind} options={TYPES} onChange={(v) => { setSaved(null); setParam('type', String(v)) }} />
         <Select
@@ -253,7 +261,7 @@ export default function LedgerPage() {
           aria-label="품목"
         />
         <Input.Search style={{ width: 220 }} allowClear placeholder={kind === 'INCOMING' ? 'LOT·공급자' : 'LOT·작업지시'} onSearch={setQ} />
-        <Button href={`${ledgerQuery(kind, item, q)}&export=xlsx`}>엑셀로 받기</Button>
+        <ExportMenu href={ledgerQuery(kind, item, q)} />
       </Space>
       <NewRow
         kind={kind}

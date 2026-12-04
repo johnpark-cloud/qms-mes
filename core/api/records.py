@@ -22,7 +22,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core import audit, modules, recordspec, rules
-from core.export import document_xlsx, table_xlsx, xlsx_response
+from core.export import document_xlsx, export_table, xlsx_response
 from core.grid import record_version
 from core.models import Approvable, EditRequest, ListColumns, Lot, Nonconformance, WorkResult, is_approver
 from core.records import can_edit_locked, is_locked
@@ -97,10 +97,10 @@ class RecordListView(APIView):
         sorts, filters = listing.field_controls(model, list(dict.fromkeys([*spec.columns, *names])), model.objects.all())
         qs = listing.apply(qs, request.query_params, sorts, filters, spec.order)
         title = str(model._meta.verbose_name)
-        if request.query_params.get('export') == 'xlsx':
+        if request.query_params.get('export') in ('xlsx', 'pdf'):
             cols = _columns(model, names)
             rows = [[recordspec.value_of(o, c['key'])[0] for c in cols] for o in qs]
-            return xlsx_response(table_xlsx(title, [c['label'] for c in cols], rows), f'{title}.xlsx')
+            return export_table(request, title, [c['label'] for c in cols], rows)
         try:
             page = min(max(int(request.query_params.get('page', 1)), 1), 10**6)
         except ValueError:

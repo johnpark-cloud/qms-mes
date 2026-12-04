@@ -1,6 +1,7 @@
 import { Button, DatePicker, Drawer, Input, Select, Space, Table, Tabs, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import dayjs from 'dayjs'
+import ExportMenu from './ExportMenu'
 import { useCallback, useEffect, useMemo, useRef, useState, type Key, type ReactNode } from 'react'
 
 // core/api/listing.py 필터 정의. 선택지는 ?f_열=값, 날짜는 ?f_열_from=·?f_열_to=
@@ -122,9 +123,7 @@ export default function DataList<T extends object>({ columns, tabs, fetchPage, e
       {/* 건수·내려받기·주요 버튼은 오른쪽에 모은다(검색·필터 줄과 나눠 한 눈에) */}
       <Space wrap className="list-bar-end">
         <span className="list-count">총 {count.toLocaleString()}건</span>
-        <Button href={exportHref(tab, q, extra)} download>
-          엑셀 받기
-        </Button>
+        <ExportMenu href={exportHref(tab, q, extra)} />
         {toolbar}
       </Space>
       </div>

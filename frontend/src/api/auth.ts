@@ -16,6 +16,7 @@ export interface Me {
   nav: NavGroup[]
   modules: Record<string, boolean> // 모듈 키 → 켜짐 (core/modules.py)
   logo: boolean // data/brand/logo.* 가 있다
+  brand_name: string // data/brand/name.txt 첫 줄(없으면 빈 글자). 인쇄·PDF 문서 맨 위 CI 띠에 쓴다
 }
 
 export const fetchMe = () => api<Me>('/api/auth/me/')

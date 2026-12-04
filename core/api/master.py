@@ -10,7 +10,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.api.permissions import require_perm
-from core.export import XLSX, table_xlsx, xlsx_response
+from core.export import XLSX, export_table
 from core.importer import (guide, headers, preview_import, run_import, standard_profile, target_of, targets, template_csv,
                            template_xlsx)
 from core.modules import active, module_of_model
@@ -88,9 +88,9 @@ class ItemListView(APIView):
     def get(self, request):
         require_perm(request.user, 'core.view_item')
         qs = _filtered(request)
-        if request.query_params.get('export') == 'xlsx':
+        if request.query_params.get('export') in ('xlsx', 'pdf'):
             rows = [[i.code, i.name, i.get_item_type_display(), project_name(i), i.bom_count, i.routing_count] for i in qs]
-            return xlsx_response(table_xlsx('품번', LIST_COLUMNS, rows), '품번.xlsx')
+            return export_table(request, '품번', LIST_COLUMNS, rows)
         try:
             page = min(max(int(request.query_params.get('page', 1)), 1), 10**6)
         except ValueError:
@@ -273,10 +273,10 @@ class TableView(APIView):
     def get(self, request):
         require_perm(request.user, f'{self.model._meta.app_label}.view_{self.model._meta.model_name}')
         out = self._out(request.user)
-        if request.query_params.get('export') == 'xlsx':
+        if request.query_params.get('export') in ('xlsx', 'pdf'):
             names = {f: {o['value']: o['label'] for o in opts} for f, opts in out['options'].items()}
             rows = [[names[f].get(r[f]) if f in names else r[f] for f in self.fields] for r in out['rows']]
-            return xlsx_response(table_xlsx(self.sheet, self.columns, rows), self.filename)
+            return export_table(request, self.sheet, self.columns, rows, self.filename)
         return Response(out)
 
     def put(self, request):

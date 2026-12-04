@@ -23,7 +23,7 @@ const COLUMNS: ColumnsType<InspectionRow> = [
   { title: '부적합', dataIndex: 'nc_number' },
 ]
 
-const exportHref = (tab: string, q: string, extra: string) => `/api/qms/inspections/?tab=${tab}&q=${encodeURIComponent(q)}${extra}&export=xlsx`
+const exportHref = (tab: string, q: string, extra: string) => `/api/qms/inspections/?tab=${tab}&q=${encodeURIComponent(q)}${extra}`
 
 // 합격률은 판정된 것만 분모로 센다(미판정 제외).
 function Summary({ s }: { s: InspectionSummary }) {
@@ -112,6 +112,9 @@ export default function InspectionList() {
   return (
     <div>
       <h1 className="page-title">검사 기록</h1>
+      <p className="page-hint">
+        검사 한 건이 한 줄입니다. 줄을 누르면 측정값과 판정을 보고 성적서를 출력합니다. 규격별로 여러 건을 한 표로 보려면 「검사 관리대장」, 새로 검사하려면 「검사 입력」으로 가세요.
+      </p>
       {summary && <Summary s={summary} />}
       <DataList<InspectionRow>
         columns={COLUMNS}

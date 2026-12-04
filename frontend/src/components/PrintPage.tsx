@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { ApiError, api } from '../api/client'
 import type { DocStruct } from '../api/specs'
 import DocumentView from './DocumentView'
+import { withExport } from './ExportMenu'
 
 // 문서 API(docUrl)를 받아 A4 인쇄 화면을 그린다. 검사기준서·검사 성적서가 같이 쓴다.
 export default function PrintPage({ docUrl, backTo, queryKey }: { docUrl: string; backTo: string; queryKey: unknown[] }) {
@@ -15,8 +16,8 @@ export default function PrintPage({ docUrl, backTo, queryKey }: { docUrl: string
       <div className="print-bar">
         <Link to={backTo} className="print-back">← {q.data.title}</Link>
         <span style={{ flex: 1 }} />
-        <Button href={docUrl + (docUrl.includes('?') ? '&' : '?') + 'export=xlsx'} download>.xlsx 받기</Button>
-        <Button type="primary" onClick={() => window.print()}>인쇄 / PDF로 저장</Button>
+        <Button href={withExport(docUrl, 'xlsx')} download>엑셀(.xlsx)로 내보내기</Button>
+        <Button type="primary" onClick={() => window.print()}>PDF로 내보내기 (인쇄창에서 「PDF로 저장」)</Button>
       </div>
       <DocumentView doc={q.data} />
     </>

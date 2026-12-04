@@ -1,11 +1,23 @@
+import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { fetchMe } from '../api/auth'
 import type { DocStruct } from '../api/specs'
 
 // A4 한 장 문서 틀. 검사기준서 외 기록(2묶음 이후)도 같은 부품을 쓴다.
 export default function DocumentView({ doc }: { doc: DocStruct }) {
   const s = doc.signoff
+  const me = useQuery({ queryKey: ['me'], queryFn: fetchMe, staleTime: Infinity }).data
+  const [logoBroken, setLogoBroken] = useState(false)
+  const logo = !!me?.logo && !logoBroken
   return (
     <div className={doc.landscape ? 'doc-page doc-landscape' : 'doc-page'}>
       {doc.landscape && <style>{'@page { size: A4 landscape; margin: 12mm }'}</style>}
+      {(logo || me?.brand_name) && (  // CI 띠: 회사 로고·이름(data/brand). 없으면 그리지 않는다
+        <div className="doc-ci">
+          {logo && <img src="/brand/logo" alt="" onError={() => setLogoBroken(true)} />}
+          {me?.brand_name && <b>{me.brand_name}</b>}
+        </div>
+      )}
       {doc.draft && <div className="doc-watermark" aria-hidden="true">초안 — 승인 전</div>}
       <div className="doc-top">
         <div>

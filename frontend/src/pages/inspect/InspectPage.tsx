@@ -23,7 +23,7 @@ const COLUMNS: ColumnsType<QueueRow> = [
   { title: '생성일', dataIndex: 'created_at', render: (v: string) => v.slice(0, 10) },
 ]
 
-const exportHref = (tab: string, q: string) => `/api/qms/inspect/queue/?tab=${tab}&q=${encodeURIComponent(q)}&export=xlsx`
+const exportHref = (tab: string, q: string) => `/api/qms/inspect/queue/?tab=${tab}&q=${encodeURIComponent(q)}`
 
 // 검사 대기까지 오는 길: 기준 승인 → LOT 생김 → 대기. 구분마다 LOT이 생기는 곳이 다르다.
 const SOURCE: Record<string, ReactNode> = {

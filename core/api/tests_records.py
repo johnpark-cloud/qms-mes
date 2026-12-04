@@ -965,7 +965,7 @@ class RecordsMesMasterApiTest(TestCase):
         root = hrefs()
         self.assertEqual(root['작업지시'], '/app/r/core/workorder')
         self.assertEqual(root['출하'], '/app/r/core/shipment')
-        self.assertEqual(root['검사 실적'], '/app/inspections')
+        self.assertEqual(root['검사 기록'], '/app/inspections')
         self.assertEqual(root['품목·BOM·라우팅'], '/app/items')
         self.assertEqual(root['고객사별 8D 기한'], '/app/customer-rules')
         self.assertEqual({k for k, v in root.items() if v.startswith('/admin/')}, {'관리자 화면'})
