@@ -94,7 +94,7 @@ NAV = [
     ('통합 업무 홈', [('내 할 일', 'todo', None),
                 ('공장 종합현황', 'overview', None),
                 ('업무 흐름', 'flow', flow_can_view),
-                ('미분류 메모', 'memo_inbox', 'qms.view_memo'),
+                ('현장 메모함', 'memo_inbox', 'qms.view_memo'),
                 ('연차·급여', 'me', None)]),
     ('영업·구매 (ERP)', [('수주', 'admin:core_salesorder_changelist', 'core.view_salesorder'),
                     ('수주 품목', 'admin:core_salesorderline_changelist', 'core.view_salesorderline'),

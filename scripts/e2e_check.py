@@ -280,9 +280,9 @@ try:
     # 현장 메모: 미분류 저장 → 미분류함에서 LOT 연결 → LOT 이력에 보임
     s, d = api('POST', '/api/qms/memos/', {'body': 'E2E 심사원 지적', 'speaker_kind': 'AUDITOR'}, kind='form')
     inbox = api('GET', '/api/qms/memos/')[1]['results']
-    check('미분류 메모 저장', s == 201 and [m['body'] for m in inbox] == ['E2E 심사원 지적'], d)
+    check('현장 메모함 저장', s == 201 and [m['body'] for m in inbox] == ['E2E 심사원 지적'], d)
     api('POST', f'/api/qms/memos/{inbox[0]["id"]}/link/', {'kind': 'LOT', 'number': ' CELL-A \n'})
-    check('미분류 메모 → LOT 연결, LOT 이력에 표시', 'E2E 심사원 지적' in str(api('GET', '/api/qms/memos/?ct=core.lot&id=2')[1]))
+    check('현장 메모함 → LOT 연결, LOT 이력에 표시', 'E2E 심사원 지적' in str(api('GET', '/api/qms/memos/?ct=core.lot&id=2')[1]))
 
     # 4차 고도화: 간편 등록 → 보완·처분 → 메일 → 삭제 요청·승인 → 검색·타임라인·묶음·내 정보·대시보드
     s, d = api('POST', '/api/core/nc-quick/', {'lot': ' CELL-Z \n', 'origin': 'PROCESS', 'description': '간편 등록 이물', 'defect_qty': 2},

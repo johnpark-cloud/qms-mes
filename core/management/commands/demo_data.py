@@ -464,7 +464,7 @@ class Command(BaseCommand):
                 AuditFinding.objects.create(audit=a, clause='7.1.5', grade='MINOR', description='계측기 EX-G003 교정 기한 초과')
                 AuditFinding.objects.create(audit=a, clause='8.4', grade='OFI', description='공급자 평가 주기 단축 제안')
 
-    # ---------- 미분류 메모 ----------
+    # ---------- 현장 메모함 ----------
     def memos(self):
         for body, kind, who in (('고객 심사원: 격리 구역 표지를 더 눈에 띄게 해 달라고 함', 'CUSTOMER', '정하늘'),
                                 ('감독관 구두 지적: 계측기 교정 스티커 위치 통일', 'INSPECTOR', '박감독'),

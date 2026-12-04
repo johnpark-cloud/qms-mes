@@ -43,7 +43,7 @@ def _save(request, memo, target):
 
 
 class MemoListView(APIView):
-    """?ct=app.model&id=pk 면 그 기록의 메모, 없으면 미분류 메모."""
+    """?ct=app.model&id=pk 면 그 기록의 메모, 없으면 현장 메모함."""
     schema = None
 
     def get(self, request):
@@ -76,7 +76,7 @@ class MemoEditView(APIView):
 
 
 class MemoLinkView(APIView):
-    """미분류 메모를 종류 + 번호로 찾은 기록에 연결한다 (작성자 또는 메모 수정 권한자)."""
+    """현장 메모함을 종류 + 번호로 찾은 기록에 연결한다 (작성자 또는 메모 수정 권한자)."""
     schema = None
 
     def post(self, request, pk):

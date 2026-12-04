@@ -48,7 +48,7 @@ const SECTIONS: { title: string; note: string; rows: (d: any) => Row[] }[] = [
   { title: '고객 통보 미처리', note: '통보 필요', rows: (d) => d.nc_notify_pending.map((n: any) => ({ label: n.label, href: n.href, meta: '통보 전', tone: 'critical' })) },
   { title: '삭제·수정 요청 대기', note: '관리자 처리', rows: (d) => d.edit_requests.map((r: any) => ({ label: r.label, href: r.href, meta: `${r.requested_by} · ${md(r.requested_at)}` })) },
   { title: '거절된 내 요청', note: '최근 7일', rows: (d) => d.my_rejected.map((r: any) => ({ label: r.label, meta: r.reject_reason })) },
-  { title: '미분류 메모', note: '', rows: (d) => (d.memos_unsorted ? [{ label: '미분류 메모 분류하기', href: '/app/memos', meta: `${d.memos_unsorted}건` }] : []) },
+  { title: '현장 메모함', note: '', rows: (d) => (d.memos_unsorted ? [{ label: '현장 메모함 분류하기', href: '/app/memos', meta: `${d.memos_unsorted}건` }] : []) },
   { title: '4M 변경 초품 미확인', note: '출하 차단 중', rows: (d) => d.first_articles.map((c: any) => ({ label: c.label, href: c.href, meta: `적용 ${dayjs(c.effective_at).format('YYYY-MM-DD HH:mm')}`, tone: 'negative' })) },
   { title: '계측기 교정', note: '14일 이내·초과', rows: (d) => d.gauges.map((g: any) => ({ label: g.label, href: g.href, meta: `${g.next_due} ${g.overdue ? '초과' : '임박'}`, tone: g.overdue ? 'negative' : 'critical' })) },
   { title: '공급자 인증 만료', note: '30일 이내·만료', rows: (d) => (d.partner_certs ?? []).map((c: any) => ({ label: c.label, href: c.href, meta: `${c.valid_until} ${c.overdue ? '만료' : '임박'}`, tone: c.overdue ? 'negative' : 'critical' })) },
@@ -91,7 +91,7 @@ function TodoLists({ data }: { data: any }) {
   return (
     // 한 줄에 한 종류: 여러 칸으로 나누면 눈이 좌우로 오가 읽기 힘들다(사용자 피드백).
     <div style={{ display: 'grid', gap: 16 }}>
-      {lists.map(({ s, rows }) => <ListCard key={s.title} title={s.title} note={[s.title === '미분류 메모' ? '' : `${rows.length}건`, s.note].filter(Boolean).join(' · ')} rows={rows} />)}
+      {lists.map(({ s, rows }) => <ListCard key={s.title} title={s.title} note={[s.title === '현장 메모함' ? '' : `${rows.length}건`, s.note].filter(Boolean).join(' · ')} rows={rows} />)}
     </div>
   )
 }

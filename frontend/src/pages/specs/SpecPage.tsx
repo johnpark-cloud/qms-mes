@@ -234,7 +234,7 @@ export default function SpecPage() {
             </ul>
           ) },
           { key: 'log', label: '개정 이력', node: history },
-          { key: 'memo', label: '메모', node: <a href="/app/memos">미분류 메모 열기</a> },
+          { key: 'memo', label: '메모', node: <a href="/app/memos">현장 메모함 열기</a> },
           { key: 'files', label: '첨부', node: <AttachmentPanel ct="qms.inspectionspec" id={id} /> },
         ]}
       >

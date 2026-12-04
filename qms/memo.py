@@ -1,4 +1,4 @@
-"""현장 메모: 오늘 심사 찾기, 미분류 메모의 대상 찾기, 입력 폼."""
+"""현장 메모: 오늘 심사 찾기, 현장 메모함의 대상 찾기, 입력 폼."""
 from django import forms
 from django.apps import apps
 
@@ -6,7 +6,7 @@ from core.views import MultiPhotoField
 
 from .models import InternalAudit, Memo
 
-# 미분류 메모를 연결할 대상 종류 → (모델 라벨, 번호 필드)
+# 현장 메모함을 연결할 대상 종류 → (모델 라벨, 번호 필드)
 TARGETS = {
     'LOT': ('core.lot', 'number'),
     '부적합': ('core.nonconformance', 'number'),

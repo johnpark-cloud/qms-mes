@@ -121,7 +121,7 @@ function MemoForm({ url, init, speakers, onDone, onCancel }: { url: string; init
   )
 }
 
-// 미분류 메모를 종류 + 번호로 기록에 붙인다.
+// 현장 메모함을 종류 + 번호로 기록에 붙인다.
 function LinkForm({ memo, kinds, onDone }: { memo: Memo; kinds: string[]; onDone: () => void }) {
   const [kind, setKind] = useState(kinds[0])
   const [number, setNumber] = useState('')
@@ -148,7 +148,7 @@ function LinkForm({ memo, kinds, onDone }: { memo: Memo; kinds: string[]; onDone
   )
 }
 
-// 기록에 붙은 메모(ct·id) 또는 미분류 메모(ct 없음): 쓰는 칸이 위, 적힌 메모가 아래(최신부터 서버 순서).
+// 기록에 붙은 메모(ct·id) 또는 현장 메모함(ct 없음): 쓰는 칸이 위, 적힌 메모가 아래(최신부터 서버 순서).
 export default function MemoPanel({ ct, id, link = false }: { ct?: string; id?: number; link?: boolean }) {
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState<number | null>(null)
@@ -157,7 +157,7 @@ export default function MemoPanel({ ct, id, link = false }: { ct?: string; id?: 
   const refresh = () => {
     setEditing(null)
     void queryClient.invalidateQueries({ queryKey: ['memos'] })
-    void queryClient.invalidateQueries({ queryKey: ['todo'] }) // 내 할 일의 '미분류 메모' 건수
+    void queryClient.invalidateQueries({ queryKey: ['todo'] }) // 내 할 일의 '현장 메모함' 건수
     void queryClient.invalidateQueries({ queryKey: ['record-history'] }) // 기록 화면 변경 이력 탭의 메모 줄
   }
   if (q.isError) return <Alert type="error" message={q.error instanceof ApiError ? q.error.detail : '메모를 불러오지 못했습니다.'} />
