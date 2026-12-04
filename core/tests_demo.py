@@ -63,6 +63,12 @@ class DemoDataTest(TestCase):
         self.assertEqual(sorted(i.spec.inspection_type for i in done if i.result == 'PASS'), ['OUTGOING', 'PROCESS'])
         self.assertEqual(Inspection.objects.filter(lot__number__in=['EX-L-R110-01', 'EX-L-R120-01', 'EX-L-R130-01'], result='PASS').count(), 3)
         self.assertFalse(Lot.objects.get(number='EX-L-F320-01').shipments.exists())
+        # 예시 부적합 문구가 바뀐 뒤 다시 돌려도 같은 LOT에 부적합을 또 만들지 않는다
+        from qms.models import Nonconformance
+        Nonconformance.objects.filter(lot__number='EX-L-F310-02', description__startswith='[예시]').update(description='[예시] 옛 문구')
+        before = Nonconformance.objects.count()
+        call_command('demo_data', stdout=StringIO())
+        self.assertEqual(Nonconformance.objects.count(), before)
 
     def test_real_personal_records_untouched(self):
         import datetime

@@ -355,7 +355,8 @@ class Command(BaseCommand):
 
     # ---------- 부적합·클레임·CAPA·SCAR·PPAP ----------
     def nc(self, lot_no, tag, **kw):
-        if not Nonconformance.objects.filter(lot__number=lot_no, description__startswith=f'[예시] {tag}').exists():
+        # 예시 부적합은 LOT당 하나: 문구가 바뀌어도 다시 돌릴 때 겹쳐 만들지 않는다
+        if not Nonconformance.objects.filter(lot__number=lot_no, description__startswith='[예시]').exists():
             return Nonconformance.objects.create(lot=Lot.objects.get(number=lot_no), detected_by=self.u['inspector'],
                                                  description=f'[예시] {tag}', **kw)
 
