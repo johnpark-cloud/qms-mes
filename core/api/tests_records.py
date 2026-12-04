@@ -46,7 +46,7 @@ class RecordsApiTest(TestCase):
     def setUp(self):
         from qms.models import Document, DocumentRevision, Gauge, GaugeCalibration, MsaStudy, Qualification
         self.root = User.objects.create_superuser('root', password='pw')
-        self.doc = Document.objects.create(number='QP-01', title='품질 매뉴얼', doc_type='매뉴얼')
+        self.doc = Document.objects.create(number='QP-01', title='품질 매뉴얼', doc_type='품질매뉴얼')
         self.rev = DocumentRevision.objects.create(document=self.doc, file=SimpleUploadedFile('a.pdf', b'x'), change_note='제정')
         today = timezone.localdate()
         self.g1 = Gauge.objects.create(number='G-1', name='마이크로미터', last_calibrated=today)
@@ -316,7 +316,7 @@ class RecordsWriteApiTest(TestCase):
     def setUp(self):
         from qms.models import Document, DocumentRevision, Gauge
         self.root = User.objects.create_superuser('root', password='pw')
-        self.doc = Document.objects.create(number='QP-01', title='품질 매뉴얼', doc_type='매뉴얼')
+        self.doc = Document.objects.create(number='QP-01', title='품질 매뉴얼', doc_type='품질매뉴얼')
         self.rev = DocumentRevision.objects.create(document=self.doc, file=SimpleUploadedFile('a.pdf', b'x'), change_note='제정')
         self.g = Gauge.objects.create(number='G-1', name='마이크로미터', last_calibrated=timezone.localdate())
         self.user = User.objects.create_user('u', password='pw', is_staff=True)
@@ -450,6 +450,31 @@ class RecordsWriteApiTest(TestCase):
         self.assertEqual([(x['label'], x['changes'], x['approved_by']) for x in doc['revisions']],
                          [(f'Rev.{self.rev.revision}', '제정', 'root'), (f'Rev.{rev2.revision}', '범위에 협력사 추가', '')])
         self.assertTrue(doc['draft'])
+
+    def test_document_sections_edit_lock_and_content(self):
+        """문서 내용(절·표): 개정 화면에서 고치고, 빈 목록도 저장되며, 승인 후 잠기고, 문서 화면은 최신 개정 내용을 보여 준다."""
+        from core.rules import approve
+        from qms.models import DocumentRevision
+        secs = [{'title': '1. 적용범위', 'text': '전 공정', 'columns': ['관련부서', 'Input'], 'rows': [['품질팀', '불량품']]}]
+        r = self.patch('qms.documentrevision', self.rev.pk, {'sections': secs})
+        self.assertEqual(r.status_code, 200, r.content)
+        d = self.detail('qms.documentrevision', self.rev.pk)
+        self.assertEqual(next(e for e in d['edit'] if e['key'] == 'sections')['type'], 'sections')
+        self.assertEqual(d['content']['sections'], secs)
+        self.assertNotIn('sections', {f['key'] for f in d['fields']})
+        self.assertEqual(self.patch('qms.documentrevision', self.rev.pk, {'sections': []}).status_code, 200)  # 비워도 저장
+        self.assertEqual(self.patch('qms.documentrevision', self.rev.pk, {'sections': [{'title': ' '}]}).status_code, 400)
+        self.patch('qms.documentrevision', self.rev.pk, {'sections': secs})
+        self.rev.refresh_from_db()
+        approve(self.rev, self.root, 'pw')
+        self.assertEqual(self.patch('qms.documentrevision', self.rev.pk, {'sections': []}).status_code, 409)
+        rev2 = DocumentRevision.objects.create(document=self.doc, change_note='개정')
+        self.assertEqual(rev2.sections, secs)
+        self.client.force_login(self.root)
+        c = self.detail('qms.document', self.doc.pk)['content']
+        self.assertEqual((c['rev'], c['url'], c['sections']), (str(rev2), f'/app/r/qms/documentrevision/{rev2.pk}', secs))
+        doc = self.client.get(f'/api/records/qms.documentrevision/{rev2.pk}/document/').json()
+        self.assertEqual(doc['sections'], secs)
 
     def test_approve_then_locked(self):
         url = f'/api/records/qms.documentrevision/{self.rev.pk}/approve/'

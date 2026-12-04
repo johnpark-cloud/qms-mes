@@ -88,7 +88,8 @@ SUB = {'생산실적': '작업지시', '불량 유형별 수량': '작업지시'
        '채번 코드값': '채번 규칙', '보전 이력': '설비·예방보전', '비가동': '설비·예방보전',
        '문서 관리': '문서 체계', '양식': '문서 체계', '문서 배포': '문서 체계', '기록 보존 기간': '문서 체계',
        '수주 품목': '수주', '발주 품목': '발주', '재고 조정': '재고 현황', '교육 이력': '역량 매트릭스', '역량 평가': '역량 매트릭스', '고객 만족도': '고객 평가', '품질비용(COPQ)': '품질 KPI',
-       '설계변경(ECO)': '변경점 관리(4M)', 'FMEA 조치': '관리계획서', 'LPA(계층 감사)': '심사 관리'}
+       '설계변경(ECO)': '변경점 관리(4M)', 'LPA(계층 감사)': '심사 관리',
+       '검사기준서': '문서 체계', '관리계획서': '문서 체계', 'FMEA 조치': '문서 체계'}  # 기술 문서도 문서 체계 탭
 
 NAV = [
     ('통합 업무 홈', [('내 할 일', 'todo', None),
@@ -132,6 +133,9 @@ NAV = [
                     ('양식', 'admin:qms_documentform_changelist', 'qms.view_documentform'),
                     ('문서 배포', 'admin:qms_documentdistribution_changelist', 'qms.view_documentdistribution'),
                     ('기록 보존 기간', 'admin:qms_retentionrule_changelist', 'qms.view_retentionrule'),
+                    ('검사기준서', 'admin:qms_inspectionspec_changelist', 'qms.view_inspectionspec'),
+                    ('관리계획서', 'admin:qms_controlplan_changelist', 'qms.view_controlplan'),
+                    ('FMEA 조치', 'admin:qms_fmeaaction_changelist', 'qms.view_fmeaaction'),
                     ('심사 관리', 'admin:qms_internalaudit_changelist', 'qms.view_internalaudit'),
                     ('체크리스트·증적', 'admin:qms_auditchecklist_changelist', 'qms.view_auditchecklist'),
                     ('LPA(계층 감사)', 'admin:qms_lpaaudit_changelist', 'qms.view_lpaaudit'),
@@ -156,9 +160,6 @@ NAV = [
                   ('엑셀 보고서 양식', 'admin:qms_exceltemplate_changelist', 'qms.view_exceltemplate')]),
     ('기준정보 및 시스템 관리', [('품목·BOM·라우팅', 'admin:core_item_changelist', 'core.view_item'),
                        ('공정', 'admin:core_process_changelist', 'core.view_process'),
-                       ('검사기준서', 'admin:qms_inspectionspec_changelist', 'qms.view_inspectionspec'),
-                       ('관리계획서', 'admin:qms_controlplan_changelist', 'qms.view_controlplan'),
-                       ('FMEA 조치', 'admin:qms_fmeaaction_changelist', 'qms.view_fmeaaction'),
                        ('채번 규칙', 'admin:core_numberrule_changelist', 'core.view_numberrule'),
                        ('채번 코드값', 'admin:core_codevalue_changelist', 'core.view_codevalue'),
                        ('엑셀 일괄 등록', 'import', 'core.view_importprofile'),

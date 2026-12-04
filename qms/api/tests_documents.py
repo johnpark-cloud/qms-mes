@@ -55,3 +55,15 @@ class DocumentMatrixTest(TestCase):
         t = targets()['qms.documentform']
         self.assertEqual(t.match, ('code',))
         self.assertIn('department', targets()['qms.document'].columns)
+
+
+class TechnicalDocumentsTest(TestCase):
+    """문서 체계 안의 기술 문서(검사기준서·관리계획서·FMEA 조치) 칸."""
+
+    def test_matrix_lists_technical_documents(self):
+        c = APIClient()
+        c.force_login(User.objects.create_superuser('boss', password='x'))
+        t = c.get(URL).json()['technical']
+        self.assertEqual([x['name'] for x in t], ['검사기준서', '관리계획서', 'FMEA 조치'])
+        self.assertEqual([x['url'] for x in t], ['/app/specs', '/app/plans', '/app/r/qms/fmeaaction'])
+        self.assertTrue(all(x['count'] == 0 for x in t))

@@ -7,7 +7,7 @@ from core.api.permissions import require_perm
 from core.models import Department
 from core.nav import app_href
 from core.relations import record_url
-from qms.models import Document, DocumentForm
+from qms.models import ControlPlan, Document, DocumentForm, FmeaAction, InspectionSpec
 
 
 def target_url(form):
@@ -22,6 +22,15 @@ def target_url(form):
 def _form(f):
     return {'id': f.pk, 'code': f.code, 'name': f.name, 'revision': f.revision,
             'target_display': f.get_target_display(), 'url': target_url(f)}
+
+
+# 문서 체계에 함께 보이는 기술 문서(검사기준서·관리계획서·FMEA): (이름, 모델)
+TECHNICAL = (('검사기준서', InspectionSpec), ('관리계획서', ControlPlan), ('FMEA 조치', FmeaAction))
+
+
+def _technical(user):
+    return [{'name': name, 'count': m.objects.count(), 'url': app_href(f'/admin/{m._meta.app_label}/{m._meta.model_name}/')}
+            for name, m in TECHNICAL if user.has_perm(f'qms.view_{m._meta.model_name}')]
 
 
 class DocMatrixView(APIView):
@@ -45,4 +54,4 @@ class DocMatrixView(APIView):
                   for dep in Department.objects.filter(pk__in=[k for k in by_dept if k])]  # Meta.ordering = 정렬·코드
         if None in by_dept:
             groups.append({'id': None, 'name': '부서 미지정', 'documents': by_dept[None]})
-        return Response({'departments': groups})
+        return Response({'departments': groups, 'technical': _technical(request.user)})

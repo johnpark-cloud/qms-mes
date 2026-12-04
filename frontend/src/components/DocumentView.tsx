@@ -63,6 +63,18 @@ export default function DocumentView({ doc }: { doc: DocStruct }) {
           {doc.photos.map((p, i) => <figure key={i}><img src={p.url} alt={p.caption || `사진 ${i + 1}`} /><figcaption>{p.caption}</figcaption></figure>)}
         </div>
       </section>}
+      {doc.sections?.map((s, i) => (
+        <section key={i}>
+          <h2 className="doc-h2">{s.title}</h2>
+          {s.text && <div className="doc-body">{s.text}</div>}
+          {s.columns.length > 0 && (
+            <table className="doc-table">
+              <thead><tr>{s.columns.map((c, j) => <th key={j}>{c}</th>)}</tr></thead>
+              <tbody>{s.rows.map((r, j) => <tr key={j}>{s.columns.map((_, k) => <td key={k}>{r[k] ?? ''}</td>)}</tr>)}</tbody>
+            </table>
+          )}
+        </section>
+      ))}
       {doc.body != null && <section>
         <h2 className="doc-h2">본문</h2>
         <div className="doc-body">{doc.body || '—'}</div>

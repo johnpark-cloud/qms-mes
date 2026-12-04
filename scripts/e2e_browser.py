@@ -232,7 +232,8 @@ try:
                           " document.activeElement.dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, bubbles: true})) }", 'X1\tX2\nY1\tY2')
             page.wait_for_timeout(300)
             after = page.locator('[data-grid] [data-grid-row] input').first.input_value()
-            check('잠긴 기준서 붙여넣기 → 변경 없음', page.get_by_text('변경 ').count() == 0 and after == before, f'{before!r} → {after!r}')
+            # 저장 막대 「변경 N건」만 본다(Playwright는 '변경 '의 끝 공백을 잘라 메뉴 「변경점 관리(4M)」까지 잡았다)
+            check('잠긴 기준서 붙여넣기 → 변경 없음', page.get_by_text(re.compile(r'^변경 \d+건$')).count() == 0 and after == before, f'{before!r} → {after!r}')
             page.get_by_role('button', name='새 개정').click()
             page.wait_for_function(f"() => !location.pathname.endsWith('/{spec_id}')", timeout=5000)
             draft_id = page.url.rstrip('/').split('/')[-1]  # 변경 이력 조회·문서 점검이 쓴다

@@ -44,6 +44,7 @@ class Spec(NamedTuple):
     groups: tuple = ()  # (이름, 예/아니오 칸들): 한 줄에 체크 상자로 모아 보인다
     ack: bool = False  # 「열람 확인」 버튼(POST …/ack/): 승인된 기록을 읽었다는 본인 기록(qms.DocumentRead), 하위 표 reads
     overdue: str = ''  # 기한 지난 미완료 건의 탭 키: 목록 API가 그 건수를 「overdue」로 주고, 한눈에 보기 카드가 「지연 N」으로 먼저 보인다
+    content: bool = False  # 문서 내용(절·표) 구역: 개정은 sections 칸, 문서는 최신 개정의 내용을 읽기로 보인다
     body: str = ''  # 긴 본문 칸: 칸 표가 아니라 아래 「본문」 구역(편집·이전 개정과 비교, 모델 previous), 양식지 본문(W7)
     sections: tuple = ()  # (구역 이름, 칸들): 기록 화면을 구역 카드로 나눈다. 빠진 칸은 「기타」, 비면 「기본 정보」 하나(P1)
 
@@ -162,6 +163,7 @@ def _recalls():
 SPECS = {
     # 문서 체계(로드맵 B, ISO 9001 7.5): 상태·다음 검토일은 모델 계산. 외부 문서 발행처·양식 보존 기간·상위 문서 순환은 Document.clean
     'qms.document': Spec(
+        content=True,
         sections=(('문서', ('number', 'title', 'level', 'doc_type', 'parent', 'status', 'current_revision')),
                   ('관리', ('department', 'owner', 'review_months', 'next_review_on', 'retention_years', 'obsoleted_on')),
                   ('외부 문서', ('issuer', 'ext_version'))),
@@ -201,7 +203,7 @@ SPECS = {
               ('approved', '승인됨', lambda qs: qs.filter(approved_at__isnull=False))),
         order=('-written_on', '-pk')),
     'qms.documentrevision': Spec(
-        fields=('document', 'revision', 'file', 'change_note', 'created_at', 'approved_by', 'approved_at', 'effective_on', 'body'),
+        fields=('document', 'revision', 'file', 'change_note', 'created_at', 'approved_by', 'approved_at', 'effective_on', 'sections', 'body'),
         columns=('document', 'revision', 'created_at', 'approved_at', 'effective_on'),
         search=('document__number', 'document__title', 'revision'),
         tabs=(ALL, ('draft', '초안', lambda qs: qs.filter(approved_at__isnull=True)),
@@ -210,9 +212,9 @@ SPECS = {
         order=('-created_at', '-pk'),
         children=(Child('reads', '열람 확인', ('user', 'read_at'), ('-read_at', '-pk')),
                   Child('distributions', '배포', ('department', 'user', 'copy_no', 'distributed_on', 'withdrawn_on'), ('distributed_on', 'pk'))),
-        edit=('revision', 'change_note', 'effective_on', 'body'),
-        create=('document', 'revision', 'file', 'change_note', 'effective_on', 'body'),
-        ack=True,
+        edit=('revision', 'change_note', 'effective_on', 'sections', 'body'),
+        create=('document', 'revision', 'file', 'change_note', 'effective_on', 'sections', 'body'),
+        ack=True, content=True,
         body='body'),
     # 관리본 배포 대장: 승인된 개정만(DocumentDistribution.clean). 새 개정 승인·문서 폐기 뒤 회수 안 한 건 = 회수 필요(qms.due.document_recalls)
     'qms.documentdistribution': Spec(
@@ -1064,6 +1066,9 @@ def editor(obj, name):
     if cols:
         return {'key': name, 'label': str(f.verbose_name), 'type': 'rows', 'value': v or [], 'required': False, 'choices': None,
                 'columns': [{'key': c[0], 'label': c[1], **({'options': list(c[2])} if len(c) > 2 else {})} for c in cols]}
+    if isinstance(f, models.JSONField) and name == 'sections':  # 문서 내용: 절마다 제목·글·표
+        return {'key': name, 'label': str(f.verbose_name), 'type': 'sections', 'value': v or [], 'required': False, 'choices': None,
+                'template': getattr(type(obj), 'SECTION_TEMPLATE', []), 'help': str(f.help_text)}
     if isinstance(f, models.JSONField) and f.default is list:  # 글 목록(사용자 정의 칸 선택지): 입력하고 Enter
         return {'key': name, 'label': str(f.verbose_name), 'type': 'tags', 'value': v or [], 'required': False, 'choices': None}
     if isinstance(f, models.JSONField):  # 사전(셀·열 매핑): JSON 글로 적는다. 예시는 help

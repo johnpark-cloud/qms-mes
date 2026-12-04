@@ -7,6 +7,7 @@ import { api } from '../../api/client'
 interface FormChip { id: number; code: string; name: string; revision: string; target_display: string; url: string }
 interface DocRow { id: number; number: string; title: string; doc_type: string; url: string; inputs: FormChip[]; outputs: FormChip[] }
 interface Dept { id: number | null; name: string; documents: DocRow[] }
+interface Technical { name: string; count: number; url: string }
 
 // 서버 주소는 /app/...; 라우터 Link는 basename(/app) 아래 경로를 받는다
 const inApp = (url: string) => url.replace(/^\/app/, '')
@@ -33,9 +34,10 @@ export default function DocMatrixPage() {
   const [q, setQ] = useState('')
   const { data, isLoading } = useQuery({
     queryKey: ['doc-matrix', q],
-    queryFn: () => api<{ departments: Dept[] }>(`/api/qms/documents/matrix/?q=${encodeURIComponent(q)}`),
+    queryFn: () => api<{ departments: Dept[]; technical?: Technical[] }>(`/api/qms/documents/matrix/?q=${encodeURIComponent(q)}`),
   })
   const depts = data?.departments ?? []
+  const technical = data?.technical ?? []
   return (
     <div>
       <h1 className="page-title">문서 체계</h1>
@@ -45,6 +47,16 @@ export default function DocMatrixPage() {
         <Link to="/r/qms/documentform/new"><Button>양식 추가</Button></Link>
         <span className="doc-hint">파란 양식은 시스템 기록과 연결되어 있어 누르면 그 대장에서 바로 작성합니다.</span>
       </Space>
+      {technical.length > 0 && (
+        <Card size="small" title="기술 문서" style={{ marginBottom: 12 }}>
+          <Space size={[8, 8]} wrap>
+            {technical.map((t) => (
+              <Link key={t.name} to={inApp(t.url)}><Button>{t.name} · {t.count}건</Button></Link>
+            ))}
+            <span className="doc-hint">검사기준서·관리계획서·FMEA 조치는 각자의 화면에서 쓰고 승인합니다.</span>
+          </Space>
+        </Card>
+      )}
       {!isLoading && !depts.length && <Empty description="등록된 결재서가 없습니다." />}
       {depts.map((d) => (
         <Card key={d.id ?? 'none'} size="small" title={`${d.name} · ${d.documents.length}건`} style={{ marginBottom: 12 }}>

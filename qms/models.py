@@ -1,4 +1,5 @@
 import calendar
+import copy
 import datetime
 import re
 from decimal import Decimal, InvalidOperation
@@ -984,12 +985,16 @@ class Scar(models.Model):
 class Document(models.Model):
     number = models.CharField('문서번호', max_length=50, unique=True)
     title = models.CharField('문서명', max_length=200)
-    doc_type = models.CharField('종류', max_length=50, blank=True, help_text='예: Control Plan, PFMEA, 작업표준서')
+    # 저장값 = 화면 이름. 종류(무엇에 관한 문서인가)는 등급(`level`: 어느 층의 문서인가)과 따로 고른다
+    DOC_TYPES = [(t, t) for t in ('품질매뉴얼', '절차서', '작업표준서', '검사기준서', '관리계획서', 'FMEA', '작업지침서',
+                                  '양식', '보고서', '외부 규격', '기타')]
+    doc_type = models.CharField('종류', max_length=50, choices=DOC_TYPES, blank=True, help_text='문서가 다루는 내용의 종류')
     department = models.ForeignKey('core.Department', on_delete=models.PROTECT, null=True, blank=True,
                                    related_name='documents', verbose_name='주관 부서')
     # 문서 체계(로드맵 B, ISO 9001 7.5): 등급·상위 문서·정기 검토·외부 문서·폐기
-    MANUAL, PROCEDURE, INSTRUCTION, FORM, EXTERNAL = 'MANUAL', 'PROC', 'INST', 'FORM', 'EXT'
-    LEVELS = [(MANUAL, '매뉴얼'), (PROCEDURE, '절차서'), (INSTRUCTION, '지침서'), (FORM, '양식'), (EXTERNAL, '외부 문서')]
+    MANUAL, PROCEDURE, STANDARD, INSTRUCTION, FORM, EXTERNAL = 'MANUAL', 'PROC', 'STD', 'INST', 'FORM', 'EXT'
+    LEVELS = [(MANUAL, '매뉴얼'), (PROCEDURE, '절차서'), (STANDARD, '기준서'), (INSTRUCTION, '지침서'), (FORM, '양식'),
+              (EXTERNAL, '외부 문서')]
     level = models.CharField('문서 등급', max_length=10, choices=LEVELS, blank=True)
     parent = models.ForeignKey('self', on_delete=models.PROTECT, null=True, blank=True, related_name='subdocuments',
                                verbose_name='상위 문서')
@@ -1032,6 +1037,11 @@ class Document(models.Model):
     def current_revision(self):
         """최신 승인본 = 승인된 최신 개정."""
         return self.revisions.filter(approved_at__isnull=False).order_by('-approved_at').first()
+
+    @property
+    def latest_revision(self):
+        """가장 최근에 등록한 개정(승인 전 초안 포함). 문서 화면의 내용은 이 개정을 보여 준다."""
+        return self.revisions.order_by('-created_at', '-pk').first()
 
     @property
     def status(self):
@@ -1179,9 +1189,22 @@ class DocumentRevision(Approvable):
                             help_text='본문을 앱에서 쓰면 비워도 됩니다(파일이나 본문 중 하나는 필요).')
     change_note = models.TextField('개정 내용')
     body = models.TextField('본문', blank=True, help_text='비워 두고 파일도 없으면 직전 개정 본문을 복사합니다.')
+    # 절 목록: [{title, text, columns: [열 이름], rows: [[칸, ...]]}] — 절차서의 「1. 적용범위」「Process Chart 표」처럼 글과 표를 쌓는다
+    sections = models.JSONField('문서 내용', default=list, blank=True, help_text='절마다 제목·글·표. 파일이나 본문 대신 써도 됩니다.')
     effective_on = models.DateField('시행일', null=True, blank=True, help_text='비워 두면 승인일부터 시행합니다.')
     created_at = models.DateTimeField('등록 일시', default=timezone.now)
     history = HistoricalRecords()
+
+    # 「기본 틀 넣기」: 절차서의 일반 구성(적용범위·목적·Process Chart·책임과 권한·업무 절차·경중 구분). 내용은 비워 두고 쓴다
+    SECTION_TEMPLATE = [
+        {'title': '1. 적용범위', 'text': '', 'columns': [], 'rows': []},
+        {'title': '2. 목적', 'text': '', 'columns': [], 'rows': []},
+        {'title': '3. Process Chart', 'text': '', 'rows': [],
+         'columns': ['관련부서', '업무 수행 내용', 'Input', 'Output', '관리책임', 'KPI', '주기']},
+        {'title': '4. 책임과 권한', 'text': '', 'columns': ['부서·직책', '책임과 권한'], 'rows': []},
+        {'title': '5. 업무 절차', 'text': '', 'columns': [], 'rows': []},
+        {'title': '6. 관련 문서·기록', 'text': '', 'columns': ['문서·양식 번호', '이름', '보존'], 'rows': []},
+    ]
 
     class Meta:
         verbose_name = verbose_name_plural = '문서 개정'
@@ -1215,16 +1238,49 @@ class DocumentRevision(Approvable):
         return rows[::-1]
 
     def fill_body(self):
-        """새 개정 = 직전 본문을 복사해 고친다(W7). 파일을 올린 개정은 복사하지 않는다."""
-        if not self.pk and not self.body and not self.file and self.document_id and self.previous:
+        """새 개정 = 직전 본문·문서 내용을 복사해 고친다(W7). 파일을 올렸거나 직접 쓴 개정은 복사하지 않는다."""
+        if not self.pk and not self.body and not self.file and not self.sections and self.document_id and self.previous:
             self.body = self.previous.body
+            self.sections = copy.deepcopy(self.previous.sections)
+
+    @classmethod
+    def clean_sections(cls, sections):
+        """절 목록을 검사해 고른 모양({title, text, columns, rows})으로 돌려준다. 빈 표 줄은 버린다."""
+        err = lambda msg: ValidationError({'sections': msg})  # noqa: E731
+        if sections in (None, ''):
+            return []
+        if not isinstance(sections, list):
+            raise err('문서 내용은 절 목록이어야 합니다.')
+        if len(sections) > 100:
+            raise err('절은 100개까지 만들 수 있습니다.')
+        out = []
+        for i, s in enumerate(sections, 1):
+            if not isinstance(s, dict):
+                raise err(f'{i}번째 절의 형식이 올바르지 않습니다.')
+            title, text = s.get('title') or '', s.get('text') or ''
+            if not isinstance(title, str) or not title.strip():
+                raise err(f'{i}번째 절의 제목을 적어야 합니다.')
+            if not isinstance(text, str):
+                raise err(f'{i}번째 절의 글은 문자여야 합니다.')
+            cols, rows = s.get('columns') or [], s.get('rows') or []
+            if not isinstance(cols, list) or not all(isinstance(c, str) for c in cols) or len(cols) > 20:
+                raise err(f'{i}번째 절의 열 이름은 글 20개 이하 목록이어야 합니다.')
+            if not isinstance(rows, list) or len(rows) > 500 or not all(
+                    isinstance(r, list) and all(isinstance(c, str) for c in r) for r in rows):
+                raise err(f'{i}번째 절의 표 행은 글 목록 500줄 이하여야 합니다.')
+            if any(len(r) > len(cols) for r in rows):
+                raise err(f'{i}번째 절의 표에 열보다 칸이 많은 행이 있습니다.')
+            out.append({'title': title.strip(), 'text': text, 'columns': [c.strip() for c in cols],
+                        'rows': [r for r in rows if any(c.strip() for c in r)]})
+        return out
 
     def clean(self):
         super().clean()
+        self.sections = self.clean_sections(self.sections)
         self.fill_revision()  # 고유 검사(uniq_doc_rev)가 채운 값으로 돌도록 clean에서 먼저 채운다
         self.fill_body()
-        if not self.file and not self.body.strip():
-            raise ValidationError({'body': '원본 파일이나 본문 중 하나는 있어야 합니다.'})
+        if not self.file and not self.body.strip() and not self.sections:
+            raise ValidationError({'body': '원본 파일이나 본문 중 하나는 있어야 합니다(문서 내용을 쓰면 본문은 비워도 됩니다).'})
         if self.effective_on and self.approved_at and self.effective_on < timezone.localdate(self.approved_at):
             raise ValidationError({'effective_on': '시행일은 승인일보다 앞설 수 없습니다.'})
 
@@ -1234,6 +1290,7 @@ class DocumentRevision(Approvable):
         return self.effective_on or (timezone.localdate(self.approved_at) if self.approved_at else None)
 
     def save(self, *args, **kwargs):
+        self.sections = self.sections or []  # full_clean 없이 저장해도 null을 넣지 않는다
         self.fill_revision()
         self.fill_body()
         super().save(*args, **kwargs)

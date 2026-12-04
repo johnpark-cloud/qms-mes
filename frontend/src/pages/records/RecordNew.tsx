@@ -125,7 +125,7 @@ export default function RecordNew() {
             </Form.Item>
           ),
           (es) => <CheckGroup edits={es} />,
-          (e) => ['rows', 'text', 'json'].includes(e.type))}
+          (e) => ['rows', 'text', 'json', 'sections'].includes(e.type))}
         side={[]}
       >
         {null}

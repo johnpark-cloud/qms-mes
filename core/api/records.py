@@ -49,9 +49,14 @@ def _columns(model, names, sorts=()):
     return [{'key': n, 'label': recordspec.label_of(model, n), 'sortable': n in sorts} for n in names]
 
 
+def _blocks(spec):
+    """칸 목록이 아니라 아래 구역으로 따로 그리는 칸: 본문(_body), 문서 내용(_content)."""
+    return {spec.body, 'sections' if spec.content else None} - {None}
+
+
 def _column_choices(model, spec):
-    """열 설정에서 고를 수 있는 열: 목록 기본 열 + 상세 칸(본문 제외)."""
-    return [n for n in dict.fromkeys([*spec.columns, *spec.fields]) if n != spec.body]
+    """열 설정에서 고를 수 있는 열: 목록 기본 열 + 상세 칸(본문·문서 내용 제외)."""
+    return [n for n in dict.fromkeys([*spec.columns, *spec.fields]) if n not in _blocks(spec)]
 
 
 def _user_columns(user, label, spec):
@@ -310,7 +315,7 @@ def _detail(obj, spec, user):
     model = type(obj)
     fields = []
     for n in spec.fields:
-        if n == spec.body:  # 본문은 아래 구역(_body)
+        if n in _blocks(spec):  # 본문·문서 내용은 아래 구역(_body, _content)
             continue
         text, url = recordspec.value_of(obj, n)
         f = {'key': n, 'label': recordspec.label_of(model, n), 'value': text, 'url': url}
@@ -329,7 +334,7 @@ def _detail(obj, spec, user):
                          'add_url': None if locked else _child_add_url(rel, obj, user)})
     return {'ct': meta.label_lower, 'id': obj.pk, 'title': str(obj), 'kind': str(meta.verbose_name),
             'status': status_of(obj), 'fields': fields, 'children': children, 'side': [s for s in spec.side if s == 'history' or is_registered(meta.label_lower)],
-            'groups': recordspec.groups_of(spec), 'body': _body(obj, spec),
+            'groups': recordspec.groups_of(spec), 'body': _body(obj, spec), 'content': _content(obj, spec),
             'sections': recordspec.sections_of(spec, [f['key'] for f in fields]),
             'list_url': f'/app/r/{meta.app_label}/{meta.model_name}',
             'version': record_version(obj, ()), 'locked': locked,
@@ -346,6 +351,16 @@ def _detail(obj, spec, user):
             'requests': {'edit': _can_request(obj, EditRequest.EDIT, user),
                          'delete': _can_request(obj, EditRequest.DELETE, user)},
             'handover': _handover(obj, user)}
+
+
+def _content(obj, spec):
+    """문서 내용(절·표). 개정은 자기 것, 문서는 최신 개정의 것. 없으면 None."""
+    if not spec.content:
+        return None
+    rev = obj if hasattr(obj, 'sections') else obj.latest_revision
+    if rev is None:
+        return None
+    return {'label': '문서 내용', 'rev': str(rev), 'url': record_url(rev), 'sections': rev.sections}
 
 
 def _handover(obj, user):
@@ -427,6 +442,7 @@ def document_of(obj, spec):
     first = obj.history.order_by('history_date', 'history_id').first() if hasattr(obj, 'history') else None
     return {'title': title, 'number': str(obj), 'revision': '', 'draft': hasattr(obj, 'approved_at') and obj.approved_at is None,
             'head': head, 'tables': tables, 'body': getattr(obj, spec.body) if spec.body else None,
+            'sections': obj.sections if spec.content and hasattr(obj, 'sections') else None,
             'revisions': obj.revision_rows() if hasattr(obj, 'revision_rows') else None,
             'photos': [{'url': p.file.url, 'caption': p.caption} for p in obj.photos.all()] if hasattr(obj, 'photos') else [],
             'signoff': {'written_by': who(getattr(obj, 'detected_by', None) or (first and first.history_user)), 'written_at': day(first and first.history_date),

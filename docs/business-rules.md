@@ -39,7 +39,7 @@
 | 승인 대상(`Approvable`: 검사기준, 관리계획서, 4M 변경, 설계변경(ECO), 문서 개정, PPAP, 경영검토)은 승인 서명 화면에서만 승인된다. 승인자는 품질팀장 그룹이나 시스템 관리자이고, 비밀번호를 다시 입력한다. | `core/views.py` `approve`, `core/models.py` `is_approver` |
 | 승인된 기록은 수정할 수 없다. 새 개정을 만든다. | `Approvable.save`, `Characteristic.save`, `ControlPlanLine` 저장 |
 | 검사·문서 기준은 "승인된 최신 개정"이 최신 승인본이다. | `InspectionSpec.current` |
-| 문서 개정은 원본 파일이나 본문 중 하나가 있어야 한다. 새 개정에 둘 다 없으면 직전 개정(등록 순) 본문을 복사한다. 승인된 개정은 본문도 잠긴다(`Approvable.save`). | `DocumentRevision.clean`/`save`/`fill_body` |
+| 문서 개정은 원본 파일, 본문, 문서 내용(`sections`: 절 제목·글·표) 중 하나가 있어야 한다. 새 개정에 모두 없으면 직전 개정(등록 순)의 본문·문서 내용을 복사한다. 문서 내용은 절 제목 필수·절 100개·열 20개·줄 500개 이하이며 빈 줄은 버린다(`clean_sections`). 승인된 개정은 본문·문서 내용도 잠긴다(`Approvable.save`). 문서 종류·등급은 목록에서만 고른다(`DOC_TYPES`, `LEVELS`). | `DocumentRevision.clean`/`save`/`fill_body` |
 | 외부 문서는 발행처, 양식 등급 문서는 보존 기간(년)이 있어야 한다. 검토 주기는 1개월 이상, 상위 문서는 돌고 돌 수 없다. 문서 상태(작성 중·시행·개정 중·폐기)와 다음 검토일은 저장하지 않고 계산한다. | `Document.clean`/`status`/`next_review_on` |
 | 개정 시행일은 승인일보다 앞설 수 없다. 문서 배포는 승인된 개정만, 부서나 사람 중 하나가 있어야 하고 회수일은 배포일보다 앞설 수 없다. 새 개정 승인·문서 폐기 뒤 회수 안 한 배포본은 회수 대상이다. | `DocumentRevision.clean`, `DocumentDistribution.clean`, `qms/due.py` `document_recalls` |
 | 기록 보존 기간은 기록 종류마다 하나, 1년 이상이다. 보존 기간이 지나도 기록을 자동으로 지우지 않는다. | `RetentionRule.clean` |

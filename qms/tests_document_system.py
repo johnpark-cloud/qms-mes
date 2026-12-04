@@ -118,3 +118,76 @@ class DocumentSystemTest(TestCase):
         r.years = 5
         r.full_clean()
         self.assertIn('core.nonconformance', dict(RetentionRule._meta.get_field('target').choices))
+
+
+class DocumentContentTest(TestCase):
+    """문서 종류·등급 드롭다운(기준서 추가)과 개정 내용(sections): 절·표를 앱에서 쓰고 고친다."""
+
+    def setUp(self):
+        self.doc = Document.objects.create(number='KP-01', title='부적합품 관리 절차서', level=Document.PROCEDURE)
+
+    def rev(self, **kw):
+        kw.setdefault('change_note', '제정')
+        r = DocumentRevision(document=self.doc, **kw)
+        r.full_clean()
+        r.save()
+        return r
+
+    def test_level_has_standard(self):
+        self.assertEqual([k for k, _ in Document.LEVELS], ['MANUAL', 'PROC', 'STD', 'INST', 'FORM', 'EXT'])
+        self.assertIn('기준서', dict(Document.LEVELS).values())
+
+    def test_doc_type_is_dropdown(self):
+        d = Document(number='D-1', title='x', doc_type='관리계획서')
+        d.full_clean()
+        d.doc_type = ''
+        d.full_clean()  # 비워 둘 수 있다
+        d.doc_type = '아무 말'
+        with self.assertRaises(ValidationError) as cm:
+            d.full_clean()
+        self.assertIn('doc_type', cm.exception.message_dict)
+        for t in ('품질매뉴얼', '절차서', '작업표준서', '검사기준서', '관리계획서', 'FMEA'):
+            self.assertIn(t, dict(Document._meta.get_field('doc_type').choices))
+
+    def test_sections_only_revision_is_valid(self):
+        r = self.rev(sections=[{'title': '1. 적용범위', 'text': '공정 전체', 'columns': [], 'rows': []}])
+        self.assertEqual(r.sections[0]['title'], '1. 적용범위')
+        with self.assertRaisesMessage(ValidationError, '원본 파일이나 본문'):
+            DocumentRevision(document=Document.objects.create(number='KP-02', title='빈 문서'), change_note='빈 개정').full_clean()
+
+    def test_sections_validation(self):
+        def bad(sections, msg):
+            with self.assertRaisesMessage(ValidationError, msg):
+                DocumentRevision(document=self.doc, change_note='x', sections=sections).full_clean()
+        bad({'title': 'x'}, '목록')
+        bad(['x'], '형식')
+        bad([{'title': ' ', 'text': 'a'}], '제목')
+        bad([{'title': 'a', 'text': 3}], '글')
+        bad([{'title': 'a', 'text': '', 'columns': 'x'}], '열')
+        bad([{'title': 'a', 'text': '', 'columns': ['가', '나'], 'rows': [['1', '2', '3']]}], '열보다')
+        bad([{'title': 'a', 'text': 'b'}] * 101, '100개')
+
+    def test_sections_none_becomes_empty_list(self):
+        r = DocumentRevision(document=self.doc, change_note='x', body='본문', sections=None)
+        r.full_clean()
+        self.assertEqual(r.sections, [])
+
+    def test_new_revision_copies_previous_sections(self):
+        first = self.rev(sections=[{'title': '2. 목적', 'text': '목적', 'columns': ['항목'], 'rows': [['가']]}])
+        second = DocumentRevision(document=self.doc, change_note='개정')
+        second.full_clean()
+        second.save()
+        self.assertEqual(second.sections, first.sections)
+        second.sections[0]['rows'][0][0] = '나'
+        self.assertEqual(first.sections[0]['rows'][0][0], '가')  # 복사본이라 직전 개정은 그대로
+
+    def test_file_revision_does_not_copy_sections(self):
+        self.rev(sections=[{'title': 'a', 'text': 'b', 'columns': [], 'rows': []}])
+        r = self.rev(file=SimpleUploadedFile('a.pdf', b'x'), change_note='파일 개정')
+        self.assertEqual(r.sections, [])
+
+    def test_latest_revision(self):
+        self.assertIsNone(self.doc.latest_revision)
+        self.rev(body='가')
+        second = self.rev(body='나', change_note='개정')
+        self.assertEqual(self.doc.latest_revision, second)

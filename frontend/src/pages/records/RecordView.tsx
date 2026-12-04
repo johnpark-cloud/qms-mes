@@ -7,6 +7,8 @@ import { fetchMe } from '../../api/auth'
 import { ApiError, api } from '../../api/client'
 import AttachmentPanel from '../../components/AttachmentPanel'
 import MemoPanel from '../../components/MemoPanel'
+import SectionsEditor, { SectionsView } from '../../components/SectionsEditor'
+import type { Section } from '../../components/SectionsEditor'
 import RecordPage from '../../components/RecordPage'
 import type { PropItem } from '../../components/RecordPage'
 import RelationsPanel from '../../components/RelationsPanel'
@@ -22,12 +24,13 @@ interface Row {
   sheets?: { label: string; url: string }[] // 증적(PPAP 요소·심사 증적)에 이어진 문서·기록 양식지
 }
 interface Child { key: string; label: string; columns: { key: string; label: string }[]; rows: Row[]; add_url: string | null }
-type Value = string | number | boolean | null | Record<string, string>[] | string[]
+type Value = string | number | boolean | null | Record<string, string>[] | string[] | Section[]
 export interface Edit {
-  key: string; label: string; type: 'str' | 'text' | 'int' | 'date' | 'datetime' | 'bool' | 'choice' | 'rows' | 'tags' | 'json' | 'file'; value: Value; required: boolean
+  key: string; label: string; type: 'str' | 'text' | 'int' | 'date' | 'datetime' | 'bool' | 'choice' | 'rows' | 'tags' | 'json' | 'file' | 'sections'; value: Value; required: boolean
   choices: { value: string; label: string }[] | null
   columns?: { key: string; label: string; options?: string[] }[]  // type 'rows': 한 줄에 들어갈 칸. options가 있으면 드롭다운
   help?: string  // type 'json': 적는 예
+  template?: Section[]  // type 'sections': 「기본 틀 넣기」에 쓰는 절 목록
   hidden?: boolean  // 새로 만들기: 화면에 안 보이고 주소로 채운 값만 보낸다(CAPA 출처 기록)
 }
 /** 한 칸에 체크 상자로 모아 보일 예/아니오 칸들 (core/recordspec.py groups_of) */
@@ -44,6 +47,8 @@ interface Detail {
   handover?: { owner: string; by: string | null; at: string | null; can_sign: boolean } | null
   // 문서 본문(W7): 칸 표 대신 아래 구역. diff = 직전 개정과 줄 비교 [' '|'+'|'-', 줄]
   body: { label: string; value: string; prev: string | null; diff: [string, string][] | null } | null
+  // 문서 내용(절·표): 개정은 자기 것, 문서는 최신 개정의 것(고치는 곳은 개정 화면 = url)
+  content?: { label: string; rev: string; url: string | null; sections: Section[] } | null
 }
 interface Hist { history_id: number; kind?: string; date: string; user: string; type: string; changes: { field: string; old: string; new: string }[] }
 
@@ -157,6 +162,23 @@ function BodySection({ body, editing }: { body: NonNullable<Detail['body']>; edi
   )
 }
 
+/** 문서 내용(절·표). 개정 화면(own)은 고칠 때 입력 칸, 문서 화면은 최신 개정 내용을 읽기로 보이고 고치는 개정 화면을 안내한다. */
+function ContentSection({ content, own, editing }: { content: NonNullable<Detail['content']>; own?: Edit; editing: boolean }) {
+  return (
+    <section style={{ marginBottom: 24 }}>
+      <h3>
+        {content.label}
+        {!own && content.url && <Link to={content.url.slice(4)} style={{ marginLeft: 12, fontSize: 14, fontWeight: 'normal' }}>개정 {content.rev}에서 고치기</Link>}
+      </h3>
+      {own && editing ? (
+        <Form.Item name="sections" style={{ margin: 0 }}>
+          <SectionsEditor template={own.template} />
+        </Form.Item>
+      ) : <SectionsView sections={content.sections} />}
+    </section>
+  )
+}
+
 /** 묶음 체크 상자 입력: 칸마다 Form.Item, 이름은 상자 옆 글자로 */
 export function CheckGroup({ edits }: { edits: Edit[] }) {
   return (
@@ -174,6 +196,7 @@ export function CheckGroup({ edits }: { edits: Edit[] }) {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function Editor({ e, ...rest }: { e: Edit; [k: string]: any }) {
   if (e.type === 'rows') return <RowsEditor e={e} {...rest} />
+  if (e.type === 'sections') return <SectionsEditor template={e.template} {...rest} />
   if (e.type === 'bool') return <Checkbox {...rest} />
   if (e.type === 'int') return <InputNumber style={{ width: '100%' }} {...rest} />
   if (e.type === 'date') return <Input type="date" {...rest} />
@@ -439,6 +462,7 @@ export default function RecordView() {
         }))}
         side={d.side.filter((k) => SIDE[k]).map((k) => ({ key: k, ...SIDE[k] }))}
       >
+        {d.content && <ContentSection content={d.content} own={editable.get('sections')} editing={editing} />}
         {d.body && <BodySection body={d.body} editing={editing && editable.has('body')} />}
         {d.children.map((c) => (
           <section key={c.key} style={{ marginBottom: 24 }}>
