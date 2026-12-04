@@ -1,4 +1,4 @@
-"""업무 흐름: 수주 줄마다 수주 → 발주 → 입고검사 → 작업지시 → 공정(인계 결재) → 출하검사 → 출하 단계 상태."""
+"""업무 흐름: 수주를 받은 완제품만. 수주 줄마다 수주 → 발주 → 입고검사 → 작업지시 → 공정(인계 결재) → 출하검사 → 출하 단계 상태."""
 import datetime
 from decimal import Decimal as D
 
@@ -77,37 +77,31 @@ class FlowTest(TestCase):
             self.client.force_login(user)
             self.assertEqual(self.client.get('/api/core/flow/').status_code, 200, codename)
 
-    def test_internal_work_order_row(self):
-        """수주 없는 사내 작업지시(반제품 등)도 발주 → 입고검사 → 작업지시 → 생산 → 출하검사 줄로 보인다."""
-        wo = WorkOrder.objects.create(number='WO-IN', item=self.fg, planned_qty=D(50))
-        rows = {r['key']: r for r in flow.lines()}
-        self.assertIn(f'so-{self.line.pk}', rows)
-        row = rows[f'wo-{wo.pk}']
-        self.assertIsNone(row['order'])
-        self.assertEqual([s['key'] for s in row['stages']], ['purchase', 'incoming', 'work_order', 'production', 'outgoing'])
-        self.assertEqual(row['stages'][2]['items'][0]['label'], 'WO-IN')
-        self.assertEqual(row['stages'][3]['steps'][0]['target'], 50.0)
-        WorkOrder.objects.filter(pk=wo.pk).update(status=WorkOrder.DONE)
-        self.assertNotIn(f'wo-{wo.pk}', {r['key'] for r in flow.lines()})
-        self.assertIn(f'wo-{wo.pk}', {r['key'] for r in flow.lines(done=True)})
+    def test_only_ordered_products(self):
+        """수주 없는 사내 작업지시(재고 생산·반제품)는 흐름에 나타나지 않는다. 수주 받은 완제품만 보인다."""
+        WorkOrder.objects.create(number='WO-IN', item=self.fg, planned_qty=D(50))
+        semi = Item.objects.create(code='S1', name='반제품', item_type=Item.SEMI)
+        WorkOrder.objects.create(number='WO-S', item=semi, planned_qty=D(50))
+        self.assertEqual([r['key'] for r in flow.lines()], [f'so-{self.line.pk}'])
+        self.assertEqual([g['code'] for g in flow.products(done=True)], ['F1'])
+        self.assertTrue(all(r['order'] for g in flow.products(done=True) for r in g['rows']))
 
     def test_products_group_by_finished_item(self):
-        # 완제품 기준 묶음: 수주 줄은 그 완제품 아래, 반제품 사내 작업지시는 BOM 위 완제품의 부품 아래로 간다
+        # 완제품 기준 묶음: 수주 줄은 그 완제품 아래, BOM 부품은 소요량·LOT 검사 요약으로 펼친다
         semi = Item.objects.create(code='S1', name='반제품', item_type=Item.SEMI)
         BomLine.objects.create(parent=self.fg, component=semi, qty=D(2))
         BomLine.objects.create(parent=semi, component=self.raw_lot.item, qty=D(1))
-        WorkOrder.objects.create(number='WO-S', item=semi, planned_qty=D(50))
         p = flow.products(done=True)
         self.assertEqual([g['code'] for g in p], ['F1'])
         g = p[0]
         self.assertEqual([r['key'] for r in g['rows']], [f'so-{self.line.pk}'])
         self.assertEqual(g['state'], 'late')  # 발주 납기 지남이 가장 나쁜 단계
         parts = {x['code']: x for x in g['parts']}
-        self.assertEqual((parts['S1']['depth'], parts['S1']['qty'], [r['work_order']['number'] for r in parts['S1']['rows']]), (1, '2', ['WO-S']))
+        self.assertEqual((parts['S1']['depth'], parts['S1']['qty']), (1, '2'))
         self.assertEqual((parts['R1']['depth'], parts['R1']['check'], parts['R1']['lots']), (2, '수입검사', {'total': 1, 'pass': 0, 'fail': 0, 'wait': 1}))
 
     def test_product_process_order_and_current_stage(self):
-        # 펼친 흐름은 공정 순서: 수주 → 발주 → 자재 입고·수입검사 → 반제품 공정 → 완제품 공정 → 출하검사 → 출하. 머리에는 현재 단계 하나
+        # 펼친 흐름은 공정 순서: 수주 → 발주 → 자재 입고·수입검사 → 완제품 공정 → 출하검사 → 출하(반제품 공정은 넣지 않는다). 머리에는 현재 단계 하나
         semi = Item.objects.create(code='S1', name='반제품', item_type=Item.SEMI)
         BomLine.objects.create(parent=self.fg, component=semi, qty=D(2))
         BomLine.objects.create(parent=semi, component=self.raw_lot.item, qty=D(1))
@@ -115,12 +109,10 @@ class FlowTest(TestCase):
         WorkOrder.objects.create(number='WO-S', item=semi, planned_qty=D(50))
         g = flow.products(done=True)[0]
         nodes = g['process']
-        self.assertEqual([n['key'] for n in nodes],
-                         ['order', 'purchase', 'incoming', f'make-{semi.pk}', f'make-{self.fg.pk}', 'outgoing', 'shipment'])
+        self.assertEqual([n['key'] for n in nodes], ['order', 'purchase', 'incoming', f'make-{self.fg.pk}', 'outgoing', 'shipment'])
         self.assertEqual(nodes[2]['items'][0]['label'], 'R1 원판')
         self.assertEqual(nodes[2]['state'], 'wait')  # 자재 LOT 수입검사 대기
-        self.assertEqual([(s['process'], s['good']) for s in nodes[3]['steps']], [('절단', 0)])
-        self.assertEqual([(s['process'], s['good']) for s in nodes[4]['steps']], [('프레스', 100), ('용접', 0)])
-        self.assertEqual([i['label'] for i in nodes[4]['items']], ['WO-1'])
+        self.assertEqual([(s['process'], s['good']) for s in nodes[3]['steps']], [('프레스', 100), ('용접', 0)])
+        self.assertEqual([i['label'] for i in nodes[3]['items']], ['WO-1'])
         self.assertEqual(g['current'], {'title': '발주', 'state': 'late'})  # 끝나지 않은 첫 단계
         self.assertEqual(g['rows'][0]['current'], {'title': '발주', 'state': 'late'})

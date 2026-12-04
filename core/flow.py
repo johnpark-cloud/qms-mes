@@ -1,5 +1,5 @@
-"""업무 흐름: 수주 줄마다 수주 → 발주 → 입고(수입검사) → 작업지시 → 공정별 생산(인계 결재) → 출하검사 → 출하 단계 상태.
-수주 없는 사내 작업지시(반제품·재고 생산)는 발주 → 입고검사 → 작업지시 → 생산 → 출하검사 줄로 따로 보인다.
+"""업무 흐름: 수주를 받은 완제품만 보인다(출하할 때 제품은 완제품 상태). 수주 줄마다 수주 → 발주 → 입고(수입검사) → 작업지시 →
+공정별 생산(인계 결재) → 출하검사 → 출하 단계 상태. 수주 없는 사내 작업지시·반제품은 흐름에 넣지 않는다(작업지시 목록에서 본다).
 발주·입고는 작업지시 LOT의 투입 계보(Lot.ancestors)에서 발주 품목이 있는 LOT으로 잇는다. 상태: done·active·wait·sign·late·ng·none."""
 from django.utils import timezone
 
@@ -52,7 +52,7 @@ def _steps(item, qty, wos):
 
 
 def _middle(item, qty, wos, today):
-    """발주 → 입고검사 → 작업지시 → 생산 단계와 작업지시 LOT. 수주 줄·사내 작업지시가 함께 쓴다."""
+    """발주 → 입고검사 → 작업지시 → 생산 단계와 작업지시 LOT."""
     lots = list(Lot.objects.filter(work_order__in=wos).select_related('item').order_by('number'))
     sources = {a.pk: a for lot in lots for a in lot.ancestors() if a.po_line_id}
     raw = sorted(sources.values(), key=lambda a: a.number)
@@ -118,17 +118,8 @@ def _row(line, today):
             'stages': stages, 'current': _current(stages), 'wo_ids': [w.pk for w in wos]}
 
 
-def _wo_row(wo, today):
-    """수주 없는 사내 작업지시 한 건."""
-    stages, lots = _middle(wo.item, wo.planned_qty, [wo], today)
-    stages.append(_insp_stage('outgoing', '출하검사', lots, 'OUTGOING'))
-    return {'key': f'wo-{wo.pk}', 'id': wo.pk, 'item_id': wo.item_id, 'line_no': None, 'item': f'{wo.item.code} {wo.item.name}', 'qty': _f(wo.planned_qty),
-            'due': wo.due_date, 'status': wo.get_status_display(), 'order': None,
-            'work_order': {'number': wo.number, 'url': record_url(wo)}, 'stages': stages, 'current': _current(stages), 'wo_ids': [wo.pk]}
-
-
 def lines(done=False, limit=50):
-    """취소 안 된 수주 줄(최근 수주 먼저) 다음 수주 없는 사내 작업지시. done=False면 완료된 수주·작업지시는 뺀다."""
+    """취소 안 된 수주 줄(최근 수주 먼저). done=False면 완료된 수주는 뺀다."""
     today = timezone.localdate()
     qs = (SalesOrderLine.objects.filter(order__cancelled_on__isnull=True).select_related('order__customer', 'item')
           .order_by('-order__ordered_on', '-order__pk', 'line_no'))
@@ -139,10 +130,7 @@ def lines(done=False, limit=50):
         rows.append(_row(line, today))
         if len(rows) >= limit:
             break
-    wos = WorkOrder.objects.filter(so_line__isnull=True).select_related('item').order_by('-pk')
-    if not done:
-        wos = wos.exclude(status=WorkOrder.DONE)
-    return rows + [_wo_row(wo, today) for wo in wos[:limit]]
+    return rows
 
 
 WORST = ('ng', 'late', 'sign', 'active', 'wait', 'done', 'none')  # 묶음 상태는 가장 나쁜 단계
@@ -150,18 +138,6 @@ WORST = ('ng', 'late', 'sign', 'active', 'wait', 'done', 'none')  # 묶음 상�
 
 def _worst(states):
     return next((s for s in WORST if s in states), 'none')
-
-
-def _roots(item, seen=None):
-    """이 품목을 쓰는 BOM 위 완제품들(코드 순). 완제품이면 자기 자신, 위에 완제품이 없으면 빈 목록."""
-    if item.item_type == Item.FINISHED:
-        return [item]
-    seen = (seen or set()) | {item.pk}
-    out = {}
-    for b in BomLine.objects.filter(component=item).select_related('parent'):
-        if b.parent_id not in seen:  # BOM 순환은 끊는다
-            out.update({r.pk: r for r in _roots(b.parent, seen)})
-    return sorted(out.values(), key=lambda i: i.code)
 
 
 def _lots(item):
@@ -175,8 +151,8 @@ def _lots(item):
     return ('공정검사' if itype == 'PROCESS' else '수입검사'), count
 
 
-def _parts(item, rows, depth=1, path=frozenset()):
-    """BOM 아래 부품을 깊이 우선으로 펼친다. 부품마다 소요량·사내 작업지시 줄·LOT 검사 요약."""
+def _parts(item, depth=1, path=frozenset()):
+    """BOM 아래 부품을 깊이 우선으로 펼친다. 부품마다 소요량·LOT 검사 요약."""
     out = []
     for b in BomLine.objects.filter(parent=item).select_related('component').order_by('component__code'):
         c = b.component
@@ -184,8 +160,8 @@ def _parts(item, rows, depth=1, path=frozenset()):
             continue
         check, lots = _lots(c)
         out.append({'id': c.pk, 'code': c.code, 'name': c.name, 'type': c.get_item_type_display(), 'qty': format(b.qty.normalize(), 'f'),
-                    'depth': depth, 'check': check, 'lots': lots, 'rows': rows.get(c.pk, [])})
-        out += _parts(c, rows, depth + 1, path | {item.pk, c.pk})
+                    'depth': depth, 'check': check, 'lots': lots})
+        out += _parts(c, depth + 1, path | {item.pk, c.pk})
     return out
 
 
@@ -200,10 +176,9 @@ def _merge(rows, key):
             'summary': ss[0]['summary'] if len(ss) == 1 else f'완료 {done}/{len(items)}건'}
 
 
-def _process(root, rows, all_rows, parts):
-    """공정 순서 흐름: 수주 → 발주 → 자재 입고·수입검사 → 반제품 공정(BOM 깊은 것부터) → 완제품 공정 → 출하검사 → 출하."""
-    main = rows or all_rows
-    nodes = [_merge(rows, 'order'), _merge(all_rows, 'purchase')]
+def _process(root, rows, parts):
+    """공정 순서 흐름: 수주 → 발주 → 자재 입고·수입검사 → 완제품 공정 → 출하검사 → 출하."""
+    nodes = [_merge(rows, 'order'), _merge(rows, 'purchase')]
     raw = [x for x in parts if x['check'] == '수입검사']
     if raw:
         items = [{'label': f'{x["code"]} {x["name"]}', 'url': f'/app/items/{x["id"]}',
@@ -212,47 +187,36 @@ def _process(root, rows, all_rows, parts):
                          + (f' · 불합격 {x["lots"]["fail"]}' if x['lots']['fail'] else '')} for x in raw]
         nodes.append({'key': 'incoming', 'title': '자재 입고·수입검사', 'items': items,
                       'state': _worst({i['state'] for i in items}), 'summary': f'자재 {len(items)}종'})
-    wo_ids = {pk for r in all_rows for pk in r['wo_ids']}
-    made = sorted((x for x in parts if x['check'] == '공정검사'), key=lambda x: -x['depth'])  # 아래 부품부터 만든다
-    for it in [Item.objects.get(pk=x['id']) for x in made] + [root]:
-        wos = list(WorkOrder.objects.filter(pk__in=wo_ids, item=it).order_by('number'))
-        if not wos and it.pk != root.pk:
-            continue
-        prod = _production(_steps(it, 0, wos))
-        if prod['state'] == 'none':
-            continue
-        nodes.append({'key': f'make-{it.pk}', 'title': f'{it.code} {it.name}', **prod,
+    wos = list(WorkOrder.objects.filter(pk__in={pk for r in rows for pk in r['wo_ids']}, item=root).order_by('number'))
+    prod = _production(_steps(root, 0, wos))
+    if prod['state'] != 'none':
+        nodes.append({'key': f'make-{root.pk}', 'title': f'{root.code} {root.name}', **prod,
                       'items': [{'label': w.number, 'sub': f'{w.get_status_display()} · {w.progress or 0:.0f}%', 'url': record_url(w),
                                  'state': 'done' if w.status == w.DONE else 'active' if w.status == w.RUNNING else 'wait'} for w in wos]})
-    nodes += [_merge(main, 'outgoing'), _merge(rows, 'shipment')]
+    nodes += [_merge(rows, 'outgoing'), _merge(rows, 'shipment')]
     return [n for n in nodes if n]
 
 
 def products(done=False, limit=50):
-    """완제품 기준 묶음: 수주 줄은 그 품목, 사내 작업지시는 BOM 위 첫 완제품(없으면 자기 품목) 아래.
-    묶음마다 단계별 가장 나쁜 상태와 BOM 부품 상세(부품 작업지시 줄·LOT 검사 요약)."""
-    groups, part_rows = {}, {}
+    """수주 받은 완제품 기준 묶음. 묶음마다 단계별 가장 나쁜 상태와 BOM 부품 상세(LOT 검사 요약)."""
+    groups = {}
     for r in lines(done, limit):
-        item = Item.objects.get(pk=r['item_id'])
-        root = item if r['order'] else (_roots(item) or [item])[0]
-        g = groups.setdefault(root.pk, {'id': root.pk, 'code': root.code, 'name': root.name, 'type': root.get_item_type_display(),
-                                        'rows': [], 'part_rows': {}})
-        if root.pk == item.pk:
-            g['rows'].append(r)
-        else:
-            g['part_rows'].setdefault(item.pk, []).append(r)
+        g = groups.get(r['item_id'])
+        if not g:
+            item = Item.objects.get(pk=r['item_id'])
+            g = groups[item.pk] = {'id': item.pk, 'code': item.code, 'name': item.name, 'type': item.get_item_type_display(), 'rows': []}
+        g['rows'].append(r)
     out = []
     for g in sorted(groups.values(), key=lambda g: g['code']):
         root = Item.objects.get(pk=g['id'])
         stages = {}
-        for r in g['rows'] or [x for rs in g['part_rows'].values() for x in rs]:
+        for r in g['rows']:
             for s in r['stages']:
                 stages.setdefault(s['key'], {'key': s['key'], 'title': s['title'], 'states': set()})['states'].add(s['state'])
         g['stages'] = [{'key': s['key'], 'title': s['title'], 'state': _worst(s['states'])} for s in stages.values()]
-        g['state'] = _worst({s['state'] for s in g['stages']} | {s['state'] for rs in g['part_rows'].values() for r in rs for s in r['stages']})
-        part_rows = g.pop('part_rows')
-        g['parts'] = _parts(root, part_rows)
-        g['process'] = _process(root, g['rows'], g['rows'] + [x for rs in part_rows.values() for x in rs], g['parts'])
+        g['state'] = _worst({s['state'] for s in g['stages']})
+        g['parts'] = _parts(root)
+        g['process'] = _process(root, g['rows'], g['parts'])
         g['current'] = _current(g['process'])
         out.append(g)
     return out

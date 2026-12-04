@@ -4,8 +4,8 @@ import { Fragment, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ApiError, api } from '../api/client'
 
-/** 업무 흐름(/app/flow): 완제품마다 접힌 카드(현재 단계 하나). 펼치면 공정 순서 흐름: 수주 → 발주 → 자재 입고·수입검사 → 반제품 공정 → 완제품 공정(인계 결재) → 출하검사 → 출하.
- * 수주 없는 사내 작업지시도 완제품 아래로 묶인다. 영업·생산·품질 공통 화면(홈 묶음). 계산은 core/flow.py */
+/** 업무 흐름(/app/flow): 수주를 받은 완제품마다 접힌 카드(현재 단계 하나). 펼치면 공정 순서 흐름: 수주 → 발주 → 자재 입고·수입검사 → 완제품 공정(인계 결재) → 출하검사 → 출하.
+ * 수주 없는 사내 작업지시·반제품은 보이지 않는다. 영업·생산·품질 공통 화면(홈 묶음). 계산은 core/flow.py */
 
 type State = 'done' | 'active' | 'wait' | 'sign' | 'late' | 'ng' | 'none'
 interface Item { label: string; sub: string; state: State; url: string | null }
@@ -13,13 +13,12 @@ interface Step { seq: number; process: string; owner: string; good: number; targ
 interface Stage { key: string; title: string; state: State; summary: string; items: Item[]; steps?: Step[] }
 interface Row {
   key: string; id: number; line_no: number | null; item: string; qty: number; due: string | null; status: string
-  order: { number: string; customer: string; customer_po_no: string; url: string } | null
-  work_order?: { number: string; url: string }
+  order: { number: string; customer: string; customer_po_no: string; url: string }
   stages: Stage[]; current: Cur | null
 }
 interface Cur { title: string; state: State }
 interface Part { id: number; code: string; name: string; type: string; qty: string; depth: number; check: string
-  lots: { total: number; pass: number; fail: number; wait: number }; rows: Row[] }
+  lots: { total: number; pass: number; fail: number; wait: number } }
 interface Product { id: number; code: string; name: string; type: string; state: State; current: Cur | null
   process: Stage[]; rows: Row[]; parts: Part[] }
 
@@ -81,7 +80,7 @@ function Current({ c }: { c: Cur | null }) {
   return c ? <span className={`flow-chip flow-${c.state}`}>현재: {c.title} · {LABEL[c.state]}</span> : null
 }
 
-/** 완제품 카드: 접힌 상태는 현재 단계 하나, 펼치면 공정 순서 흐름(자재 입고 → 반제품 공정 → 완제품 공정 → 출하)과 수주·작업지시별 현재 단계. */
+/** 완제품 카드: 접힌 상태는 현재 단계 하나, 펼치면 공정 순서 흐름(자재 입고 → 완제품 공정 → 출하)과 수주별 현재 단계. */
 function ProductCard({ p }: { p: Product }) {
   const [open, setOpen] = useState(false)
   return (
@@ -89,19 +88,17 @@ function ProductCard({ p }: { p: Product }) {
       <button type="button" className="flow-product-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="flow-caret" aria-hidden>{open ? '▾' : '▸'}</span>
         <b>{p.code} {p.name}</b>
-        <span className="flow-sub">{p.type} · 수주 {p.rows.filter((r) => r.order).length}건 · 부품 {p.parts.length}종</span>
+        <span className="flow-sub">{p.type} · 수주 {p.rows.length}건 · 부품 {p.parts.length}종</span>
         <Current c={p.current} />
       </button>
       {open && (
         <div className="flow-product-body">
           <Line stages={p.process} />
-          <h3>수주·작업지시</h3>
+          <h3>수주</h3>
           <ul className="flow-orders">
-            {[...p.rows, ...p.parts.flatMap((x) => x.rows)].map((r) => (
+            {p.rows.map((r) => (
               <li key={r.key}>
-                {r.order
-                  ? <><Go url={r.order.url}><b>{r.order.number}-{r.line_no}</b></Go> <span>{r.order.customer}</span></>
-                  : r.work_order && <><Go url={r.work_order.url}><b>{r.work_order.number}</b></Go> <span>사내 작업지시</span></>}
+                <Go url={r.order.url}><b>{r.order.number}-{r.line_no}</b></Go> <span>{r.order.customer}</span>
                 <span>{r.item} · {r.qty.toLocaleString('ko-KR')}개{r.due && ` · 납기 ${r.due}`}</span>
                 <Current c={r.current} />
               </li>
@@ -121,7 +118,7 @@ export default function Flow() {
     <>
       <h1 className="page-title">업무 흐름</h1>
       <div className="flow-toolbar">
-        <span>완제품마다 지금 어느 단계인지 보입니다. 완제품을 누르면 공정 순서 흐름(자재 입고 → 반제품 공정 → 완제품 공정 → 출하검사 → 출하)이 펼쳐집니다. 단계나 공정을 누르면 그 기록으로 갑니다.</span>
+        <span>수주를 받은 완제품만 보입니다(출하할 때 제품은 완제품 상태). 완제품을 누르면 공정 순서 흐름(자재 입고 → 완제품 공정 → 출하검사 → 출하)이 펼쳐집니다. 단계나 공정을 누르면 그 기록으로 갑니다.</span>
         <label><Switch size="small" checked={all} onChange={(v) => setSp(v ? { all: '1' } : {}, { replace: true })} /> 완료된 수주 포함</label>
       </div>
       <div className="flow-legend">
@@ -129,7 +126,7 @@ export default function Flow() {
       </div>
       {q.error && <Alert type="error" showIcon title={q.error instanceof ApiError ? q.error.detail : '불러오지 못했습니다.'} />}
       {q.isLoading && <Spin />}
-      {q.data && q.data.products.length === 0 && <Empty description="진행 중인 수주·작업지시가 없습니다." />}
+      {q.data && q.data.products.length === 0 && <Empty description="진행 중인 수주가 없습니다." />}
       {q.data?.products.map((p) => <ProductCard key={p.id} p={p} />)}
     </>
   )
