@@ -54,6 +54,15 @@ class DemoDataTest(TestCase):
         from qms.models import Characteristic, InspectionSpec
         self.assertTrue(Characteristic.objects.filter(spec__item__code='EX-R100', gauge_kind='외측 마이크로미터').exists())
         self.assertTrue(InspectionSpec.objects.filter(item__code='EX-F300', revision=2, approved_at__isnull=True).exists())
+        # 조립 전용 흐름: 구매품 수입검사 → 체결 공정검사 → 시운전(출하검사) 합격, 수주에 이어지고 출하는 대기
+        from core.models import Lot, RoutingStep, WorkOrder
+        from qms.models import Inspection
+        self.assertEqual([s.process.name for s in RoutingStep.objects.filter(item__code='EX-F320').order_by('seq')], ['체결', '시운전'])
+        self.assertTrue(WorkOrder.objects.filter(number='EX-WO-006', so_line__order__number='EX-SO-003').exists())
+        done = Inspection.objects.filter(lot__number='EX-L-F320-01')
+        self.assertEqual(sorted(i.spec.inspection_type for i in done if i.result == 'PASS'), ['OUTGOING', 'PROCESS'])
+        self.assertEqual(Inspection.objects.filter(lot__number__in=['EX-L-R110-01', 'EX-L-R120-01', 'EX-L-R130-01'], result='PASS').count(), 3)
+        self.assertFalse(Lot.objects.get(number='EX-L-F320-01').shipments.exists())
 
     def test_real_personal_records_untouched(self):
         import datetime

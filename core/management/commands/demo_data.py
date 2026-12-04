@@ -52,6 +52,7 @@ class Command(BaseCommand):
             self.documents_and_audits()
             self.memos()
             self.erp_and_equipment()
+            self.assembly_line()
             self.systems()
             self.improvement()
             self.personal()
@@ -534,6 +535,64 @@ class Command(BaseCommand):
                 start = self.now - datetime.timedelta(days=ago)
                 Downtime.objects.create(equipment=eq[code], reason=reason, started_at=start, ended_at=start + datetime.timedelta(minutes=mins),
                                         work_order=WorkOrder.objects.get(number='EX-WO-002'), note=note)
+
+    # ---------- 조립 전용 흐름: 구매품 입고 → 서브 조립 → 체결 → 시운전(출하검사) → 납품 ----------
+    def assembly_line(self):
+        """자재를 모두 공급업체에서 사서 조립만 하는 회사의 흐름 예시. 새 검사 구분 없이 기존 구분에 맞춘다:
+        구매품은 수입검사, 서브 조립·체결 토크는 공정검사, 시운전 결과는 출하검사로 남긴다."""
+        I = lambda code, name, t: self.get(Item, {'code': code}, name=name, item_type=t)
+        r110, r120, r130 = I('EX-R110', '전장 하네스(구매품)', 'RAW'), I('EX-R120', '제어 박스(구매품)', 'RAW'), I('EX-R130', '체결 볼트 세트(구매품)', 'RAW')
+        s210, f320 = I('EX-S210', '하부 프레임 서브 어셈블리', 'SEMI'), I('EX-F320', '전장 유닛 어셈블리', 'FIN')
+        for c, n in (('EX-P50', '서브 조립'), ('EX-P60', '체결'), ('EX-P70', '시운전')):
+            self.p[c] = self.get(Process, {'code': c}, name=n)
+        for parent, comp, qty in ((s210, r130, '8'), (f320, s210, '1'), (f320, r110, '1'), (f320, r120, '1')):
+            self.get(BomLine, {'parent': parent, 'component': comp}, qty=D(qty))
+        for item, seq, pc in ((s210, 10, 'EX-P50'), (f320, 10, 'EX-P60'), (f320, 20, 'EX-P70')):
+            self.step[item.code, seq] = self.get(RoutingStep, {'item': item, 'seq': seq}, process=self.p[pc])
+        self.make_plan(f320, [
+            ('EX-P60', '체결 토크', 'SC', D('3.0'), D('4.0'), 'N·m', '토크 테스터', 'n=5/LOT', 'PROCESS', '재체결 후 전수 확인', '체결 풀림', 8, 3, 4),
+            ('EX-P70', '동작 전압', '', D('22.8'), D('25.2'), 'V', '멀티미터', '전수', 'OUTGOING', '출하 보류 후 원인 조사', '전원 이상', 7, 2, 3),
+            ('EX-P70', '절연 저항', 'CC', D('10'), None, 'MΩ', '멀티미터', '전수', 'OUTGOING', '출하 보류', '절연 불량', 9, 2, 3)])
+        look = [('외관', None, None, '', '', ''), ('라벨·수량', None, None, '', '', '')]
+        for item in (r110, r120, r130):
+            self.make_spec(item, 'INCOMING', '입고 LOT마다 n=3', look)
+        self.make_spec(s210, 'PROCESS', 'n=5/LOT', [('체결 토크', D('3.0'), D('4.0'), 'N·m', 'SC', '토크 테스터'), ('외관', None, None, '', '', '')])
+        self.make_spec(f320, 'PROCESS', 'n=5/LOT', [('체결 토크', D('3.0'), D('4.0'), 'N·m', 'SC', '토크 테스터'), ('외관', None, None, '', '', '')])
+        self.make_spec(f320, 'OUTGOING', '시운전 전수', [('동작 전압', D('22.8'), D('25.2'), 'V', '', '멀티미터'),
+                                                     ('절연 저항', D('10'), None, 'MΩ', 'CC', '멀티미터'),
+                                                     ('기능 동작', None, None, '', '', ''), ('외관', None, None, '', '', '')])
+        # 수주 → 작업지시(서브 조립·체결) → LOT
+        cust, due = list(self.cust.values())[0], self.today + datetime.timedelta(days=20)
+        if not SalesOrder.objects.filter(number='EX-SO-003').exists():
+            so = SalesOrder.objects.create(number='EX-SO-003', customer=cust, customer_po_no='EX-PO-2026-301', sales_rep=self.u['lead'],
+                                           ordered_on=self.today - datetime.timedelta(days=7))
+            SalesOrderLine.objects.create(order=so, item=f320, qty=D(50), unit_price=D(350000), requested_on=due, promised_on=due)
+        line = SalesOrderLine.objects.filter(order__number='EX-SO-003', line_no=1).first()
+        wo = {n: self.get(WorkOrder, {'number': n}, item=i, process=self.p[pc], planned_qty=D(q), due_date=due)
+              for n, i, pc, q in (('EX-WO-005', s210, 'EX-P50', 50), ('EX-WO-006', f320, 'EX-P60', 50))}
+        WorkOrder.objects.filter(number='EX-WO-006', so_line__isnull=True).update(so_line=line)
+        for no, item, qty in (('EX-L-R110-01', r110, '50'), ('EX-L-R120-01', r120, '50'), ('EX-L-R130-01', r130, '400')):
+            lot, new = receive_lot(no, item, qty, self.supplier.name)
+            if new:
+                lot.partner = self.supplier
+                lot.save()
+        s_lot = self.get(Lot, {'number': 'EX-L-S210-01'}, item=s210, work_order=wo['EX-WO-005'], qty=D(20))
+        f_lot = self.get(Lot, {'number': 'EX-L-F320-01'}, item=f320, work_order=wo['EX-WO-006'], qty=D(20))
+        lot = lambda no: Lot.objects.get(number=no)
+        for parent, child, qty in (('EX-L-R130-01', s_lot, 160), ('EX-L-S210-01', f_lot, 20), ('EX-L-R110-01', f_lot, 20), ('EX-L-R120-01', f_lot, 20)):
+            self.get(LotLink, {'parent': lot(parent), 'child': child}, qty=D(qty))
+        hour = lambda h: self.now - datetime.timedelta(hours=h)
+        for w, item, seq, l, h in (('EX-WO-005', s210, 10, s_lot, 30), ('EX-WO-006', f320, 10, f_lot, 20), ('EX-WO-006', f320, 20, f_lot, 8)):
+            step = self.step[item.code, seq]
+            if not WorkResult.objects.filter(work_order=wo[w], step=step, lot=l).exists():
+                WorkResult.objects.create(work_order=wo[w], step=step, lot=l, input_qty=D(20), good_qty=D(20), defect_qty=D(0),
+                                          operator=self.u['inspector'], started_at=hour(h + 3), ended_at=hour(h))
+        for no in ('EX-L-R110-01', 'EX-L-R120-01', 'EX-L-R130-01'):
+            self.inspect(no, 'INCOMING', 'EX-G001', {'외관': 'OK', '라벨·수량': 'OK'})
+        self.inspect('EX-L-S210-01', 'PROCESS', 'EX-G004', {'체결 토크': '3.5', '외관': 'OK'})
+        self.inspect('EX-L-F320-01', 'PROCESS', 'EX-G004', {'체결 토크': '3.4', '외관': 'OK'})
+        # 시운전 = 출하검사. 합격 후 출하는 남겨 둔다(납품 대기 예시)
+        self.inspect('EX-L-F320-01', 'OUTGOING', 'EX-G005', {'동작 전압': '24.1', '절연 저항': '35', '기능 동작': 'OK', '외관': 'OK'})
 
     # ---------- 계측·교육·문서 체계·규격·인증 ----------
     def systems(self):
