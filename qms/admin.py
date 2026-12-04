@@ -178,8 +178,8 @@ class GaugeAdmin(BaseAdmin):
     fieldsets = [
         (None, {'fields': ['number', 'name', 'last_calibrated']}),
         ('추가 정보', {'classes': ['collapse'], 'fields': ['interval_months', 'certificate', 'active']}),
-        ('상세 정보', {'classes': ['collapse'], 'fields': ['kind', 'maker', 'model_no', 'serial_no', 'measuring_range', 'range_min', 'range_max', 'resolution',
-                                                       'department', 'location', 'owner', 'cal_type', 'cal_agency']}),
+        ('상세 정보', {'classes': ['collapse'], 'fields': ['kind', 'maker', 'model_no', 'serial_no', 'asset_code', 'registered_on', 'ranges', 'resolution',
+                                                       'department', 'location', 'use_place', 'owner', 'note', 'cal_type', 'cal_agency']}),
     ]
     inlines = [GaugeCalibrationInline]
 

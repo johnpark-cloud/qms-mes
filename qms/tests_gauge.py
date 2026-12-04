@@ -61,17 +61,31 @@ class GaugeRecordApiTest(TestCase):
         self.root = User.objects.create_superuser('root', password='pw')
         self.client.force_login(self.root)
         self.g = Gauge.objects.create(number='G-1', name='캘리퍼스', last_calibrated=timezone.localdate(),
-                                      maker='미쓰토요', serial_no='S123', measuring_range='0-150mm', resolution='0.01mm')
+                                      maker='미쓰토요', serial_no='S123', resolution='0.01mm',
+                                      ranges=[{'param': '길이', 'min': '0', 'max': '150', 'unit': 'mm', 'resolution': '0.01'}])
         GaugeCalibration.objects.create(gauge=self.g, calibrated_on=timezone.localdate(), result='PASS', cert_no='C-1')
 
     def test_detail_shows_details_and_history_with_add(self):
         d = self.client.get(f'/api/records/qms.gauge/{self.g.pk}/').json()
         values = {f['key']: f['value'] for f in d['fields']}
         self.assertEqual(values['maker'], '미쓰토요')
-        self.assertEqual(values['measuring_range'], '0-150mm')
+        self.assertEqual(values['ranges'], '길이 0~150 mm')
         child = next(c for c in d['children'] if c['key'] == 'calibrations')
         self.assertEqual(child['rows'][0]['cells']['cert_no'], 'C-1')
         self.assertEqual(child['add_url'], f'/app/r/qms/gaugecalibration/new?gauge={self.g.pk}')
+
+    def test_ranges_editor_has_unit_dropdown_and_rejects_bad_unit(self):
+        d = self.client.get(f'/api/records/qms.gauge/{self.g.pk}/').json()
+        ed = next(f for f in d['edit'] if f['key'] == 'ranges')
+        self.assertEqual(ed['type'], 'rows')
+        unit = next(c for c in ed['columns'] if c['key'] == 'unit')
+        self.assertIn('mm', unit['options'])
+        self.assertNotIn('options', next(c for c in ed['columns'] if c['key'] == 'min'))
+        bad = [{'param': '길이', 'min': '0', 'max': '150', 'unit': '밀리', 'resolution': ''}]
+        r = self.client.post('/api/records/qms.gauge/', {'values': {'number': 'G-9', 'name': '캘리퍼스', 'last_calibrated': timezone.localdate().isoformat(),
+                                                                       'interval_months': 12, 'cal_type': 'EXTERNAL', 'active': True, 'ranges': bad}},
+                             content_type='application/json')
+        self.assertEqual(r.status_code, 400, r.content)
 
     def test_new_calibration_prefills_gauge_and_saves(self):
         d = self.client.get(f'/api/records/qms.gaugecalibration/new/?gauge={self.g.pk}').json()

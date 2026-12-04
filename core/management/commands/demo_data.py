@@ -20,7 +20,7 @@ from core.models import (BomLine, CodeValue, DefectEntry, Department, Downtime, 
 from qms.models import (AuditChecklist, AuditFinding, AuditItem, Capa, Characteristic, ChangeRequest, ControlPlan,
                         ControlPlanLine, CustomerClaim, CustomerRule, Document, DocumentRevision, Evidence, Gauge, GaugeCalibration,
                         InternalAudit, Inspection, InspectionSpec, Memo, PpapSubmission, Qualification, Scar, add_months)
-from qms.rules import new_spec_revision, receive_lot, submit_inspection
+from qms.rules import fitting_gauges, new_spec_revision, pick_gauge, receive_lot, submit_inspection
 
 D = Decimal
 
@@ -164,15 +164,21 @@ class Command(BaseCommand):
         t, near, far = self.today, None, None
         near = add_months(t, -12) + datetime.timedelta(days=10)   # 교정 기한이 10일 뒤
         far = add_months(t, -14)                                  # 기한이 2개월 전에 지남
-        rows = (('EX-G001', '마이크로미터 0-25mm', '외측 마이크로미터', '미쓰토요', 'MDC-25MX', '0-25mm', '0.001mm', add_months(t, -2), 12, 'EXTERNAL'),
-                ('EX-G002', '버니어캘리퍼스 0-150mm', '버니어캘리퍼스', '블루프린트', 'BP-150', '0-150mm', '0.01mm', near, 12, 'EXTERNAL'),
-                ('EX-G003', '하이트게이지 0-300mm', '하이트게이지', '미쓰토요', 'HDS-30C', '0-300mm', '0.01mm', far, 12, 'EXTERNAL'),
-                ('EX-G004', '디지털 토크 테스터', '토크 테스터', '토닉', 'TT-5', '0-5N·m', '0.01N·m', add_months(t, -1), 6, 'INTERNAL'))
+        # 계측기명에는 측정 범위를 넣지 않는다. 범위는 「측정 범위」 표(측정 항목마다 한 줄)에 적고, 멀티미터는 항목별로 여러 줄이다
+        def rg(param, lo, hi, unit, res=''):
+            return {'param': param, 'min': str(lo), 'max': str(hi), 'unit': unit, 'resolution': res}
+        rows = (('EX-G001', '외측 마이크로미터', '마이크로미터', '미쓰토요', 'MDC-25MX', [rg('외경', 0, 25, 'mm', '0.001')], add_months(t, -2), 12, 'EXTERNAL', 'INCOMING'),
+                ('EX-G002', '버니어캘리퍼스', '캘리퍼스', '블루프린트', 'BP-150', [rg('길이', 0, 300, 'mm', '0.01')], near, 12, 'EXTERNAL', 'PROCESS'),
+                ('EX-G003', '하이트게이지', '하이트게이지', '미쓰토요', 'HDS-30C', [rg('높이', 0, 300, 'mm', '0.01')], far, 12, 'EXTERNAL', 'OUTGOING'),
+                ('EX-G004', '디지털 토크 테스터', '토크 테스터', '토닉', 'TT-5', [rg('토크', 0, 5, 'N·m', '0.01')], add_months(t, -1), 6, 'INTERNAL', 'LINE'),
+                ('EX-G005', '디지털 멀티미터', '멀티미터', '플루크', 'DMM-87', [rg('DC 전압', 0, 1000, 'V', '0.1'), rg('AC 전압', 0, 750, 'V', '0.1'),
+                                                                   rg('저항', 0, 50, 'MΩ', '0.1'), rg('전류', 0, 10, 'A', '0.001')],
+                 add_months(t, -3), 12, 'EXTERNAL', 'TESTRUN'),
+                ('EX-G006', '디지털 하중 시험기', '하중 시험기', '임페리얼', 'LT-5K', [rg('하중', 0, 5000, 'N', '1')], add_months(t, -4), 12, 'EXTERNAL', 'OUTGOING'))
         self.g = {}
-        for i, (no, name, kind, maker, model, rng, res, last, months, cal) in enumerate(rows, 1):
-            lo, hi = (Decimal(x) for x in rng.rstrip('mN·').split('-'))  # '0-25mm' → 0, 25 (검사 입력 자동 선정용)
+        for i, (no, name, kind, maker, model, ranges, last, months, cal, place) in enumerate(rows, 1):
             self.g[no] = self.get(Gauge, {'number': no}, name=name, kind=kind, maker=maker, model_no=model, serial_no=f'SN-EX-{i:04d}',
-                                  measuring_range=rng, range_min=lo, range_max=hi, resolution=res, last_calibrated=last, interval_months=months, department=self.dept,
+                                  ranges=ranges, last_calibrated=last, interval_months=months, department=self.dept, use_place=place,
                                   location='품질팀 계측실', owner=self.u['inspector'], cal_type=cal,
                                   cal_agency='' if cal == 'INTERNAL' else '한국계측교정원')
             # 교정 이력은 최근 교정일 이하로만 넣어 계측기의 최근 교정일·기한을 바꾸지 않는다
@@ -288,7 +294,12 @@ class Command(BaseCommand):
             return
         spec = InspectionSpec.current(lot.item, typ)
         values = {c.pk: vals[c.name] for c in spec.characteristics.all()}
-        submit_inspection(lot, spec, self.u['inspector'], self.g[gauge], values, defect_type=defect_type, defect_qty='1')
+        # 측정 입력 화면처럼 항목마다 규격을 잴 수 있는 계측기를 쓴다. 정한 계측기가 맞으면 그것을, 아니면 교정 기한 안의 맞는 계측기를 고른다
+        usable = [g for g in self.g.values() if g.usable_on(self.today)]
+        first = self.g[gauge]
+        gauges = {c.pk: first if first.fits(c) is not False else (pick_gauge(c, usable) or fitting_gauges(c, usable)[0])
+                  for c in spec.characteristics.all() if c.is_variable}
+        submit_inspection(lot, spec, self.u['inspector'], first, values, defect_type=defect_type, defect_qty='1', gauges=gauges)
 
     def inspections(self):
         for no, th, w in (('01', '1.20', '100.0'), ('02', '1.19', '100.1')):

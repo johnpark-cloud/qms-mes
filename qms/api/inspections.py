@@ -18,7 +18,7 @@ from core.export import XLSX, document_xlsx, table_xlsx, xlsx_response
 from core.models import BomLine, Hold, ImportLog, Item, Lot, Nonconformance, RoutingStep
 from core.relations import record_url, trace_url
 from qms.models import Capa, ExcelTemplate, Gauge, Inspection, InspectionSpec
-from qms.rules import (RECEIVE_MSG, UPLOAD_GUIDE, UPLOAD_RESULT, gauge_kind, measurement, pick_gauge, receive_lot, submit_inspection,
+from qms.rules import (RECEIVE_MSG, UPLOAD_GUIDE, UPLOAD_RESULT, fitting_gauges, gauge_kind, measurement, pick_gauge, receive_lot, submit_inspection,
                        upload_measurements, upload_template, upload_template_xlsx, usable_gauges)
 
 from .specs import BAD_BODY, PAGE_SIZE, _bad
@@ -297,14 +297,16 @@ class FormView(APIView):
             g = pick_gauge(c, usable)
             return g.pk if g else None
 
+        def options(c):  # 규격을 못 덮는 계측기는 목록에 없다(서버도 판정 때 다시 거부한다)
+            return [{'value': g.pk, 'label': f'{g} · {g.ranges_text() or "범위 미등록"}'} for g in fitting_gauges(c, usable)]
+
         chars = spec.characteristics.select_related('plan_line').order_by('pk')
         return Response({
             'lot': _lot(lot), 'spec': {'id': spec.pk, 'title': str(spec), 'sampling': spec.sampling},
             'characteristics': [{'id': c.pk, 'name': c.name, 'spec_text': c.spec_text(), 'unit': c.unit,
                                  'is_variable': c.is_variable, 'special': c.special, 'gauge_kind': gauge_kind(c),
-                                 'gauge': pick(c) if c.is_variable else None}
+                                 'gauge': pick(c) if c.is_variable else None, 'gauges': options(c) if c.is_variable else []}
                                 for c in chars],
-            'gauges': [{'value': g.pk, 'label': str(g)} for g in usable],
             'defect_types': DEFECT_TYPES,
             'done': Inspection.objects.filter(lot=lot, spec__inspection_type=spec.inspection_type).exists(),  # 재검사 확인용
             'watch': lot.supplier_watch() if spec.inspection_type == InspectionSpec.INCOMING else '',

@@ -40,8 +40,7 @@ export interface Opt {
 export interface FormData {
   lot: LotInfo
   spec: { id: number; title: string; sampling: string }
-  characteristics: { id: number; name: string; spec_text: string; unit: string; is_variable: boolean; special: string; gauge_kind: string; gauge: number | null }[]
-  gauges: Opt[]
+  characteristics: { id: number; name: string; spec_text: string; unit: string; is_variable: boolean; special: string; gauge_kind: string; gauge: number | null; gauges: Opt[] }[] // gauges: 이 항목 규격을 잴 수 있는 계측기(범위·교정 기한 통과)
   defect_types: string[]
   done: boolean // 이 LOT을 같은 검사 구분으로 이미 검사했다(판정하면 재검사로 1건 더 생긴다)
   watch: string // 강화 검사 대상 공급자 안내(수입검사만, 아니면 '')
@@ -72,8 +71,7 @@ export const checkValues = (spec: number, values: Record<string, string>) =>
 export const submitInspection = (body: {
   lot: number
   spec: number
-  gauge: number | null
-  gauges?: Record<string, number>
+  gauges?: Record<string, number> // 항목 번호 → 계측기
   values: Record<string, string>
   defect_type?: string
   defect_qty?: string

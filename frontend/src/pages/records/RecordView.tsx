@@ -26,7 +26,7 @@ type Value = string | number | boolean | null | Record<string, string>[] | strin
 export interface Edit {
   key: string; label: string; type: 'str' | 'text' | 'int' | 'date' | 'datetime' | 'bool' | 'choice' | 'rows' | 'tags' | 'json' | 'file'; value: Value; required: boolean
   choices: { value: string; label: string }[] | null
-  columns?: { key: string; label: string }[]  // type 'rows': 한 줄에 들어갈 칸
+  columns?: { key: string; label: string; options?: string[] }[]  // type 'rows': 한 줄에 들어갈 칸. options가 있으면 드롭다운
   help?: string  // type 'json': 적는 예
   hidden?: boolean  // 새로 만들기: 화면에 안 보이고 주소로 채운 값만 보낸다(CAPA 출처 기록)
 }
@@ -73,7 +73,7 @@ function History({ label, id }: { label: string; id: number }) {
   )
 }
 
-// 여러 줄 입력(거래처 담당자): 한 줄에 한 사람, 줄 추가·빼기
+// 여러 줄 입력(거래처 담당자·계측기 측정 범위): 한 줄에 한 건, 줄 추가·빼기
 function RowsEditor({ e, value, onChange }: { e: Edit; value?: Record<string, string>[] | null; onChange?: (v: Record<string, string>[]) => void }) {
   const rows = value ?? []
   const cols = e.columns ?? []
@@ -82,11 +82,16 @@ function RowsEditor({ e, value, onChange }: { e: Edit; value?: Record<string, st
     <div style={{ display: 'grid', gap: 8 }}>
       {rows.map((r, i) => (
         <div key={i} style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          {cols.map((c) => (
-            <Input key={c.key} value={r[c.key] ?? ''} placeholder={c.label} aria-label={`${i + 1}번째 ${c.label}`}
-              style={{ flex: c.key === 'email' ? '2 1 200px' : '1 1 120px' }}
-              onChange={(ev) => set(i, c.key, ev.target.value)} />
-          ))}
+          {cols.map((c) => {
+            const style = { flex: c.key === 'email' || c.key === 'param' ? '2 1 200px' : '1 1 120px' }
+            return c.options ? (
+              <Select key={c.key} value={r[c.key] || undefined} placeholder={c.label} aria-label={`${i + 1}번째 ${c.label}`} showSearch allowClear
+                style={style} options={c.options.map((o) => ({ value: o, label: o }))} onChange={(v) => set(i, c.key, v ?? '')} />
+            ) : (
+              <Input key={c.key} value={r[c.key] ?? ''} placeholder={c.label} aria-label={`${i + 1}번째 ${c.label}`}
+                style={style} onChange={(ev) => set(i, c.key, ev.target.value)} />
+            )
+          })}
           <Button onClick={() => onChange?.(rows.filter((_, j) => j !== i))}>빼기</Button>
         </div>
       ))}

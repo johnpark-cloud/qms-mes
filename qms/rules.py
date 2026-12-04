@@ -79,19 +79,23 @@ def pick_gauge(char, usable):
     """검사항목에 맞는 계측기. 종류(gauge_kind)가 맞고 측정 범위가 규격(LSL~USL)을 덮는 것 중 범위가 가장 좁은 것,
     없으면 범위를 모르는 같은 종류 첫 계측기. 범위가 규격을 못 덮는 계측기는 고르지 않는다. 없으면 None."""
     key = gauge_kind(char).lower()
-    limits = [v for v in (char.lsl, char.usl) if v is not None]
     fit, unknown = [], []
     for g in usable:
         if key and key not in f'{g.kind} {g.name}'.lower():
             continue
-        span = g.span()
-        if span is None or not limits:
+        widths = g.covering(char)
+        if widths is None:
             unknown.append(g)
-        elif all(span[0] <= v <= span[1] for v in limits):
-            fit.append((span[1] - span[0], g))
+        elif widths:
+            fit.append((min(widths), g))
     if fit:
         return min(fit, key=lambda x: x[0])[1]
     return unknown[0] if key and unknown else None
+
+
+def fitting_gauges(char, usable):
+    """검사항목을 잴 수 있는 계측기: 범위가 규격을 덮거나 범위를 등록하지 않은 것. 못 덮는 것은 뺀다(측정 입력 드롭다운)."""
+    return [g for g in usable if g.fits(char) is not False]
 
 
 # ---------- 측정 원자료 업로드 (docs/data-flow.md 5절) ----------

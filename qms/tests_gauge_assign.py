@@ -3,16 +3,21 @@ import datetime
 from decimal import Decimal
 
 from django.contrib.auth.models import Group, User
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from core.models import Item, Lot
-from qms.models import Characteristic, ControlPlan, ControlPlanLine, Gauge, InspectionSpec
-from qms.rules import new_spec_revision, save_spec
+from qms.models import Characteristic, ControlPlan, ControlPlanLine, Gauge, Inspection, InspectionSpec
+from qms.rules import new_spec_revision, save_spec, submit_inspection
 
 
-class GaugeAssignTest(TestCase):
+def rng(lo, hi, unit='mm', param=''):
+    return {'param': param, 'min': str(lo), 'max': str(hi), 'unit': unit, 'resolution': ''}
+
+
+class GaugeAssignBase(TestCase):
     def setUp(self):
         self.user = User.objects.create_user('insp', password='x', is_staff=True)
         self.user.groups.add(Group.objects.get(name='검사원'))
@@ -42,6 +47,9 @@ class GaugeAssignTest(TestCase):
         c.force_login(self.user)
         return {x['name']: x for x in c.get(f'/api/qms/inspect/form/{self.lot.pk}/{self.spec.pk}/').json()['characteristics']}
 
+
+
+class GaugeAssignTest(GaugeAssignBase):
     def test_form_assigns_usable_gauge_of_matching_kind(self):
         f = self.form()
         self.assertEqual(f['두께']['gauge'], self.micro.pk)  # 종류(외측 마이크로미터)에 '마이크로미터'가 들어 있다. 기한 지남·중지는 뺀다
@@ -63,16 +71,77 @@ class GaugeAssignTest(TestCase):
     def test_range_picks_narrowest_gauge_covering_spec(self):
         """측정 범위(하한·상한)가 규격(LSL~USL)을 덮는 계측기 중 범위가 가장 좁은 것을 고른다. 범위 밖 계측기는 고르지 않는다."""
         today = timezone.localdate()
-        Gauge.objects.filter(pk=self.micro.pk).update(range_min=Decimal('25'), range_max=Decimal('50'))  # 두께 9.9~10.1을 못 덮는다
-        fit = Gauge.objects.create(number='G-04', name='마이크로미터', kind='외측 마이크로미터', last_calibrated=today,
-                                   range_min=Decimal('0'), range_max=Decimal('25'))
-        Gauge.objects.create(number='G-05', name='마이크로미터 0-100', kind='외측 마이크로미터', last_calibrated=today,
-                             range_min=Decimal('0'), range_max=Decimal('100'))  # 덮지만 더 넓다
+        Gauge.objects.filter(pk=self.micro.pk).update(ranges=[rng(25, 50)])  # 두께 9.9~10.1을 못 덮는다
+        fit = Gauge.objects.create(number='G-04', name='마이크로미터', kind='외측 마이크로미터', last_calibrated=today, ranges=[rng(0, 25)])
+        Gauge.objects.create(number='G-05', name='마이크로미터', kind='외측 마이크로미터', last_calibrated=today, ranges=[rng(0, 100)])  # 덮지만 더 넓다
         wide = Gauge.objects.create(number='G-06', name='핀게이지 세트', kind='핀게이지', last_calibrated=today,
-                                    measuring_range='0-10mm')  # 숫자 칸이 비면 표기(0-10mm)를 읽는다
+                                    measuring_range='0-10mm')  # ranges가 비면 옛 표기(0-10mm)를 읽는다
         Gauge.objects.create(number='G-07', name='핀게이지 큰', kind='핀게이지', last_calibrated=today,
-                             range_min=Decimal('10'), range_max=Decimal('20'))
+                             range_min=Decimal('10'), range_max=Decimal('20'))  # 옛 숫자 칸도 읽는다
         f = self.form()
         self.assertEqual(f['두께']['gauge'], fit.pk)
         self.assertEqual(f['구멍']['gauge'], wide.pk)
         self.assertEqual(f['폭']['gauge'], self.vernier.pk)  # 범위를 모르면 종류만으로 고른다
+
+
+class GaugeRangeTest(GaugeAssignBase):
+    """측정 범위(ranges): 규격을 못 덮는 계측기는 목록에서 빠지고, 판정에서도 거부된다."""
+
+    def setUp(self):
+        super().setUp()
+        today = timezone.localdate()
+        Gauge.objects.filter(pk=self.micro.pk).update(ranges=[rng(0, 25, param='길이')])
+        self.micro.refresh_from_db()
+        self.vernier.ranges = [rng(0, 150, param='길이')]
+        self.vernier.save()
+        self.multi = Gauge.objects.create(number='G-09', name='디지털 멀티미터', kind='멀티미터', last_calibrated=today, ranges=[
+            rng(0, 1000, 'V', 'DC 전압'), rng(0, 750, 'V', 'AC 전압'), rng(0, 40, 'MΩ', '저항'), rng(0, 10, 'A', '전류')])
+
+    def char(self, lsl, usl, unit):
+        return Characteristic(name='항목', lsl=Decimal(lsl), usl=Decimal(usl), unit=unit)
+
+    def values(self):
+        return {self.thk.pk: '10.0', self.width.pk: '100', self.hole.pk: '5.5', self.look.pk: 'OK'}
+
+    def test_micrometer_0_25_cannot_measure_99_8_to_100_2(self):
+        wide = self.char('99.8', '100.2', 'mm')
+        self.assertIs(Gauge.objects.get(pk=self.micro.pk).fits(wide), False)
+        self.assertIs(self.vernier.fits(wide), True)
+        self.assertIs(Gauge.objects.get(pk=self.micro.pk).fits(self.char('9.9', '10.1', 'mm')), True)
+
+    def test_unit_must_match_and_unknown_range_is_not_blocked(self):
+        self.assertIs(self.vernier.fits(self.char('99', '101', 'V')), False)  # 단위가 다르면 못 잰다
+        self.assertIs(self.vernier.fits(self.char('99', '101', 'MM')), True)  # 대소문자·공백은 같은 단위
+        self.assertIsNone(Gauge(number='G-X', name='범위 미등록').fits(self.char('1', '2', 'mm')))  # 점진 도입: 막지 않는다
+        self.assertIsNone(self.vernier.fits(Characteristic(name='한쪽', lsl=None, usl=None, unit='mm')))  # 규격 한계가 없으면 판단 못 한다
+
+    def test_multimeter_has_one_row_per_parameter(self):
+        self.assertTrue(self.multi.fits(self.char('22', '26', 'V')))  # DC 전압 0~1000 V
+        self.assertTrue(self.multi.fits(self.char('9', '11', 'MΩ')))  # 저항 0~40 MΩ
+        self.assertFalse(self.multi.fits(self.char('9', '11', 'kΩ')))  # 환산하지 않는다: 단위가 다른 줄은 건너뛴다
+        self.assertFalse(self.multi.fits(self.char('1', '2000', 'V')))
+        self.assertEqual(self.multi.ranges_text(), 'DC 전압 0~1000 V / AC 전압 0~750 V / 저항 0~40 MΩ / 전류 0~10 A')
+
+    def test_form_lists_only_fitting_gauges(self):
+        f = self.form()
+        self.assertEqual([o['value'] for o in f['폭']['gauges']], [self.vernier.pk])  # 마이크로미터 0~25는 폭 99~101을 못 덮는다
+        self.assertIn(self.micro.pk, [o['value'] for o in f['두께']['gauges']])
+        self.assertTrue(all('범위 미등록' not in o['label'] for o in f['폭']['gauges']))
+        self.assertEqual(f['외관']['gauges'], [])
+
+    def test_submit_rejects_gauge_that_cannot_cover_spec(self):
+        with self.assertRaisesMessage(ValidationError, '잴 수 없습니다'):
+            submit_inspection(self.lot, self.spec, self.user, self.vernier, self.values(), gauges={self.width.pk: self.micro})
+        self.assertFalse(Inspection.objects.exists())  # 하나라도 거부되면 전부 되돌린다
+        insp = submit_inspection(self.lot, self.spec, self.user, self.vernier, self.values(), gauges={self.thk.pk: self.micro})
+        self.assertEqual(insp.measurements.get(characteristic=self.thk).gauge, self.micro)  # 두께 9.9~10.1은 0~25 mm가 덮는다
+
+    def test_ranges_are_validated_and_summarised(self):
+        g = Gauge(number='G-10', name='측정기', last_calibrated=timezone.localdate(), ranges=[rng(0, 25), {'param': '', 'min': '', 'max': ''}])
+        g.full_clean()
+        self.assertEqual(g.ranges, [rng('0', '25')])  # 빈 줄은 버린다
+        g.save()
+        self.assertEqual(g.measuring_range, '0~25 mm')  # 목록·검색용 요약
+        for bad in ([rng(30, 10)], [rng(0, 25, 'furlong')], [rng('x', 25)], [rng(0, 'inf')], 'x'):
+            with self.assertRaises(ValidationError, msg=bad):
+                Gauge(number='G-11', name='측정기', last_calibrated=timezone.localdate(), ranges=bad).full_clean()

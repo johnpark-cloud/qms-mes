@@ -91,6 +91,15 @@ HISTORY_DOCS = {'qms.changerequest'}
 ROWS = {'core.partner': {'contacts': (('role', '업무'), ('name', '이름'), ('phone', '전화'), ('email', '이메일'))}}
 
 
+def rows_cols(obj, name):
+    """표로 고치는 JSON 칸의 열 정의. 열은 (키, 이름) 또는 (키, 이름, 선택지)."""
+    label = obj._meta.label_lower
+    if label == 'qms.gauge' and name == 'ranges':
+        from qms.models import GAUGE_RANGE_COLUMNS  # core 위쪽에서 qms를 불러오지 않도록 늦게 부른다
+        return GAUGE_RANGE_COLUMNS
+    return ROWS.get(label, {}).get(name)
+
+
 # 기한 칸: 기록 화면에 남은 날수(D-day)를 붙인다. 종결·완료·폐기·사용 안 함인 기록에는 붙이지 않는다.
 # 고객 클레임 단계 기한(D3~D5)은 단계별 기한 칸이 따로 보여 주므로 종결 기한만 넣는다
 DUE_NAMES = frozenset({'due_date', 'valid_until', 'next_due', 'next_pm', 'closure_due', 'next_review_on'})
@@ -223,14 +232,15 @@ SPECS = {
         edit=('target', 'years', 'basis', 'form', 'disposal'),
         create=('target', 'years', 'basis', 'form', 'disposal')),
     'qms.gauge': Spec(
-        sections=(('기본 정보', ('number', 'name', 'kind', 'maker', 'model_no', 'serial_no', 'measuring_range', 'range_min', 'range_max', 'resolution')),
-                  ('관리', ('department', 'location', 'owner', 'active')),
+        sections=(('기본 정보', ('number', 'name', 'kind', 'maker', 'model_no', 'serial_no', 'asset_code', 'registered_on')),
+                  ('측정 범위', ('ranges', 'resolution')),
+                  ('관리', ('department', 'location', 'use_place', 'owner', 'active', 'note')),
                   ('교정', ('cal_type', 'cal_agency', 'interval_months', 'last_calibrated', 'next_due', 'certificate'))),
-        fields=('number', 'name', 'kind', 'maker', 'model_no', 'serial_no', 'measuring_range', 'range_min', 'range_max', 'resolution',
-                'department', 'location', 'owner', 'cal_type', 'cal_agency', 'interval_months', 'last_calibrated', 'next_due',
+        fields=('number', 'name', 'kind', 'maker', 'model_no', 'serial_no', 'asset_code', 'registered_on', 'ranges', 'resolution',
+                'department', 'location', 'use_place', 'owner', 'note', 'cal_type', 'cal_agency', 'interval_months', 'last_calibrated', 'next_due',
                 'certificate', 'active'),
-        columns=('number', 'name', 'kind', 'location', 'last_calibrated', 'next_due', 'active'),
-        search=('number', 'name', 'kind', 'maker', 'model_no', 'serial_no', 'location'),
+        columns=('number', 'name', 'kind', 'measuring_range', 'location', 'last_calibrated', 'next_due', 'active'),
+        search=('number', 'name', 'kind', 'maker', 'model_no', 'serial_no', 'asset_code', 'location'),
         # shortcut: 다음 교정 기한은 계산 속성이라 파이썬으로 거른다. 계측기가 수천 대가 되면 기한 칸을 저장하도록 바꾼다
         tabs=(('active', '사용', lambda qs: qs.filter(active=True)),
               ('late', '지연', lambda qs: qs.filter(pk__in=[g.pk for g in qs.filter(active=True) if g.next_due < _today()])), ALL,
@@ -243,10 +253,10 @@ SPECS = {
         side=('relations', 'files', 'history'),
         order=('number',),
         # 최근 교정일은 교정 이력(합격)으로 바뀌는 것이 원칙이나, 이력 없이 쓰던 대장을 위해 직접 고치는 칸도 둔다
-        edit=('number', 'name', 'kind', 'maker', 'model_no', 'serial_no', 'measuring_range', 'range_min', 'range_max', 'resolution', 'department', 'location',
-              'owner', 'cal_type', 'cal_agency', 'interval_months', 'last_calibrated', 'active'),
-        create=('number', 'name', 'kind', 'maker', 'model_no', 'serial_no', 'measuring_range', 'range_min', 'range_max', 'resolution', 'department',
-                'location', 'owner', 'cal_type', 'cal_agency', 'interval_months', 'last_calibrated', 'active')),
+        edit=('number', 'name', 'kind', 'maker', 'model_no', 'serial_no', 'asset_code', 'registered_on', 'ranges', 'resolution', 'department', 'location',
+              'use_place', 'owner', 'note', 'cal_type', 'cal_agency', 'interval_months', 'last_calibrated', 'active'),
+        create=('number', 'name', 'kind', 'maker', 'model_no', 'serial_no', 'asset_code', 'registered_on', 'ranges', 'resolution', 'department',
+                'location', 'use_place', 'owner', 'note', 'cal_type', 'cal_agency', 'interval_months', 'last_calibrated', 'active')),
     'qms.gaugecalibration': Spec(
         fields=('gauge', 'calibrated_on', 'cal_type', 'agency', 'result', 'cert_no', 'certificate', 'note'),
         columns=('gauge', 'calibrated_on', 'cal_type', 'agency', 'result', 'cert_no'),
@@ -973,10 +983,12 @@ def value_of(obj, name):
     v = getattr(obj, name)
     if v is None or v == '':
         return '', None
-    cols = ROWS.get(obj._meta.label_lower, {}).get(name)
+    cols = rows_cols(obj, name)
+    if cols and hasattr(obj, f'{name}_text'):  # 모델이 한 줄 글을 만들어 주는 표(계측기 측정 범위)
+        return getattr(obj, f'{name}_text')(), None
     if cols:  # 한 줄에 한 사람: "업무 이름 · 전화 · 이메일"
         return '\n'.join(' · '.join(x for x in (f"{r.get('role', '')} {r.get('name', '')}".strip(),
-                                                *(r.get(k, '') for k, _ in cols[2:])) if x) for r in v), None
+                                                *(r.get(c[0], '') for c in cols[2:])) if x) for r in v), None
     if isinstance(v, models.Model):
         return shown(v), record_url(v)
     if isinstance(v, list) and all(isinstance(x, str) for x in v):  # 선택지 목록
@@ -1039,10 +1051,10 @@ def editor(obj, name):
             objs.insert(0, v)
         return {'key': name, 'label': str(f.verbose_name), 'type': 'choice', 'value': str(v.pk) if v else None,
                 'required': not f.blank, 'choices': [{'value': str(o.pk), 'label': shown(o)} for o in objs]}
-    cols = ROWS.get(obj._meta.label_lower, {}).get(name)
+    cols = rows_cols(obj, name)
     if cols:
-        return {'key': name, 'label': str(f.verbose_name), 'type': 'rows', 'value': v or [], 'required': False,
-                'choices': None, 'columns': [{'key': k, 'label': n} for k, n in cols]}
+        return {'key': name, 'label': str(f.verbose_name), 'type': 'rows', 'value': v or [], 'required': False, 'choices': None,
+                'columns': [{'key': c[0], 'label': c[1], **({'options': list(c[2])} if len(c) > 2 else {})} for c in cols]}
     if isinstance(f, models.JSONField) and f.default is list:  # 글 목록(사용자 정의 칸 선택지): 입력하고 Enter
         return {'key': name, 'label': str(f.verbose_name), 'type': 'tags', 'value': v or [], 'required': False, 'choices': None}
     if isinstance(f, models.JSONField):  # 사전(셀·열 매핑): JSON 글로 적는다. 예시는 help

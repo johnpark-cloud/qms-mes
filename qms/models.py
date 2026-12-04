@@ -1,7 +1,7 @@
 import calendar
 import datetime
 import re
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from django.conf import settings
 from django.contrib.auth.base_user import AbstractBaseUser
@@ -300,6 +300,9 @@ class Measurement(models.Model):
         g = self.gauge
         if g and not g.usable_on(timezone.localtime(self.inspection.inspected_at).date()):
             raise ValidationError(f'계측기 {g.number}은(는) 교정 기한({g.next_due})이 지났거나 사용 중지되어 측정에 쓸 수 없습니다.')
+        if g and g.fits(self.characteristic) is False:  # 범위를 등록하지 않은 계측기는 막지 않는다(점진 도입)
+            c = self.characteristic
+            raise ValidationError(f'계측기 {g.number}({g.ranges_text()})로는 {c.name} 규격({c.spec_text()})을 잴 수 없습니다.')
 
     def save(self, *args, **kwargs):
         self.clean()
@@ -321,10 +324,23 @@ def days_to_months(days):
     return max(1, round(days * 12 / 365))
 
 
+# 계측기 측정 범위의 단위 드롭다운(계측기에서 많이 쓰는 것). 단위 환산은 하지 않는다: 검사항목 단위와 글자가 같아야 맞는 것으로 본다.
+GAUGE_UNITS = ['mm', 'cm', 'm', 'μm', 'inch', '°', 'g', 'kg', 'N', 'N·m', 'kgf·cm', 'kgf', 'V', 'mV', 'A', 'mA', 'Ω', 'kΩ', 'MΩ',
+               'Hz', '℃', '%', 'bar', 'kPa', 'MPa', 'psi', 'rpm', 's', 'ms', 'HRC', 'HV', 'μm Ra']
+GAUGE_RANGE_COLUMNS = (('param', '측정 항목'), ('min', '하한'), ('max', '상한'), ('unit', '단위', GAUGE_UNITS), ('resolution', '분해능'))
+USE_PLACES = [('INCOMING', '수입검사'), ('PROCESS', '공정검사'), ('OUTGOING', '출하검사'), ('TESTRUN', '시운전'), ('LINE', '조립 라인'),
+              ('LAB', '연구·시험')]
+
+
+def unit_key(unit):
+    """단위 비교용 글자: 공백·대소문자·µ/μ 차이를 없앤다."""
+    return re.sub(r'\s', '', unit or '').lower().replace('µ', 'μ')
+
+
 class Gauge(models.Model):
     """계측기 대장 (IATF 7.1.5). 측정값에 계측기를 적으면 교정 기한을 검사한다."""
     number = models.CharField('관리번호', max_length=50, unique=True)
-    name = models.CharField('계측기명', max_length=100, help_text='예: 마이크로미터 0-25mm')
+    name = models.CharField('계측기명', max_length=100, help_text='예: 마이크로미터, 디지털 멀티미터 (측정 범위는 「측정 범위」 표에 적는다)')
     interval_months = models.PositiveIntegerField('교정 주기(개월)', default=12)
     # shortcut: 옛 교정 주기(일) 칸은 쓰지 않지만 지우지 않았다(칸 삭제는 사용자 승인 대상). 승인 후 RemoveField.
     interval_days = models.PositiveIntegerField('옛 교정 주기(일)', default=365, editable=False)
@@ -336,11 +352,17 @@ class Gauge(models.Model):
     maker = models.CharField('제조사', max_length=100, blank=True)
     model_no = models.CharField('모델', max_length=100, blank=True)
     serial_no = models.CharField('시리얼 번호', max_length=100, blank=True)
-    measuring_range = models.CharField('측정 범위', max_length=100, blank=True, help_text='예: 0-25mm')
+    # shortcut: 옛 측정 범위 글·숫자 칸은 ranges로 합쳤지만 지우지 않았다(칸 삭제는 사용자 승인 대상). ranges가 비면 옛 값을 읽는다. 승인 후 RemoveField.
+    measuring_range = models.CharField('측정 범위(요약)', max_length=200, blank=True, editable=False)  # ranges의 한 줄 요약: 목록·검색용
     resolution = models.CharField('분해능', max_length=50, blank=True, help_text='예: 0.001mm')
-    range_min = models.DecimalField('측정 범위 하한', max_digits=12, decimal_places=4, null=True, blank=True,
-                                    help_text='검사 입력에서 규격(LSL~USL)을 덮는 계측기를 자동으로 고를 때 쓴다. 비면 측정 범위 표기(0-25mm)를 읽는다')
-    range_max = models.DecimalField('측정 범위 상한', max_digits=12, decimal_places=4, null=True, blank=True)
+    range_min = models.DecimalField('옛 측정 범위 하한', max_digits=12, decimal_places=4, null=True, blank=True, editable=False)
+    range_max = models.DecimalField('옛 측정 범위 상한', max_digits=12, decimal_places=4, null=True, blank=True, editable=False)
+    ranges = models.JSONField('측정 범위', default=list, blank=True,
+                              help_text='측정 항목마다 한 줄. 멀티미터는 DC 전압·AC 전압·저항·전류를 각각 한 줄로 적는다. 측정 입력에서 규격을 덮는 계측기만 고를 수 있다')
+    registered_on = models.DateField('등록일', null=True, blank=True)
+    use_place = models.CharField('사용 장소', max_length=10, choices=USE_PLACES, blank=True)
+    asset_code = models.CharField('자산 코드', max_length=50, blank=True)
+    note = models.TextField('비고', blank=True)
     department = models.ForeignKey('core.Department', on_delete=models.PROTECT, null=True, blank=True, related_name='+',
                                    verbose_name='관리 부서')
     location = models.CharField('보관 위치', max_length=100, blank=True)
@@ -363,12 +385,73 @@ class Gauge(models.Model):
     def usable_on(self, day):
         return self.active and day <= self.next_due
 
-    def span(self):
-        """측정 범위 (하한, 상한). 숫자 칸이 비면 표기 '0-25mm'·'0~150 mm'를 읽는다. 모르면 None."""
+    @classmethod
+    def clean_ranges(cls, rows):
+        """측정 범위 줄 목록을 검사해 고른 모양으로 돌려준다. 빈 줄은 버린다."""
+        if rows in (None, ''):
+            return []
+        if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+            raise ValidationError({'ranges': '측정 범위 형식이 올바르지 않습니다.'})
+        out = []
+        for i, r in enumerate(rows, 1):
+            row = {k: str(r.get(k) or '').strip()[:50] for k, *_ in GAUGE_RANGE_COLUMNS}
+            if not any(row.values()):
+                continue
+            try:
+                lo, hi = Decimal(row['min']), Decimal(row['max'])
+                if not (lo.is_finite() and hi.is_finite()):
+                    raise InvalidOperation
+            except InvalidOperation:
+                raise ValidationError({'ranges': f'{i}번째 측정 범위의 하한·상한을 숫자로 입력하세요.'})
+            if lo > hi:
+                raise ValidationError({'ranges': f'{i}번째 측정 범위의 하한이 상한보다 큽니다.'})
+            if row['unit'] not in GAUGE_UNITS:
+                raise ValidationError({'ranges': f'{i}번째 측정 범위의 단위를 목록에서 고르세요.'})
+            out.append({**row, 'min': f'{lo.normalize():f}', 'max': f'{hi.normalize():f}'})
+        return out
+
+    def clean(self):
+        super().clean()
+        self.ranges = self.clean_ranges(self.ranges)
+
+    def save(self, *args, **kwargs):
+        if self.ranges:  # full_clean 없이 저장하는 길(셸·관리 명령)도 같은 요약을 남긴다
+            self.measuring_range = self.ranges_text()
+        super().save(*args, **kwargs)
+
+    def range_rows(self):
+        """측정 범위 [(하한, 상한, 단위, 측정 항목)]. ranges가 비면 옛 숫자 칸·표기('0-25mm')를 읽는다. 모르면 빈 목록."""
+        out = []
+        for r in self.ranges or []:
+            try:
+                out.append((Decimal(str(r['min'])), Decimal(str(r['max'])), str(r.get('unit') or ''), str(r.get('param') or '')))
+            except (KeyError, InvalidOperation):
+                continue
+        if out:
+            return out
+        m = re.match(r'\s*(\d+(?:\.\d+)?)\s*[-~]\s*(\d+(?:\.\d+)?)\s*(\S*)', self.measuring_range or '')
         if self.range_min is not None and self.range_max is not None:
-            return self.range_min, self.range_max
-        m = re.match(r'\s*(\d+(?:\.\d+)?)\s*[-~]\s*(\d+(?:\.\d+)?)', self.measuring_range)
-        return (Decimal(m[1]), Decimal(m[2])) if m else None
+            return [(self.range_min, self.range_max, m[3] if m else '', '')]
+        return [(Decimal(m[1]), Decimal(m[2]), m[3], '')] if m else []
+
+    def ranges_text(self):
+        """'길이 0~25 mm / DC 전압 0~1000 V'처럼 한 줄로."""
+        return ' / '.join(f'{p} {lo.normalize():f}~{hi.normalize():f} {u}'.replace('  ', ' ').strip() for lo, hi, u, p in self.range_rows())
+
+    def covering(self, char):
+        """검사항목 규격(LSL~USL)을 덮는 측정 범위들의 폭. 단위가 다른 범위는 건너뛴다. 범위를 모르거나 규격 한계가 없으면 None."""
+        limits = [v for v in (char.lsl, char.usl) if v is not None]
+        rows = self.range_rows()
+        if not rows or not limits:
+            return None
+        want = unit_key(char.unit)
+        return [hi - lo for lo, hi, unit, _ in rows
+                if (not want or not unit or unit_key(unit) == want) and all(lo <= v <= hi for v in limits)]
+
+    def fits(self, char):
+        """이 계측기로 검사항목을 잴 수 있나. 잴 수 있으면 True, 범위가 못 덮으면 False, 범위를 등록하지 않았으면 None."""
+        widths = self.covering(char)
+        return None if widths is None else bool(widths)
 
 
 class GaugeCalibration(models.Model):

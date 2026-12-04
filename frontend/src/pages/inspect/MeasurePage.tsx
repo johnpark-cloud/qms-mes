@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ApiError } from '../../api/client'
 import { checkValues, fetchForm, submitInspection, type SubmitResult } from '../../api/inspect'
 
-type Row = { id: number; name: string; spec_text: string; unit: string; is_variable: boolean; special: string; gauge_kind: string; gauge: number | null }
+type Row = { id: number; name: string; spec_text: string; unit: string; is_variable: boolean; special: string; gauge_kind: string; gauge: number | null; gauges: { value: number; label: string }[] }
 
 function Verdict({ r }: { r: boolean | null | undefined }) {
   if (r === true) return <span style={{ color: 'var(--sapPositiveColor, #107e3e)' }}>합격</span>
@@ -23,8 +23,7 @@ export default function MeasurePage() {
 
   const [values, setValues] = useState<Record<string, string>>({})
   const [results, setResults] = useState<Record<string, boolean | null>>({})
-  const [gauge, setGauge] = useState<number | null>(null)
-  const [gauges, setGauges] = useState<Record<string, number>>({}) // 항목별 계측기. 없는 항목은 위 기본 계측기
+  const [gauges, setGauges] = useState<Record<string, number>>({}) // 항목별 계측기
   const [defectType, setDefectType] = useState<string | undefined>()
   const [defectQty, setDefectQty] = useState('1')
   const [saving, setSaving] = useState(false)
@@ -99,7 +98,6 @@ export default function MeasurePage() {
     const n = f.characteristics.slice(i + 1).find((c) => c.is_variable)
     ;(n ? inputs.current[n.id] : judge.current)?.focus()
   }
-  const hasVariable = f.characteristics.some((c) => c.is_variable)
   const failed = Object.values(results).some((v) => v === false)
 
   const submit = async () => {
@@ -124,7 +122,6 @@ export default function MeasurePage() {
         await submitInspection({
           lot,
           spec,
-          gauge,
           gauges,
           values,
           defect_type: defectType,
@@ -151,20 +148,6 @@ export default function MeasurePage() {
         <Alert type="warning" style={{ marginBottom: 12 }} message="처분 전 부적합이 있는 LOT입니다. 판정하면 재검사로 1건 더 등록됩니다." />
       ) : (
         f.lot.on_hold && <Alert type="warning" style={{ marginBottom: 12 }} message="보류 중인 LOT입니다. 합격해도 보류는 부적합 처분 때 풀립니다." />
-      )}
-      {hasVariable && (
-        <div style={{ margin: '12px 0', maxWidth: 360 }}>
-          <Select
-            style={{ width: '100%' }}
-            allowClear
-            placeholder="기본 계측기(항목별로 바꿀 수 있음)"
-            value={gauge ?? undefined}
-            onChange={(v) => setGauge(v ?? null)}
-            options={f.gauges}
-            notFoundContent="쓸 수 있는 계측기가 없습니다(교정 기한 확인)."
-          />
-          {!f.gauges.length && <Alert style={{ marginTop: 8 }} type="warning" message="쓸 수 있는 계측기가 없습니다(교정 기한 확인)." />}
-        </div>
       )}
       <Table<Row>
         size="small"
@@ -211,10 +194,11 @@ export default function MeasurePage() {
             render: (_, c) =>
               c.is_variable && (
                 <Select
-                  style={{ width: 200 }}
+                  style={{ width: 280 }}
                   allowClear
-                  placeholder={c.gauge_kind && c.gauge == null ? `${c.gauge_kind} 없음(교정 기한 확인)` : '기본 계측기'}
-                  value={gauges[c.id] ?? gauge ?? undefined}
+                  placeholder={c.gauges.length ? '계측기 선택' : '맞는 계측기 없음(측정 범위·교정 기한 확인)'}
+                  notFoundContent="이 규격을 잴 수 있는 계측기가 없습니다(측정 범위·교정 기한 확인)."
+                  value={gauges[c.id]}
                   onChange={(v) =>
                     setGauges((p) => {
                       const n = { ...p }
@@ -223,7 +207,7 @@ export default function MeasurePage() {
                       return n
                     })
                   }
-                  options={f.gauges}
+                  options={c.gauges}
                 />
               ),
           },

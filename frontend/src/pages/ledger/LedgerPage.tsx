@@ -24,7 +24,7 @@ function NewRow({ kind, onLot, onSaved }: { kind: string; onLot: (item: number) 
   const [f, setF] = useState<FormData | null>(null)
   const [values, setValues] = useState<Record<string, string>>({})
   const [results, setResults] = useState<Record<string, boolean | null>>({})
-  const [gauge, setGauge] = useState<number | null>(null)
+  const [picked, setPicked] = useState<Record<string, number>>({}) // 자동 선정이 없는 항목에 직접 고른 계측기
   const [defectType, setDefectType] = useState<string | undefined>()
   const [defectQty, setDefectQty] = useState('1')
   const [err, setErr] = useState<React.ReactNode>('')
@@ -39,7 +39,7 @@ function NewRow({ kind, onLot, onSaved }: { kind: string; onLot: (item: number) 
     setF(null)
     setValues({})
     setResults({})
-    setGauge(null)
+    setPicked({})
     setDefectType(undefined)
     setDefectQty('1')
     setText('')
@@ -107,8 +107,8 @@ function NewRow({ kind, onLot, onSaved }: { kind: string; onLot: (item: number) 
         setErr('불합격 항목이 있습니다. 부적합 유형을 고른 뒤 다시 판정하세요.')
         return
       }
-      const gauges = Object.fromEntries(f.characteristics.filter((c) => c.gauge != null).map((c) => [String(c.id), c.gauge as number]))
-      const done = await submitInspection({ lot: f.lot.id, spec: f.spec.id, gauge, gauges, values, defect_type: defectType, defect_qty: defectQty.trim() })
+      const gauges = { ...Object.fromEntries(f.characteristics.filter((c) => c.gauge != null).map((c) => [String(c.id), c.gauge as number])), ...picked }
+      const done = await submitInspection({ lot: f.lot.id, spec: f.spec.id, gauges, values, defect_type: defectType, defect_qty: defectQty.trim() })
       onSaved(done, f.lot.number)
       reset()
     } catch (e) {
@@ -119,7 +119,6 @@ function NewRow({ kind, onLot, onSaved }: { kind: string; onLot: (item: number) 
   }
 
   const failed = Object.values(results).some((v) => v === false)
-  const noGauge = f?.characteristics.some((c) => c.is_variable && c.gauge == null)
   const judge = (
     <Button type="primary" loading={busy} disabled={!f} onClick={f?.done ? undefined : () => void submit()} data-testid="ledger-judge">
       판정
@@ -175,16 +174,15 @@ function NewRow({ kind, onLot, onSaved }: { kind: string; onLot: (item: number) 
                   aria-label={c.name}
                 />
               )}
+              {c.is_variable && c.gauge == null && (
+                <Select style={{ width: 130, marginTop: 4, display: 'block' }} allowClear aria-label={`${c.name} 계측기`} value={picked[c.id]}
+                  placeholder={c.gauges.length ? '계측기' : '맞는 계측기 없음'} options={c.gauges}
+                  notFoundContent="이 규격을 잴 수 있는 계측기가 없습니다(측정 범위·교정 기한 확인)."
+                  onChange={(v) => setPicked((p) => { const n = { ...p }; if (v == null) delete n[c.id]; else n[c.id] = v; return n })} />
+              )}
             </div>
           )
         })}
-        {f && noGauge && (
-          <div>
-            <div className="ledger-label">계측기</div>
-            <Select style={{ width: 180 }} allowClear placeholder="계측기" aria-label="계측기" value={gauge ?? undefined} onChange={(v) => setGauge(v ?? null)}
-              options={f.gauges} notFoundContent="쓸 수 있는 계측기가 없습니다(교정 기한 확인)." />
-          </div>
-        )}
         {failed && (
           <>
             <div>

@@ -540,12 +540,14 @@ class InspectApiTest(TestCase):
         Gauge.objects.create(number='G-OLD', name='낡은', last_calibrated=timezone.localdate() - datetime.timedelta(days=400))
         Gauge.objects.create(number='G-OFF', name='중지', last_calibrated=timezone.localdate(), active=False)
         d = self.c().get(f'/api/qms/inspect/form/{self.q1.pk}/{self.spec.pk}/').json()
-        self.assertEqual(d['gauges'], [{'value': self.gauge.pk, 'label': 'G-01 마이크로미터'}])
+        self.assertEqual(d['characteristics'][0]['gauges'], [{'value': self.gauge.pk, 'label': 'G-01 마이크로미터 · 범위 미등록'}])  # 교정 지난·중지 계측기는 없다
         self.assertEqual(d['spec'], {'id': self.spec.pk, 'title': str(self.spec), 'sampling': 'n=5'})
         self.assertEqual(d['lot']['number'], 'Q-1')
         self.assertEqual(d['characteristics'][0], {'id': self.thk.pk, 'name': '두께', 'spec_text': '9.9 ~ 10.1 mm', 'unit': 'mm',
-                                                   'is_variable': True, 'special': '', 'gauge_kind': '', 'gauge': None})
+                                                   'is_variable': True, 'special': '', 'gauge_kind': '', 'gauge': None,
+                                                   'gauges': [{'value': self.gauge.pk, 'label': 'G-01 마이크로미터 · 범위 미등록'}]})
         self.assertEqual(d['characteristics'][1]['spec_text'], 'OK/NG')
+        self.assertEqual(d['characteristics'][1]['gauges'], [])
         self.assertIn('치수', d['defect_types'])
         self.assertFalse(d['done'])
         r = self.c().get(f'/api/qms/inspect/form/{self.q2.pk}/{self.spec.pk}/')  # 합격한 LOT은 재검사 화면을 열지 않는다
