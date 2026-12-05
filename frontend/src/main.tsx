@@ -37,6 +37,7 @@ import SpecPrint from './pages/specs/SpecPrint'
 import Memos from './pages/Memos'
 import Hub from './pages/Hub'
 import NcNew from './pages/NcNew'
+import LotNew from './pages/LotNew'
 import MyLeavePay from './pages/MyLeavePay'
 import RecordList from './pages/records/RecordList'
 import RecordNew from './pages/records/RecordNew'
@@ -113,6 +114,7 @@ function App() {
               <Route path="trace" element={<Trace />} />
               <Route path="memos" element={<Memos />} />
               <Route path="nc-new" element={<NcNew />} />
+              <Route path="lot-new" element={<LotNew />} />
               <Route path="hub/:group" element={<Hub />} />
               <Route path="audit" element={<AuditLog />} />
               <Route path="kpi" element={<Kpi />} />

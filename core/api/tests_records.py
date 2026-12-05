@@ -1227,13 +1227,15 @@ class NewScreenCreateTest(TestCase):
         self.client.force_login(self.root)
 
     def test_new_url_opens_new_screen(self):
-        for label in ('core.lot', 'qms.capa', 'qms.changerequest', 'qms.customerclaim', 'qms.document', 'qms.gauge',
+        for label in ('qms.capa', 'qms.changerequest', 'qms.customerclaim', 'qms.document', 'qms.gauge',
                       'qms.internalaudit', 'qms.auditchecklist', 'qms.audititem', 'qms.auditfinding', 'qms.ppapsubmission',
                       'qms.qualification', 'qms.scar', 'qms.customerrule'):
             app, model = label.split('.')
             self.assertEqual(self.client.get(f'/api/records/{label}/').json()['new_url'], f'/app/r/{app}/{model}/new', label)
             self.assertEqual(self.client.get(f'/api/records/{label}/new/').status_code, 200, label)
         self.assertEqual(self.client.get('/api/records/core.nonconformance/').json()['new_url'], '/app/nc-new')
+        self.assertEqual(self.client.get('/api/records/core.lot/').json()['new_url'], '/app/lot-new')  # 쉬운 LOT 등록
+        self.assertEqual(self.client.get('/api/records/core.lot/new/').status_code, 200)  # 일반 등록 폼도 남는다
         self.assertIsNone(self.client.get('/api/records/core.hold/').json()['new_url'])  # 부적합 등록으로만 생긴다
         self.assertIsNone(self.client.get('/api/records/qms.ppapelement/').json()['new_url'])  # 제출마다 자동으로 생긴다
 

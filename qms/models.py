@@ -49,6 +49,8 @@ def _doc_tail(obj, logs):
 class InspectionSpec(Approvable):
     INCOMING, PROCESS, OUTGOING = 'INCOMING', 'PROCESS', 'OUTGOING'
     TYPES = [(INCOMING, '수입검사'), (PROCESS, '공정검사'), (OUTGOING, '출하검사')]
+    # BOM 단계별 기본 검사: 사 오는 부품·원자재=수입, 만드는 반제품=공정, 완제품=출하. 다른 구분은 기준서를 따로 만들 때만 붙는다.
+    BY_ITEM_TYPE = {Item.RAW: INCOMING, Item.SEMI: PROCESS, Item.FINISHED: OUTGOING}
 
     item = models.ForeignKey(Item, on_delete=models.PROTECT, verbose_name='품목')
     inspection_type = models.CharField('검사 구분', max_length=10, choices=TYPES)
@@ -63,6 +65,12 @@ class InspectionSpec(Approvable):
 
     def __str__(self):
         return f'{self.item.code} {self.get_inspection_type_display()} Rev.{self.revision}'
+
+    @classmethod
+    def types_for(cls, item):
+        """품목에 걸리는 검사 구분: 품목 구분의 기본 검사 + 그 품목에 기준서가 있는 구분."""
+        return ({cls.BY_ITEM_TYPE[item.item_type]} if item.item_type in cls.BY_ITEM_TYPE else set()) | set(
+            cls.objects.filter(item=item).values_list('inspection_type', flat=True))
 
     @classmethod
     def current(cls, item, inspection_type):

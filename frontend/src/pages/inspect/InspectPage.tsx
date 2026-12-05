@@ -28,8 +28,8 @@ const exportHref = (tab: string, q: string) => `/api/qms/inspect/queue/?tab=${ta
 // 검사 대기까지 오는 길: 기준 승인 → LOT 생김 → 대기. 구분마다 LOT이 생기는 곳이 다르다.
 const SOURCE: Record<string, ReactNode> = {
   INCOMING: <>공급사 자재가 오면 위 칸에 새 LOT 번호를 치고 Enter → 「입고 등록」 (발주는 <Link to="/r/core/purchaseorder">구매 발주</Link>)</>,
-  PROCESS: <><Link to="/r/core/workorder">작업지시</Link>에서 작업 실적을 올리면 생산 LOT이 생깁니다</>,
-  OUTGOING: <>완제품 LOT(작업지시 실적)이 생기면 출하검사 대기에 옵니다</>,
+  PROCESS: <>반제품 LOT이 생기면(<Link to="/r/core/workorder">작업지시</Link> 실적) 공정검사 대기에 옵니다</>,
+  OUTGOING: <>완제품 LOT이 생기면(작업지시 실적) 출하검사 대기에 옵니다</>,
 }
 
 function Guide({ tab }: { tab: string }) {

@@ -171,6 +171,8 @@ def _new_url(model, spec):
     meta = model._meta
     if meta.label_lower == 'core.nonconformance':
         return '/app/nc-new'  # 보류 인터록이 걸리는 현장 간편 등록
+    if meta.label_lower == 'core.lot':
+        return '/app/lot-new'  # 발주·작업지시에서 고르는 쉬운 등록
     if meta.label_lower in NO_ADD or not spec.create:
         return None
     return f'/app/r/{meta.app_label}/{meta.model_name}/new'

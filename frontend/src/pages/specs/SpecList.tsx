@@ -82,9 +82,13 @@ function Peek({ row }: { row: SpecRow }) {
   )
 }
 
+// BOM 단계별 기본 검사 구분. 서버 InspectionSpec.BY_ITEM_TYPE과 같다.
+const BY_ITEM_TYPE: Record<string, string> = { RAW: 'INCOMING', SEMI: 'PROCESS', FIN: 'OUTGOING' }
+
 function NewSpec({ open, onClose }: { open: boolean; onClose: () => void }) {
   const nav = useNavigate()
-  const [items, setItems] = useState<{ value: number; label: string }[]>([])
+  const [form] = Form.useForm()
+  const [items, setItems] = useState<{ value: number; label: string; kind: string }[]>([])
   const [dup, setDup] = useState<number | null>(null)
   const [err, setErr] = useState('')
   const [saving, setSaving] = useState(false)
@@ -93,8 +97,8 @@ function NewSpec({ open, onClose }: { open: boolean; onClose: () => void }) {
   const search = (q: string) => {
     clearTimeout(timer.current)
     timer.current = setTimeout(async () => {
-      const r = await api<{ id: number; code: string; name: string }[]>(`/api/items/?q=${encodeURIComponent(q)}`).catch(() => [])
-      setItems(r.map((i) => ({ value: i.id, label: `${i.code} · ${i.name}` })))
+      const r = await api<{ id: number; code: string; name: string; item_type: string; item_type_display: string }[]>(`/api/items/?q=${encodeURIComponent(q)}`).catch(() => [])
+      setItems(r.map((i) => ({ value: i.id, label: `${i.code} · ${i.name} (${i.item_type_display})`, kind: i.item_type })))
     }, 300)
   }
   useEffect(() => {
@@ -123,11 +127,27 @@ function NewSpec({ open, onClose }: { open: boolean; onClose: () => void }) {
 
   return (
     <Modal open={open} onCancel={onClose} title="새 기준서" footer={null} destroyOnHidden>
-      <Form layout="vertical" onFinish={submit}>
+      <Form form={form} layout="vertical" onFinish={submit}>
         <Form.Item label="품번" name="item" rules={[{ required: true, message: '품번을 고르세요.' }]}>
-          <Select showSearch filterOption={false} onSearch={search} options={items} placeholder="품번 검색" notFoundContent="찾는 품번이 없습니다" />
+          <Select
+            showSearch
+            filterOption={false}
+            onSearch={search}
+            options={items}
+            placeholder="품번 검색"
+            notFoundContent="찾는 품번이 없습니다"
+            onChange={(v) => {
+              const kind = BY_ITEM_TYPE[items.find((i) => i.value === v)?.kind ?? '']
+              if (kind) form.setFieldValue('inspection_type', kind)
+            }}
+          />
         </Form.Item>
-        <Form.Item label="검사 구분" name="inspection_type" rules={[{ required: true, message: '검사 구분을 고르세요.' }]}>
+        <Form.Item
+          label="검사 구분"
+          name="inspection_type"
+          extra="원자재(부품)는 수입검사, 반제품은 공정검사, 완제품은 출하검사로 자동 분류합니다. 바꿀 수 있습니다."
+          rules={[{ required: true, message: '검사 구분을 고르세요.' }]}
+        >
           <Select options={INSPECTION_TYPES} placeholder="검사 구분 선택" />
         </Form.Item>
         {dup !== null && (

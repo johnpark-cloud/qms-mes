@@ -199,7 +199,8 @@ class CommonApiTest(TestCase):
         self.assertTrue(any(x['label'] == 'RAW-2611-001' and '/app/trace?lot=' in x['url'] for x in r.json()['results']))
 
     def test_items_lookup(self):
-        self.assertEqual(self.c(self.eng).get('/api/items/?q=양극').json()[0]['code'], 'R1')
+        r = self.c(self.eng).get('/api/items/?q=양극').json()[0]
+        self.assertEqual((r['code'], r['item_type'], r['item_type_display']), ('R1', 'RAW', '원자재'))
 
     def test_items_needs_view_perm(self):
         plain = User.objects.create_user('plain', password='x', is_staff=True)
@@ -294,3 +295,61 @@ class LotTraceApiTest(TestCase):
         r = self.c(self.eng).get('/api/core/trace/?lot=NOPE')
         self.assertEqual((r.status_code, r.json()['detail']), (404, '등록되지 않은 LOT입니다.'))
         self.assertEqual(self.c(self.plain).get('/api/core/trace/?lot=FG-1').status_code, 403)
+
+
+class LotNewApiTest(TestCase):
+    """쉬운 LOT 등록(/app/lot-new): 발주 품목·작업지시·품목 중 하나를 고르면 품목·수량·공급자를 채우고 번호는 자동."""
+
+    def setUp(self):
+        from datetime import date
+        from core.models import Partner, PurchaseOrder, PurchaseOrderLine, WorkOrder
+        self.user = User.objects.create_user('insp', password='x', is_staff=True)
+        self.user.groups.add(Group.objects.get(name='검사원'))
+        self.raw = Item.objects.create(code='R1', name='볼트', item_type=Item.RAW)
+        self.fin = Item.objects.create(code='F1', name='완제품', item_type=Item.FINISHED)
+        sup = Partner.objects.create(code='S1', name='가협력', is_supplier=True)
+        po = PurchaseOrder.objects.create(supplier=sup)
+        self.line = PurchaseOrderLine.objects.create(order=po, item=self.raw, qty=100, due_on=date(2026, 12, 31))
+        Lot.objects.create(number='OLD-1', item=self.raw, qty=30, po_line=self.line)
+        self.wo = WorkOrder.objects.create(number='WO-1', item=self.fin, planned_qty=50)
+        self.c = APIClient()
+        self.c.force_login(self.user)
+
+    def test_options_give_open_lines_work_orders_and_next_number(self):
+        d = self.c.get('/api/core/lot-new/').json()
+        self.assertRegex(d['number'], r'^L-\d{6}-001$')
+        line = d['po_lines'][0]
+        self.assertEqual((line['id'], line['item_type'], line['remaining'], line['supplier']), (self.line.pk, 'RAW', 70.0, '가협력'))
+        self.assertEqual((d['work_orders'][0]['id'], d['work_orders'][0]['item_type'], d['work_orders'][0]['qty']), (self.wo.pk, 'FIN', 50.0))
+
+    def test_receive_from_po_line_fills_item_supplier_and_number(self):
+        r = self.c.post('/api/core/lot-new/', {'po_line': self.line.pk, 'qty': 70}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        lot = Lot.objects.get(pk=r.json()['id'])
+        self.assertEqual((lot.item, lot.supplier, lot.qty), (self.raw, '가협력', 70))
+        self.assertRegex(lot.number, r'^L-\d{6}-001$')
+        self.assertEqual(r.json()['item_type'], 'RAW')
+
+    def test_production_lot_from_work_order_with_typed_number(self):
+        r = self.c.post('/api/core/lot-new/', {'work_order': self.wo.pk, 'qty': 50, 'number': 'F1-2612-01'}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        lot = Lot.objects.get(number='F1-2612-01')
+        self.assertEqual((lot.item, lot.work_order), (self.fin, self.wo))
+
+    def test_item_only_and_errors_come_back_by_field(self):
+        r = self.c.post('/api/core/lot-new/', {'item': self.raw.pk, 'qty': 5, 'supplier': '나협력'}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        r = self.c.post('/api/core/lot-new/', {'qty': 5}, format='json')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('item', r.json()['fields'])
+        r = self.c.post('/api/core/lot-new/', {'item': self.raw.pk, 'qty': 1, 'number': 'OLD-1'}, format='json')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('number', r.json()['fields'])
+
+    def test_lot_list_new_button_opens_easy_page(self):
+        self.assertEqual(self.c.get('/api/records/core.lot/').json()['new_url'], '/app/lot-new')
+
+    def test_needs_add_lot(self):
+        self.user.groups.clear()
+        self.assertEqual(self.c.get('/api/core/lot-new/').status_code, 403)
+        self.assertEqual(self.c.post('/api/core/lot-new/', {'item': self.raw.pk, 'qty': 1}, format='json').status_code, 403)

@@ -13,6 +13,7 @@ urlpatterns = [
     path('hub/', hub.HubView.as_view()),
     path('items/', views.ItemLookupView.as_view()),
     path('core/lots/', views.LotSearchView.as_view()),
+    path('core/lot-new/', views.LotNewView.as_view()),
     path('core/trace/', views.TraceView.as_view()),
     path('core/inventory/', views.InventoryView.as_view()),
     path('core/flow/', views.FlowView.as_view()),

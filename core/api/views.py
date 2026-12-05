@@ -14,10 +14,11 @@ from rest_framework.views import APIView
 
 from core import audit, relations
 from core.api.permissions import require_perm
-from core.models import Hold, Item, Lot, Nonconformance, RevisionLog, is_approver
+from core.models import (Hold, Item, Lot, Nonconformance, PurchaseOrderLine, RevisionLog, WorkOrder, _daily_number,
+                         is_approver)
 from core.modules import MODULES, active_set
 from core.nav import NO_HUB, SUB, app_href, visible_nav
-from core.rules import confirm_revision_log
+from core.rules import confirm_revision_log, save_new
 from core.search import search
 from core.timeline import lot_actions, lot_timeline
 
@@ -91,7 +92,8 @@ class ItemLookupView(APIView):
         require_perm(request.user, 'core.view_item')
         q = request.query_params.get('q', '').strip()
         qs = Item.objects.filter(Q(code__icontains=q) | Q(name__icontains=q)).order_by('code')[:20]
-        return Response([{'id': i.pk, 'code': i.code, 'name': i.name} for i in qs])
+        return Response([{'id': i.pk, 'code': i.code, 'name': i.name, 'item_type': i.item_type,
+                          'item_type_display': i.get_item_type_display()} for i in qs])
 
 
 class RevisionLogApproveView(APIView):
@@ -150,6 +152,40 @@ class LotSearchView(APIView):
         lots = list(qs[:20])
         held = set(Hold.objects.filter(lot__in=lots, released_at__isnull=True).values_list('lot_id', flat=True))
         return Response({'results': [_lot_row(x, x.pk in held) for x in lots]})
+
+
+class LotNewView(APIView):
+    """쉬운 LOT 등록(/app/lot-new). 입고는 발주 품목, 생산은 작업지시, 그 밖은 품목을 고르면 품목·수량·공급자를 채운다.
+    번호를 비우면 L-YYMMDD-001로 매긴다. 저장은 기록 화면과 같은 save_new(폼 검증·Lot.clean)를 거친다."""
+    schema = None
+    FIELDS = ('number', 'item', 'qty', 'po_line', 'work_order', 'supplier')
+
+    def get(self, request):
+        require_perm(request.user, 'core.add_lot')
+        lines = PurchaseOrderLine.open_lines().select_related('item', 'order__supplier').order_by('due_on', 'pk')[:100]
+        wos = WorkOrder.objects.exclude(status=WorkOrder.DONE).select_related('item').order_by('-pk')[:100]
+        row = lambda item: {'item': f'{item.code} · {item.name}', 'item_type': item.item_type,
+                            'item_type_display': item.get_item_type_display()}
+        return Response({
+            'number': _daily_number(Lot, 'L'),
+            'po_lines': [{'id': ln.pk, 'label': f'{ln.order.number}-{ln.line_no}', **row(ln.item),
+                          'remaining': float(ln.qty - ln.received), 'supplier': ln.order.supplier.name,
+                          'due_on': ln.due_on} for ln in lines],
+            'work_orders': [{'id': w.pk, 'label': w.number, **row(w.item), 'qty': float(w.planned_qty)} for w in wos]})
+
+    def post(self, request):
+        require_perm(request.user, 'core.add_lot')
+        d = request.data if isinstance(request.data, dict) else {}
+        values = {k: d.get(k) for k in self.FIELDS if d.get(k) not in (None, '')}
+        pk = lambda key: int(values[key]) if str(values.get(key, '')).isdigit() else None
+        src = (PurchaseOrderLine.objects.filter(pk=pk('po_line')).first() if pk('po_line')
+               else WorkOrder.objects.filter(pk=pk('work_order')).first() if pk('work_order') else None)
+        if src:  # 발주 품목·작업지시의 품목을 쓴다(다르면 Lot.clean이 막는다)
+            values['item'] = src.item_id
+        values['number'] = str(values.get('number') or '').strip() or _daily_number(Lot, 'L')
+        lot = save_new(Lot, self.FIELDS, request.user, values)
+        return Response({'id': lot.pk, 'number': lot.number, 'item_type': lot.item.item_type,
+                         'url': f'/app/r/core/lot/{lot.pk}'}, status=201)
 
 
 class NcQuickView(APIView):

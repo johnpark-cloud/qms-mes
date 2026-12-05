@@ -308,6 +308,16 @@ class SpecApiTest(TestCase):
         r = self.c(self.eng).get('/api/qms/specs/99999/')
         self.assertEqual((r.status_code, r.json()['detail']), (404, '찾을 수 없습니다.'))
 
+    def test_create_picks_type_by_item_type(self):
+        # 검사 구분을 비우면 품목 구분으로 정한다: 원자재(부품)=수입, 반제품=공정, 완제품=출하
+        semi = Item.objects.create(code='S1', name='브래킷', item_type=Item.SEMI)
+        fin = Item.objects.create(code='F1', name='도어', item_type=Item.FINISHED)
+        for item, want in ((semi, 'PROCESS'), (fin, 'OUTGOING')):
+            r = self.c(self.eng).post('/api/qms/specs/', {'item': item.pk}, format='json')
+            self.assertEqual((r.status_code, r.json()['inspection_type']), (201, want))
+        r = self.c(self.eng).post('/api/qms/specs/', {'item': self.item.pk}, format='json')
+        self.assertEqual((r.status_code, r.json()['existing']), (409, self.spec.pk))  # 원자재 → 수입(이미 있음)
+
     def test_create_race_returns_409(self):
         # 확인 단계는 "없다"고 보고, 만들 때 uniq_spec_rev에 걸리는 경쟁 상황
         calls = []
@@ -418,6 +428,25 @@ class InspectApiTest(TestCase):
         self.assertEqual(r['OUTGOING']['no_spec_lots'], 0)  # 완제품 LOT만 출하검사 대상
         self.assertEqual(self.c(self.lead).get('/api/qms/inspect/guide/').status_code, 403)
 
+    def test_inspection_type_follows_item_type(self):
+        # 걸리는 검사는 품목 구분으로 정한다(작업지시 유무가 아니다): 반제품 LOT은 작업지시가 없어도 공정검사,
+        # 완제품 LOT은 출하검사만. 그 밖의 구분은 그 품목에 기준서가 있을 때만 붙는다.
+        semi = Item.objects.create(code='S-1', name='브래킷', item_type=Item.SEMI)
+        fin = Item.objects.create(code='F-1', name='도어', item_type=Item.FINISHED)
+        ps = InspectionSpec.objects.create(item=semi, inspection_type=InspectionSpec.PROCESS, approved_at=timezone.now())
+        Lot.objects.create(number='S-L1', item=semi, qty=3)
+        Lot.objects.create(number='F-L1', item=fin, qty=2)
+        g = self.c().get('/api/qms/inspect/guide/').json()['tabs']
+        self.assertEqual((g['INCOMING']['waiting'], g['INCOMING']['no_spec_lots']), (1, 0))  # Q-1만. 반제품·완제품 LOT은 수입검사 대상 아님
+        self.assertEqual((g['PROCESS']['waiting'], g['OUTGOING']['no_spec_lots']), (1, 1))
+        q = self.c().get('/api/qms/inspect/queue/?tab=PROCESS').json()
+        self.assertEqual([(x['number'], x['spec_id']) for x in q['results']], [('S-L1', ps.pk)])
+        rows = {x['number']: [c['type'] for c in x['checks']] for x in self.c().get('/api/qms/inspect/stock/').json()['rows']}
+        self.assertEqual((rows['S-L1'], rows['F-L1'], rows['Q-1']), (['PROCESS'], ['OUTGOING'], ['INCOMING']))
+        InspectionSpec.objects.create(item=fin, inspection_type=InspectionSpec.INCOMING)  # 상품처럼 사 온 완제품이면 수입 기준서를 따로 만든다
+        rows = {x['number']: [c['type'] for c in x['checks']] for x in self.c().get('/api/qms/inspect/stock/').json()['rows']}
+        self.assertEqual(rows['F-L1'], ['INCOMING', 'OUTGOING'])
+
     def test_stock_lots_with_inspection_stage(self):
         # 재고 LOT마다 걸리는 검사와 단계: 대기(기준 승인·검사 없음)·완료·기준 없음, 다 쓴 LOT은 빠진다
         bare = Item.objects.create(code='D-2', name='볼트', item_type=Item.RAW)
@@ -465,7 +494,7 @@ class InspectApiTest(TestCase):
         r = self.c().get(f'/api/qms/inspect/flow/{fin.pk}/').json()
         self.assertEqual((r['code'], r['routing']), ('F-1', [{'seq': 10, 'process': '프레스'}]))
         checks = {c['type']: (c['state'], c['spec_id']) for c in r['checks']}
-        self.assertEqual(checks, {'PROCESS': ('none', None), 'OUTGOING': ('draft', OutSpec.pk)})  # 라우팅 → 공정, 완제품 → 출하
+        self.assertEqual(checks, {'OUTGOING': ('draft', OutSpec.pk)})  # 완제품 → 출하(라우팅이 있어도 공정검사는 기준서가 있을 때만)
         child = r['children'][0]
         self.assertEqual((child['code'], child['qty']), ('D-1', '2'))
         self.assertEqual([(c['type'], c['state'], c['waiting']) for c in child['checks']], [('INCOMING', 'approved', 1)])
@@ -484,10 +513,9 @@ class InspectApiTest(TestCase):
         self.assertEqual(self.c().get('/api/qms/inspect/queue/?tab=PROCESS').json()['count'], 0)
         self.assertEqual(self.c().get('/api/qms/inspect/queue/?q=nope').json()['count'], 0)
         self.assertEqual(self.c().get('/api/qms/inspect/queue/?q=성일').json()['count'], 1)
-        # 정상 대기품만: 보류 LOT·다 쓴 LOT·작업지시 LOT(수입 대상 아님)은 빠진다(보류는 재고 현황 「보류」에서)
+        # 정상 대기품만: 보류 LOT·다 쓴 LOT·반제품 LOT(수입 대상 아님)은 빠진다(보류는 재고 현황 「보류」에서)
         LotLink.objects.create(parent=Lot.objects.create(number='Q-9', item=self.item, qty=3),
                                child=Lot.objects.create(number='X-1', item=Item.objects.create(code='X', name='x', item_type=Item.SEMI), qty=3), qty=3)
-        Lot.objects.create(number='Q-8', item=self.item, qty=1, work_order=WorkOrder.objects.create(number='WO-8', item=self.item, planned_qty=1))
         Nonconformance.objects.create(lot=self.q1, description='찍힘')
         r = self.c().get('/api/qms/inspect/queue/?tab=bad').json()
         self.assertEqual(r['results'], [])

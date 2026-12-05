@@ -91,13 +91,9 @@ class QueueView(APIView):
 
 
 def _relevant(tab):
-    """그 구분 검사가 걸리는 LOT: 수입=작업지시 없는 LOT(사 온 것), 공정=작업지시 LOT, 출하=완제품 LOT."""
-    lots = Lot.objects.all()
-    if tab == InspectionSpec.INCOMING:
-        return lots.filter(work_order__isnull=True)
-    if tab == InspectionSpec.PROCESS:
-        return lots.filter(work_order__isnull=False)
-    return lots.filter(item__item_type=Item.FINISHED)
+    """그 구분 검사가 걸리는 LOT: 품목 구분의 기본 검사가 그 구분이거나(원자재=수입, 반제품=공정, 완제품=출하) 품목에 그 구분 기준서가 있는 LOT."""
+    kinds = [k for k, t in InspectionSpec.BY_ITEM_TYPE.items() if t == tab]
+    return Lot.objects.filter(Q(item__item_type__in=kinds) | Q(item__in=InspectionSpec.objects.filter(inspection_type=tab).values('item')))
 
 
 def _stocked(lots):
@@ -137,11 +133,8 @@ class InspectGuideView(APIView):
 
 
 def _checks(item):
-    """품목에 걸리는 검사: 원자재·라우팅 없는 반제품=수입, 라우팅 있음=공정, 완제품=출하, 그 밖에 기준이 있는 구분."""
-    has_routing = item.routing.exists()
-    types = {t for t, on in ((InspectionSpec.INCOMING, item.item_type != Item.FINISHED and not has_routing),
-                             (InspectionSpec.PROCESS, has_routing), (InspectionSpec.OUTGOING, item.item_type == Item.FINISHED)) if on}
-    types |= set(InspectionSpec.objects.filter(item=item).values_list('inspection_type', flat=True))
+    """품목에 걸리는 검사: 원자재=수입, 반제품=공정, 완제품=출하, 그 밖에 기준서가 있는 구분."""
+    types = InspectionSpec.types_for(item)
     out = []
     for t in dict(InspectionSpec.TYPES):
         if t not in types:
@@ -169,7 +162,7 @@ STATE_TEXT = {'wait': '대기', 'nospec': '검사기준 없음', 'ng': '불합�
 
 class StockView(APIView):
     """재고 LOT 검사 현황: 잔량이 있는 LOT마다 걸리는 검사(수입·공정·출하)와 그 단계. 할 일(대기·기준 없음)이 먼저.
-    걸리는 검사 = 작업지시 없는 LOT 수입, 작업지시 LOT 공정, 완제품 출하, 그리고 이미 해 본 구분."""
+    걸리는 검사 = 품목 구분의 기본 검사(원자재 수입, 반제품 공정, 완제품 출하) + 그 품목에 기준서가 있는 구분 + 이미 해 본 구분."""
     schema = None
 
     def get(self, request):
@@ -192,11 +185,11 @@ class StockView(APIView):
         for lot_id, t, res in (Inspection.objects.filter(lot__in=[x.pk for x in lots])
                                .order_by('inspected_at', 'pk').values_list('lot_id', 'spec__inspection_type', 'result')):
             last[lot_id, t] = res
-        specs, names, rows = {}, dict(InspectionSpec.TYPES), []
+        specs, kinds, names, rows = {}, {}, dict(InspectionSpec.TYPES), []
         for x in lots:
-            types = {t for t, on in ((InspectionSpec.INCOMING, x.work_order_id is None), (InspectionSpec.PROCESS, x.work_order_id is not None),
-                                     (InspectionSpec.OUTGOING, x.item.item_type == Item.FINISHED)) if on}
-            types |= {t for (lid, t) in last if lid == x.pk}
+            if x.item_id not in kinds:
+                kinds[x.item_id] = InspectionSpec.types_for(x.item)
+            types = kinds[x.item_id] | {t for (lid, t) in last if lid == x.pk}
             checks = []
             for t in names:
                 if t not in types:
