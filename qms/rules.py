@@ -106,7 +106,7 @@ def gauge_note(char, usable):
     if not kind:
         if fitting_gauges(char, usable):  # 범위 미등록 계측기는 목록에 있지만 종류를 몰라 고르지 않았다
             return '검사항목에 계측기 종류가 없어 자동으로 고르지 못했습니다. 목록에서 고르세요.'
-        why = '검사항목에 계측기 종류가 없고, 측정 범위가 규격을 덮는 계측기도 없습니다.'
+        why = '검사항목에 계측기 종류가 없고, 측정 범위가 규격에 적합한 계측기도 없습니다.'
     else:
         same = [g for g in Gauge.objects.order_by('number') if kind.lower() in f'{g.kind} {g.name}'.lower()]
         ok = [g for g in same if g in usable]
@@ -116,7 +116,7 @@ def gauge_note(char, usable):
         elif not ok:
             why = f'「{kind}」 계측기({nums})가 모두 교정 기한이 지났거나 사용 중지입니다.'
         else:
-            why = f'「{kind}」 계측기({nums})의 측정 범위가 규격을 덮지 못합니다.'
+            why = f'「{kind}」 계측기({nums})의 측정 범위가 규격에 적합하지 않습니다.'
     return '측정할 수 있는 계측기가 없습니다: ' + why
 
 
