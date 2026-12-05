@@ -14,6 +14,7 @@ from core.export import XLSX, export_table
 from core.importer import (guide, headers, preview_import, run_import, standard_profile, target_of, targets, template_csv,
                            template_xlsx)
 from core.modules import active, module_of_model
+from core.number_presets import install
 from core.models import CodeValue, ImportLog, code_groups, ImportProfile, Item, NumberRule, Process, Project
 from core.numbering import (NumberingError, candidates, codebook, default_item_type, describe_text, fields,
                             next_number, parse_pattern, plate, rulebook, sample, _table)
@@ -272,6 +273,20 @@ class NumberBlocksView(APIView):
                   for key, g in code_groups().items()]
         rules = [{'name': r.name, 'target': r.target} for r in NumberRule.objects.filter(active=True).order_by('target', 'sort')]
         return Response({'groups': groups, 'rules': rules})
+
+
+class NumberPresetsView(APIView):
+    """「기본 규칙 넣기」: 기본 코드 묶음·코드값·규칙 중 없는 것만 넣는다(core/number_presets.py)."""
+    schema = None
+
+    def post(self, request):
+        for perm in ('core.add_numberrule', 'core.add_codegroup', 'core.add_codevalue'):
+            require_perm(request.user, perm)
+        try:
+            made = install()
+        except ValidationError as e:
+            return Response({'detail': ' '.join(e.messages)}, status=400)
+        return Response({'made': made})
 
 
 class ProjectOptionsView(APIView):

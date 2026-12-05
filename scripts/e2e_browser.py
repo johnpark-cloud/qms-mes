@@ -131,7 +131,7 @@ try:
         try:  # 채번 설정: 블록(코드 묶음·날짜) → 번호판 예시 → 저장
             page.goto('/app/numbering')
             page.get_by_role('button', name=re.compile('^부서')).click()
-            page.get_by_role('button', name='넣기').click()
+            page.get_by_role('button', name='넣기', exact=True).click()
             page.get_by_role('button', name='날짜').click()
             page.locator('[data-testid=number-plate]').first.wait_for()
             example = page.locator('.number-next b').first.inner_text()
@@ -141,6 +141,13 @@ try:
             check('채번 설정: 블록으로 규칙 만들기', re.fullmatch(r'[A-Z]\d{6}001', example) is not None, example)
         except Exception as e:
             check('채번 설정: 블록으로 규칙 만들기', False, str(e)[:80])
+        try:  # 기본 규칙 넣기 → 지금 쓰는 LOT 규칙 목록에 「기본 LOT」
+            page.get_by_role('button', name='기본 규칙 넣기').click()
+            page.get_by_text('규칙 기본 LOT', exact=False).wait_for()
+            page.get_by_role('link', name='기본 LOT').wait_for()
+            check('채번 설정: 기본 규칙 넣기', True)
+        except Exception as e:
+            check('채번 설정: 기본 규칙 넣기', False, str(e)[:80])
 
         manage('shell', '-c', "from core.models import Item, Lot; i=Item.objects.create(code='E2E-R1', name='E2E 양극재', item_type='RAW'); Lot.objects.create(number='RAW-2611-001', item=i)")
         page.goto('/app/todo')

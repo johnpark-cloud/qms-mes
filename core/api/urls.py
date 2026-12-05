@@ -27,6 +27,7 @@ urlpatterns = [
     path('core/numbering/preview/', master.NumberPreviewView.as_view()),
     path('core/numbering/sample/', master.NumberSampleView.as_view()),
     path('core/numbering/blocks/', master.NumberBlocksView.as_view()),
+    path('core/numbering/presets/', master.NumberPresetsView.as_view()),
     path('core/processes/', master.ProcessTableView.as_view()),
     path('core/import/profiles/', master.ImportProfileListView.as_view()),
     path('core/import/', master.ImportView.as_view()),

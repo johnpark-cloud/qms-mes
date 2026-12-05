@@ -71,6 +71,18 @@ export default function NumberingPage() {
     }
   }
 
+  const presets = async () => {
+    setMsg(null)
+    try {
+      const r = await api<{ made: string[] }>('/api/core/numbering/presets/', { method: 'POST' })
+      setMsg({ type: 'success', text: r.made.length ? `넣었습니다: ${r.made.join(', ')}` : '기본 규칙이 이미 모두 있습니다.' })
+      qc.invalidateQueries({ queryKey: ['numbering-options'] })
+      qc.invalidateQueries({ queryKey: ['numbering-blocks'] })
+    } catch (e) {
+      setMsg({ type: 'error', text: e instanceof Error ? e.message : '넣지 못했습니다.' })
+    }
+  }
+
   const codeButton = (g: Group) => {
     const values = [...new Map(g.values.map((v) => [v.code, v])).values()]
     return (
@@ -104,6 +116,8 @@ export default function NumberingPage() {
     <div style={{ maxWidth: 900 }}>
       <h1 className="page-title">채번 설정</h1>
       <p className="muted">번호를 무엇으로 나눌지 블록을 차례로 누르면 규칙이 됩니다. 블록 값(코드값)은 위 탭 「채번 코드값」에서 더합니다.</p>
+      <Alert style={{ marginBottom: 16 }} type="info" title={<>처음이면 <Button size="small" onClick={presets}>기본 규칙 넣기</Button> 를 누르세요.
+        품번 1ZZ001 · 문서 PQ-01 · 양식 PQ-01-01 · LOT R261205001 꼴 규칙과 코드값을 없는 것만 넣습니다.</>} />
 
       <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
         <Segmented value={target} options={TARGETS} onChange={(v) => changeTarget(v as NumberTarget)} />
