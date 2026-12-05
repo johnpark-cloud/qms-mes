@@ -877,6 +877,14 @@ SPECS = {
         order=('sort', 'code'),
         edit=('name', 'sort', 'active', 'note', 'parent', 'manager'),
         create=('code', 'name', 'parent', 'manager', 'sort', 'note')),
+    'core.codegroup': Spec(
+        fields=('name', 'width', 'kind', 'parent', 'item_type', 'sort'),
+        columns=('name', 'width', 'kind', 'parent', 'item_type', 'sort'),
+        search=('name',),
+        side=('relations', 'history'),
+        order=('sort', 'pk'),
+        edit=('name', 'width', 'kind', 'parent', 'item_type', 'sort'),  # 값이 생긴 뒤 모양 잠금은 모델 clean
+        create=('name', 'width', 'kind', 'parent', 'item_type', 'sort')),
     'core.codevalue': Spec(
         fields=('group', 'code', 'name', 'parent', 'item_type', 'sort', 'active'),
         columns=('group', 'code', 'name', 'parent', 'active'),

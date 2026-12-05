@@ -13,7 +13,7 @@ from django.utils.html import format_html, format_html_join
 
 from core.admin import ApprovalAdminMixin, BaseAdmin, ReportLinksMixin
 from core import numbering
-from core.models import CodeValue, Nonconformance, NumberRule
+from core.models import CodeValue, Nonconformance, NumberRule, code_groups
 from core.records import can_edit_locked
 from core.relations import trace_url
 from core.rules import child_editable
@@ -585,7 +585,7 @@ class DocumentAdmin(BaseAdmin):
             return super().get_form(request, obj, change=change, **kwargs)
         rule = self._rule(request)
         tokens = numbering.fields(rule) if rule else []
-        labels, rules = dict(CodeValue.GROUPS), numbering.rulebook()
+        labels, rules = {k: g.name for k, g in code_groups().items()}, numbering.rulebook()
         attrs = {'number_rule': forms.ChoiceField(
             label='번호 규칙', required=False, initial=rule.pk if rule else '',
             choices=[('', '직접 입력'), *NumberRule.objects.filter(target=NumberRule.DOC, active=True).values_list('pk', 'name')],

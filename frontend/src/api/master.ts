@@ -41,7 +41,7 @@ export interface TableData {
   options?: Record<string, Option[]> // fk 칸의 고르는 목록
 }
 
-// core/api/numbering.py item-options 응답. 규칙 기반 자동 품번 등록 창이 쓴다.
+// core/api/master.py numbering/options 응답. 규칙 기반 자동 품번 등록 창이 쓴다.
 export interface NumberOption {
   id?: number
   code: string
@@ -55,11 +55,20 @@ export interface NumberField {
   parent: number | null
   options: NumberOption[]
 }
+// 번호판 칸(core/numbering.py plate): 글자·코드 묶음·다른 번호·날짜·일련번호
+export interface NumberPart {
+  kind: 'text' | 'code' | 'ref' | 'date' | 'serial'
+  text: string
+  label: string
+  width: number | null
+}
 export interface NumberRuleOptions {
   id: number
   name: string
   pattern: string
+  item_type: string
   fields: NumberField[]
+  parts: NumberPart[]
 }
 export interface ItemNumberOptions {
   rules: NumberRuleOptions[]

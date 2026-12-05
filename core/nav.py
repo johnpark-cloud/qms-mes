@@ -14,7 +14,7 @@ APP_PAGES = {'/admin/core/item/': '/app/items', '/admin/core/process/': '/app/pr
              '/admin/qms/controlplan/': '/app/plans', '/admin/qms/customerrule/': '/app/customer-rules',
              '/admin/qms/inspection/': '/app/inspections', '/me/': '/app/me',
              # 옛 서버 화면 → 같은 일을 하는 새 화면 (옛 주소는 새 화면으로 넘어간다)
-             '/todo/': '/app/todo', '/overview/': '/app/overview', '/inspect/': '/app/inspect', '/ledger/': '/app/ledger', '/documents/': '/app/documents', '/import/': '/app/import',
+             '/todo/': '/app/todo', '/overview/': '/app/overview', '/inspect/': '/app/inspect', '/ledger/': '/app/ledger', '/documents/': '/app/documents', '/import/': '/app/import', '/numbering/': '/app/numbering',
              '/trace/': '/app/trace', '/memo/inbox/': '/app/memos', '/nc/new/': '/app/nc-new',
              '/kpi/': '/app/kpi', '/suppliers/': '/app/suppliers', '/audit-pack/': '/app/audit-pack', '/clauses/': '/app/clauses', '/skills/': '/app/skills', '/customers/': '/app/customers', '/inventory/': '/app/inventory', '/flow/': '/app/flow',
              '/memo/new/': '/app/memos', '/admin/core/moduleswitch/': '/app/modules',
@@ -85,7 +85,7 @@ SUB = {'생산실적': '작업지시', '불량 유형별 수량': '작업지시'
        '부적합 등록': '부적합(NCR)', '보류': '부적합(NCR)',
        '체크리스트·증적': '심사 관리', '심사 자료 출력': '심사 관리', '규격·조항': '규격 조항 매트릭스',
        '고객사별 8D 기한': 'VoC(고객 불만)', '공급자 시정조치(SCAR)': '공급자 평가',
-       '채번 코드값': '채번 규칙', '보전 이력': '설비·예방보전', '비가동': '설비·예방보전',
+       '채번 규칙': '채번 설정', '채번 코드 묶음': '채번 설정', '채번 코드값': '채번 설정', '보전 이력': '설비·예방보전', '비가동': '설비·예방보전',
        '문서 관리': '문서 체계', '양식': '문서 체계', '문서 배포': '문서 체계', '기록 보존 기간': '문서 체계',
        '수주 품목': '수주', '발주 품목': '발주', '재고 조정': '재고 현황', '교육 이력': '역량 매트릭스', '역량 평가': '역량 매트릭스', '고객 만족도': '고객 평가', '품질비용(COPQ)': '품질 KPI',
        '설계변경(ECO)': '변경점 관리(4M)', 'LPA(계층 감사)': '심사 관리',
@@ -160,7 +160,9 @@ NAV = [
                   ('엑셀 보고서 양식', 'admin:qms_exceltemplate_changelist', 'qms.view_exceltemplate')]),
     ('기준정보 및 시스템 관리', [('품목·BOM·라우팅', 'admin:core_item_changelist', 'core.view_item'),
                        ('공정', 'admin:core_process_changelist', 'core.view_process'),
+                       ('채번 설정', 'numbering', 'core.view_numberrule'),  # 블록으로 규칙 만들기(/app/numbering)
                        ('채번 규칙', 'admin:core_numberrule_changelist', 'core.view_numberrule'),
+                       ('채번 코드 묶음', 'admin:core_codegroup_changelist', 'core.view_codegroup'),
                        ('채번 코드값', 'admin:core_codevalue_changelist', 'core.view_codevalue'),
                        ('엑셀 일괄 등록', 'import', 'core.view_importprofile'),
                        ('부서', 'admin:core_department_changelist', 'core.view_department'),

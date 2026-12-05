@@ -108,9 +108,10 @@ def _po_line(text, values):
 
 def _code_parent(text, values):
     """상위 코드. 같은 코드가 다른 상위 아래에 또 있으면 '1/2'처럼 위에서부터 '/'로 이어 적는다."""
-    from .models import CodeValue
-    group = CodeValue.PARENT_GROUP.get(values.get('group'))
-    if group is None:
+    from .models import CodeValue, code_groups
+    g = code_groups().get(values.get('group'))
+    group = g and g.parent_id
+    if not group:
         raise ValidationError('이 묶음은 상위 코드를 두지 않습니다.')
     *above, code = [p.strip() for p in text.split('/')]
     hits = CodeValue.objects.filter(group=group, code=code)
@@ -118,9 +119,9 @@ def _code_parent(text, values):
         hits = hits.filter(**{'parent__' * depth + 'code': p})
     hits = list(hits.values_list('pk', flat=True)[:2])
     if not hits:
-        raise ValidationError(f"{dict(CodeValue.GROUPS)[group]} 코드 '{text}'이(가) 없습니다.")
+        raise ValidationError(f"{g.parent.name} 코드 '{text}'이(가) 없습니다.")
     if len(hits) > 1:
-        raise ValidationError(f"{dict(CodeValue.GROUPS)[group]} 코드 '{text}'이(가) 두 건 이상입니다. "
+        raise ValidationError(f"{g.parent.name} 코드 '{text}'이(가) 두 건 이상입니다. "
                               f"상위 코드까지 '1/{code}'처럼 '/'로 이어 적으세요.")
     return hits[0]
 
@@ -148,7 +149,16 @@ def _clause(text, values):
     return hit
 
 
-RESOLVE = {('core.workresult', 'step'): _routing_step, ('core.codevalue', 'parent'): _code_parent,
+def _group_parent(text, values):
+    """상위 묶음: 묶음 이름으로 적는다. 외래키가 키(key)를 가리키므로 키를 돌려준다."""
+    from .models import CodeGroup
+    key = CodeGroup.objects.filter(name=text).values_list('key', flat=True).first()
+    if key is None:
+        raise ValidationError(f"코드 묶음 '{text}'이(가) 없습니다.")
+    return key
+
+
+RESOLVE = {('core.workresult', 'step'): _routing_step, ('core.codegroup', 'parent'): _group_parent, ('core.codevalue', 'parent'): _code_parent,
            ('qms.msastudy', 'characteristic'): _characteristic, ('qms.clausedocument', 'clause'): _clause,
            ('qms.audititem', 'clause_ref'): _clause, ('qms.auditfinding', 'clause_ref'): _clause,
            ('core.workorder', 'so_line'): _so_line, ('core.shipment', 'so_line'): _so_line, ('core.lot', 'po_line'): _po_line}

@@ -33,6 +33,7 @@ urlpatterns = [
     path('nc/new/', core_views.go('/app/nc-new'), name='nc_quick'),
     path('nc/<int:pk>/mail/', core_views.go(lambda pk: f'/app/nc-mail/{pk}'), name='nc_mail'),
     path('import/', core_views.go('/app/import'), name='import'),
+    path('numbering/', core_views.go('/app/numbering'), name='numbering'),
     path('approve/<str:app_label>/<str:model_name>/<int:pk>/', core_views.go(core_views.record_page), name='approve'),
     path('request/<str:kind>/<str:app_label>/<str:model_name>/<int:pk>/', core_views.go(core_views.record_page), name='edit_request'),
     path('request/<int:pk>/decide/', core_views.go(lambda pk: f'/app/requests/{pk}'), name='edit_request_decide'),

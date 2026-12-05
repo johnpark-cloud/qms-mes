@@ -973,7 +973,7 @@ class RecordsMesMasterApiTest(TestCase):
     def test_links_open_new_record_screen(self):
         from django.apps import apps
         for label in ('core.workorder', 'core.workresult', 'core.shipment', 'core.partner', 'core.department',
-                      'core.codevalue', 'core.numberrule', 'core.fielddef', 'qms.exceltemplate', 'core.importprofile',
+                      'core.codegroup', 'core.codevalue', 'core.numberrule', 'core.fielddef', 'qms.exceltemplate', 'core.importprofile',
                       'core.project'):
             obj = apps.get_model(label).objects.first()
             self.assertEqual(record_url(obj), f'/app/r/{label.replace(".", "/")}/{obj.pk}')

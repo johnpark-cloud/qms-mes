@@ -128,6 +128,20 @@ try:
         check('다크 모드 배경색이 라이트와 다름', light != dark, f'{light} / {dark}')
         page.emulate_media(color_scheme='light')
 
+        try:  # 채번 설정: 블록(코드 묶음·날짜) → 번호판 예시 → 저장
+            page.goto('/app/numbering')
+            page.get_by_role('button', name=re.compile('^부서')).click()
+            page.get_by_role('button', name='넣기').click()
+            page.get_by_role('button', name='날짜').click()
+            page.locator('[data-testid=number-plate]').first.wait_for()
+            example = page.locator('.number-next b').first.inner_text()
+            page.get_by_label('규칙 이름').fill('E2E LOT')
+            page.get_by_role('button', name='규칙 저장').click()
+            page.get_by_text('규칙 "E2E LOT"을 만들었습니다', exact=False).wait_for()
+            check('채번 설정: 블록으로 규칙 만들기', re.fullmatch(r'[A-Z]\d{6}001', example) is not None, example)
+        except Exception as e:
+            check('채번 설정: 블록으로 규칙 만들기', False, str(e)[:80])
+
         manage('shell', '-c', "from core.models import Item, Lot; i=Item.objects.create(code='E2E-R1', name='E2E 양극재', item_type='RAW'); Lot.objects.create(number='RAW-2611-001', item=i)")
         page.goto('/app/todo')
         page.get_by_role('button', name='명령창 열기').wait_for()  # 화면이 뜬 뒤에 단축키를 누른다

@@ -280,6 +280,72 @@ class ItemApiTest(TestCase):
 
 
 
+class NumberingApiTest(TestCase):
+    """대상별 번호 고르기(드롭다운)·미리보기, 규칙 만들기 시험 번호."""
+
+    def setUp(self):
+        self.client = APIClient()
+        self.client.force_login(User.objects.create_superuser('boss', password='x'))
+
+    def options(self, target):
+        r = self.client.get(f'/api/core/numbering/options/?target={target}')
+        self.assertEqual(r.status_code, 200, r.content)
+        return {x['name']: x for x in r.json()['rules']}
+
+    def test_options_by_target(self):
+        self.assertIn('관리표준', self.options('DOC'))
+        self.assertNotIn('관리표준', self.options('ITEM'))
+        doc = self.options('DOC')['관리표준']
+        self.assertEqual([f['label'] for f in doc['fields']], ['관리표준 문서구분', '부서'])
+        # 번호판(자리별 칸): 글자·코드·일련
+        self.assertEqual([(p['kind'], p['width']) for p in doc['parts']][-1], ('serial', 2))
+        self.assertEqual(self.client.get('/api/core/numbering/options/?target=X').status_code, 400)
+
+    def test_lot_options_and_preview(self):
+        rule = NumberRule.objects.create(name='분류 LOT', target='LOT', item_type='RAW', pattern='{품목분류}{날짜}{일련3}')
+        got = self.options('LOT')['분류 LOT']
+        self.assertEqual(got['item_type'], 'RAW')
+        self.assertEqual([p['kind'] for p in got['parts']], ['code', 'date', 'serial'])
+        r = self.client.get(f'/api/core/numbering/preview/?target=LOT&rule={rule.pk}&v=3')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertTrue(r.json()['number'].startswith('3') and r.json()['number'].endswith('001'))
+        # 다른 대상 규칙 번호로는 미리보기 안 됨
+        self.assertEqual(self.client.get(f'/api/core/numbering/preview/?target=ITEM&rule={rule.pk}&v=3').status_code, 400)
+
+    def test_perm_by_target(self):
+        u = User.objects.create_user('lotman', password='x', is_staff=True)
+        grant(u, 'add_lot')
+        self.client.force_login(u)
+        self.assertEqual(self.client.get('/api/core/numbering/options/?target=LOT').status_code, 200)
+        self.assertEqual(self.client.get('/api/core/numbering/options/?target=DOC').status_code, 403)
+        self.assertEqual(self.client.get('/api/core/numbering/options/?target=ITEM').status_code, 403)
+
+    def test_sample_for_new_pattern(self):
+        url = '/api/core/numbering/sample/'
+        r = self.client.get(url, {'target': 'ITEM', 'pattern': '{품목분류}{고객사}{일련3}'})
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertRegex(r.json()['number'], r'^[0-9][A-Z]{2}001$')
+        self.assertTrue(r.json()['parts'])
+        self.assertEqual([c['kind'] for c in r.json()['plate']], ['code', 'code', 'serial'])
+        r = self.client.get(url, {'target': 'ITEM', 'pattern': '{없는묶음}{일련3}'})
+        self.assertEqual(r.status_code, 400)
+        r = self.client.get(url, {'target': 'ITEM', 'pattern': '{날짜}{일련3}'})
+        self.assertEqual(r.status_code, 400)
+        u = User.objects.create_user('nope', password='x', is_staff=True)
+        self.client.force_login(u)
+        self.assertEqual(self.client.get(url, {'target': 'ITEM', 'pattern': 'A{일련3}'}).status_code, 403)
+
+    def test_blocks_for_builder(self):
+        r = self.client.get('/api/core/numbering/blocks/')
+        self.assertEqual(r.status_code, 200, r.content)
+        groups = {g['name']: g for g in r.json()['groups']}
+        self.assertEqual(groups['부서']['width'], 1)
+        self.assertTrue(groups['부서']['values'])
+        self.assertIn(('관리표준', 'DOC'), [(x['name'], x['target']) for x in r.json()['rules']])
+        self.client.force_login(User.objects.create_user('nope', password='x', is_staff=True))
+        self.assertEqual(self.client.get('/api/core/numbering/blocks/').status_code, 403)
+
+
 class ProcessApiTest(TestCase):
     URL = '/api/core/processes/'
 

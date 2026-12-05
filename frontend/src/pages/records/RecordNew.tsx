@@ -3,6 +3,8 @@ import { Alert, Button, Form, Result, Spin } from 'antd'
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ApiError, api } from '../../api/client'
+import NumberPicker from '../../components/NumberPicker'
+import type { NumberTarget } from '../../components/NumberPicker'
 import RecordPage from '../../components/RecordPage'
 import { CheckGroup, Editor, groupProps } from './RecordView'
 import type { Edit, Group } from './RecordView'
@@ -63,6 +65,9 @@ function useCertificatePdf(label: string, form: FormInstance, keys: string[]) {
   return note
 }
 
+// 채번 규칙으로 번호를 고르는 기록: 라벨 → [대상, 번호 칸] (core/numbering.py _table)
+const NUMBERED: Record<string, [NumberTarget, string]> = { 'qms.document': ['DOC', 'number'], 'qms.documentform': ['FORM', 'code'] }
+
 // core/api/records.py RecordNewView 응답
 export interface NewForm { title: string; list_url: string; fields: Edit[]; groups: Group[] }
 
@@ -109,6 +114,12 @@ export default function RecordNew() {
     <Form form={form} initialValues={Object.fromEntries(shown.map((e) => [e.key, e.value]))}>
       {err && <Alert type="error" title={err} showIcon style={{ marginBottom: 16 }} />}
       {pdfNote && <Alert type={pdfNote.ok ? 'success' : 'warning'} title={pdfNote.text} showIcon style={{ marginBottom: 16 }} />}
+      {NUMBERED[label] && shown.some((e) => e.key === NUMBERED[label][1]) && (
+        <div className="number-box">
+          <div className="number-box-title">번호 고르기 — 칸마다 코드값을 고르면 번호 칸이 채워집니다</div>
+          <NumberPicker target={NUMBERED[label][0]} onChange={(p) => p && form.setFieldValue(NUMBERED[label][1], p.number)} />
+        </div>
+      )}
       <RecordPage
         title={`새 ${d.title}`}
         actions={

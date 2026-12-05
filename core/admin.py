@@ -12,7 +12,7 @@ from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 from simple_history.admin import SimpleHistoryAdmin
 
-from .models import (Attachment, BomLine, CodeValue, DefectEntry, Department, Downtime, EngineeringChange, Equipment, FieldDef, Hold, ImportProfile, Item, Lot, LotLink, Nonconformance,
+from .models import (Attachment, BomLine, CodeGroup, CodeValue, DefectEntry, Department, Downtime, EngineeringChange, Equipment, FieldDef, Hold, ImportProfile, Item, Lot, LotLink, Nonconformance,
                      ModuleSwitch, NonconformancePhoto, NumberRule, Partner, PartnerCertificate, PmRecord, Process, Project, RevisionLog, RoutingStep,
                      PurchaseOrder, PurchaseOrderLine, SalesOrder, SalesOrderLine, Shipment, StockAdjustment, WorkOrder, WorkResult)
 from .records import blockers, can_edit_locked, delete_record, is_locked
@@ -242,6 +242,11 @@ class ItemAdmin(BaseAdmin):
     inlines = [BomInline, RoutingInline]
 
 
+@admin.register(CodeGroup)
+class CodeGroupAdmin(BaseAdmin):
+    list_display = ['sort', 'name', 'width', 'kind', 'parent', 'item_type']
+
+
 @admin.register(CodeValue)
 class CodeValueAdmin(BaseAdmin):
     list_display = ['group', 'code', 'name', 'parent', 'item_type', 'active', 'sort']
@@ -262,7 +267,7 @@ class NumberRuleAdmin(BaseAdmin):
         form = super().get_form(request, obj, **kwargs)
         if 'pattern' in form.base_fields:
             form.base_fields['pattern'].help_text = (
-                '예: KEN-{관리표준 문서구분}{부서}-{일련2}. 코드 {묶음}, 허용 값 {묶음:A,B}, 기존 번호 {품번:규칙}/{문서:규칙}, '
+                '예: {관리표준 문서구분}{부서}-{일련2}. 코드 {묶음}, 허용 값 {묶음:A,B}, 기존 번호 {품번:규칙}/{문서:규칙}, '
                 '뒤 N자리 {품번:규칙:뒤N}, 일련번호 {일련N}(맨 끝 1개).')
         return form
 

@@ -4,11 +4,11 @@ from django.test import TestCase
 from django.utils import timezone
 
 from core.admin import CodeValueAdmin, NumberRuleAdmin
-from core.models import CodeValue, Item, Lot, NumberRule
+from core.models import CodeGroup, CodeValue, Item, Lot, NumberRule
 from core.numbering import (NumberingError, candidates, check_rule, default_item_type, describe, describe_text,
                             fields, next_lot_number, next_number, next_revision, next_serial, parse_pattern, rulebook)
 from qms.apps import ensure_roles
-from qms.models import Document
+from qms.models import Document, DocumentForm
 
 
 def cv(**kw):
@@ -305,10 +305,9 @@ class LotRuleTest(TestCase):
         NumberRule.objects.filter(name='원자재 LOT').update(active=False)
         self.assertEqual(next_lot_number(Item.RAW), f'P-{self.today}-001')
 
-    def test_lot_rules_only_text_date_serial(self):
-        code = CodeValue.GROUPS[0][1]
+    def test_lot_rules_tokens(self):
         with self.assertRaises(NumberingError):
-            check_rule('x', NumberRule.LOT, f'{{{code}}}{{일련3}}')
+            check_rule('x', NumberRule.LOT, '{품번:없음}{일련3}')  # LOT은 다른 번호를 참조하지 않는다
         with self.assertRaises(NumberingError):
             check_rule('y', NumberRule.ITEM, 'A{날짜}{일련3}')
         with self.assertRaises(NumberingError):
@@ -317,6 +316,63 @@ class LotRuleTest(TestCase):
             NumberRule(name='w', target=NumberRule.ITEM, pattern='A{일련3}', item_type=Item.RAW).full_clean()
         self.assertIn('item_type', cm.exception.message_dict)
 
+    def test_lot_code_token_picks_value_by_item_type(self):
+        self.rule('분류 LOT', '{품목분류}{날짜}{일련3}')
+        self.assertEqual(next_lot_number(Item.RAW), f'3{self.today}001')  # 원자재 품목분류 = 3
+        self.assertEqual(next_lot_number(Item.RAW, ['1']), f'1{self.today}001')
+
     def test_describe_date(self):
         self.rule('원자재 LOT', 'R-{날짜}-{일련3}', Item.RAW)
         self.assertEqual(describe_text('R-261205-003', NumberRule.LOT), '261205 날짜 · 003 일련번호')
+
+
+class CodeGroupTest(TestCase):
+    """코드 묶음은 화면에서 만든다: 이름·자릿수·글자 종류를 정하면 규칙에 {이름}으로 쓴다."""
+
+    def setUp(self):
+        self.g = CodeGroup(name='생산라인', width=2, kind=CodeGroup.DIGIT)
+        self.g.full_clean()
+        self.g.save()
+
+    def test_new_group_in_rule(self):
+        CodeValue.objects.create(group=self.g.key, code='01', name='1라인')
+        rule = NumberRule.objects.create(name='라인 품번', target=NumberRule.ITEM, pattern='{생산라인}{일련3}')
+        check_rule('라인 품번 2', NumberRule.ITEM, '{생산라인}-{일련3}')
+        self.assertEqual(next_number(rule, ['01']), '01001')
+
+    def test_format_follows_group(self):
+        with self.assertRaises(ValidationError) as cm:
+            CodeValue(group=self.g.key, code='1', name='x').full_clean()
+        self.assertIn('code', cm.exception.message_dict)
+        g3 = CodeGroup.objects.create(name='공급처', width=3, kind=CodeGroup.ALNUM)
+        CodeValue(group=g3.key, code='A1B', name='x').full_clean()
+        with self.assertRaises(ValidationError):
+            CodeValue(group='없는묶음', code='1', name='x').full_clean()
+
+    def test_reserved_or_bad_names(self):
+        for name in ('날짜', '품번', '문서', '양식', '일련3', 'a:b', 'a,b', '{a}'):
+            with self.assertRaises(ValidationError, msg=name):
+                CodeGroup(name=name, width=1, kind=CodeGroup.DIGIT).full_clean()
+
+    def test_shape_locked_once_used(self):
+        CodeValue.objects.create(group=self.g.key, code='01', name='1라인')
+        self.g.width = 3
+        with self.assertRaises(ValidationError):
+            self.g.full_clean()
+        self.g.refresh_from_db()
+        self.g.sort = 5
+        self.g.full_clean()  # 모양이 아닌 값은 바꿀 수 있다
+
+
+class FormRuleTest(TestCase):
+    """양식 번호는 결재서(문서) 번호 뒤에 일련번호를 붙인다."""
+
+    def test_form_number_follows_document(self):
+        NumberRule.objects.create(name='시험 문서', target=NumberRule.DOC, pattern='PQ-{일련2}')
+        form = NumberRule(name='시험 양식', target=NumberRule.FORM, pattern='{문서:시험 문서}-{일련2}')
+        form.full_clean()
+        form.save()
+        doc = Document.objects.create(number='PQ-07', title='수입검사 절차')
+        self.assertEqual(next_number(form, ['PQ-07']), 'PQ-07-01')
+        DocumentForm.objects.create(document=doc, code='PQ-07-01', name='수입검사 의뢰서', direction='IN')
+        self.assertEqual(next_number(form, ['PQ-07']), 'PQ-07-02')

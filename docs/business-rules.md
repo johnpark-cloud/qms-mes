@@ -215,8 +215,10 @@
 | `{일련N}` | N자리 일련번호. 정확히 1개, 맨 끝 | `{일련3}` → `001` |
 | `{날짜}` | 오늘 날짜 YYMMDD. LOT 규칙에만 | `R-{날짜}-{일련3}` → `R-261205-001` |
 
+- **코드 묶음(`core.CodeGroup`):** 묶음은 화면에서 추가한다. 이름·자릿수(1~3)·글자 종류(숫자, 영문 대문자, 영문 대문자·숫자)·상위 묶음·「품목 구분 연결」을 정한다. 이름에 `날짜`·`품번`·`문서`·`양식`·`일련N`이나 `{ } : ,`는 쓸 수 없다. 코드값이 하나라도 있으면 이름·자릿수·종류·상위 묶음을 바꿀 수 없고, 규칙 틀이 이름을 쓰고 있으면 이름을 바꿀 수 없다(옛 번호 풀이가 깨지지 않게). 코드값은 묶음의 자릿수·종류에 맞아야 저장된다(`CodeGroup.clean`, `CodeValue.clean`). 기본 묶음 10개(품목분류·산업분류·고객사·자재분류·자재 대/중/소분류·관리표준 문서구분·부서·설계자료분류)는 마이그레이션 `0036`이 없을 때만 넣는다.
+- **양식 번호(대상 양식):** 대상 「양식」 규칙은 `qms.DocumentForm.code`에 번호를 매긴다. 보통 `{문서:문서 규칙}-{일련2}`처럼 결재서 번호 뒤에 일련번호를 붙이고, 일련번호는 같은 앞 글자의 양식 코드 최댓값 + 1이다.
 - 부모가 있는 묶음(자재 대·중·소분류)은 바로 앞 코드 토큰의 값의 자식에서 고른다. 바로 앞 코드 토큰이 부모 묶음이 아니면 규칙을 저장할 수 없다.
-- LOT 규칙(대상 LOT)은 글자·`{날짜}`·`{일련N}`만 쓴다. 「품목 구분」(원자재·반제품·완제품 등)을 정하면 그 구분 품목의 LOT에만 쓰고, 비우면 모든 품목에 쓴다. 구분이 맞는 규칙이 먼저, 그다음 구분 없는 규칙을 순서(sort)대로 고른다. 쓸 규칙이 없으면 기본 `L-YYMMDD-001`이다. 자동 번호는 LOT 번호를 비워 저장할 때(LOT 간편 등록, 검사 입력의 입고 등록)만 매기고, 직접 적은 번호는 그대로 둔다(`core/numbering.py` `next_lot_number`).
+- LOT 규칙(대상 LOT)은 글자·코드 묶음·`{날짜}`·`{일련N}`만 쓰고 다른 번호(`{품번:…}` 등)는 참조할 수 없다. 코드 묶음 값은 자동 번호일 때 그 묶음에서 LOT 품목의 구분과 같은 「품목 구분」 코드값을, 없으면 순서가 가장 앞인 활성 코드값을 고른다(`core/numbering.py` `auto_values`). 「품목 구분」(원자재·반제품·완제품 등)을 정하면 그 구분 품목의 LOT에만 쓰고, 비우면 모든 품목에 쓴다. 구분이 맞는 규칙이 먼저, 그다음 구분 없는 규칙을 순서(sort)대로 고른다. 쓸 규칙이 없으면 기본 `L-YYMMDD-001`이다. 자동 번호는 LOT 번호를 비워 저장할 때(LOT 간편 등록, 검사 입력의 입고 등록)만 매기고, 직접 적은 번호는 그대로 둔다(`core/numbering.py` `next_lot_number`).
 - LOT 번호는 늘 우리 번호다. 공급사가 붙인 번호는 「공급자 LOT」(`Lot.supplier_lot`)에 따로 적는다. 검색·LOT 스캔(검사 입력·부적합 간편 등록·추적)은 우리 번호가 먼저, 없으면 공급자 LOT이 정확히 한 LOT에만 있을 때 그 LOT을 찾는다(`Lot.find`). 여러 LOT에 같은 공급자 LOT이 있으면 찾지 않는다.
 - 저장 때 검사: 묶음·규칙 이름이 있는지, 허용 값이 코드표에 있는지, 참조 대상(품번/문서)이 참조 규칙의 대상과 맞는지, 자기 참조·순환이 없는지, `뒤N`이 경계에 맞는지, 일련 토큰이 맨 끝에 1개인지(`core/numbering.py` `check_rule`).
 
@@ -251,4 +253,6 @@
 - **문서 참조 규칙의 권한:** `qms.view_document` 권한이 없는 사용자에게는 `{문서:…}` 토큰이 있는 품번 규칙을 숨긴다. 규칙 목록(`/api/core/numbering/item-options/`)에서 빠지고, 미리보기(`item-preview/`)와 자동 번호 저장(`POST /api/core/items/`의 `auto`)은 "채번 규칙을 찾을 수 없습니다."(400)로 거부한다. 문서번호·제목과 문서 존재 여부 노출을 막기 위해서다(`core/api/master.py` `_hides_docs`).
 - **개정 자동 채움:** 문서 개정의 `개정`을 비우면 그 문서의 기존 개정값 중 숫자만인 값(앞의 `Rev.`, `Rev`는 떼고 비교)의 최댓값 + 1로 채운다. `A` 같은 문자 개정은 무시하고, 숫자 개정이 없으면 0이다(`core/numbering.py` `next_revision`).
 
-코드 위치: `core/numbering.py`, `core/models.py`(`CodeValue`·`NumberRule`), `core/api/master.py`(`ItemOptionsView`·`ItemPreviewView`), `qms/admin.py`(`DocumentAdmin.get_form`), `qms/models.py`(`DocumentRevision`).
+- **고르기·만들기 화면:** 번호 고르기(`/api/core/numbering/options/?target=`·`preview/`)는 대상별 등록 권한(품번 `core.add_item`, 문서 `qms.add_document`, 양식 `qms.add_documentform`, LOT `core.add_lot`)을 서버에서 검사하고, 미리보기 번호는 저장할 때 서버가 다시 계산해 겹침을 막는다. 채번 설정 화면(`/app/numbering`)의 블록 목록(`blocks/`)과 시험 번호(`sample/`)는 `core.add_numberrule` 권한이 있어야 하고, 저장은 기록 API(`POST /api/records/core.numberrule/`)로 해서 모델 검사(`NumberRule.clean`)를 그대로 거친다.
+
+코드 위치: `core/numbering.py`, `core/models.py`(`CodeValue`·`NumberRule`), `core/api/master.py`(`NumberOptionsView`·`NumberPreviewView`·`NumberSampleView`·`NumberBlocksView`, 품번 전용 `ItemOptionsView`·`ItemPreviewView`), `qms/admin.py`(`DocumentAdmin.get_form`), `qms/models.py`(`DocumentRevision`).

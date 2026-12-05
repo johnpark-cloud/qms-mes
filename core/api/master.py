@@ -14,9 +14,9 @@ from core.export import XLSX, export_table
 from core.importer import (guide, headers, preview_import, run_import, standard_profile, target_of, targets, template_csv,
                            template_xlsx)
 from core.modules import active, module_of_model
-from core.models import CodeValue, ImportLog, ImportProfile, Item, NumberRule, Process, Project
+from core.models import CodeValue, ImportLog, code_groups, ImportProfile, Item, NumberRule, Process, Project
 from core.numbering import (NumberingError, candidates, codebook, default_item_type, describe_text, fields,
-                            next_number, parse_pattern, rulebook, _table)
+                            next_number, parse_pattern, plate, rulebook, sample, _table)
 from core.grid import table_version
 from core.rules import Stale, item_version, save_item, save_table
 
@@ -166,17 +166,32 @@ def _ref_ok(rule, rules):
         return False
 
 
-class ItemOptionsView(APIView):
+# 대상별 번호를 고를 권한: 그 대상 기록을 만들 수 있어야 한다
+NUMBER_PERMS = {NumberRule.ITEM: 'core.add_item', NumberRule.DOC: 'qms.add_document',
+                NumberRule.FORM: 'qms.add_documentform', NumberRule.LOT: 'core.add_lot'}
+
+
+def _target(request, default=None):
+    target = request.query_params.get('target', default)
+    if target not in NUMBER_PERMS:
+        raise ValidationError('번호 대상(target)은 ITEM·DOC·FORM·LOT 중 하나입니다.')
+    require_perm(request.user, NUMBER_PERMS[target])
+    return target
+
+
+class NumberOptionsView(APIView):
+    """대상(?target=)의 사용 규칙과 칸별 드롭다운 선택지, 번호판(자리별 칸)."""
     schema = None
+    default = None
 
     def get(self, request):
-        require_perm(request.user, 'core.add_item')
-        rules, groups = rulebook(), dict(CodeValue.GROUPS)
+        target = _target(request, self.default)
+        rules, groups = rulebook(), code_groups()
         codes = {}
         for c in CodeValue.objects.filter(active=True).order_by('sort', 'code'):
             codes.setdefault(c.group, []).append(c)
         out, names = [], {}  # names: 대상 -> {번호: 이름}, 표마다 한 번만 읽는다
-        for rule in NumberRule.objects.filter(target=NumberRule.ITEM, active=True).order_by('sort', 'pk'):
+        for rule in NumberRule.objects.filter(target=target, active=True).order_by('sort', 'pk'):
             if not _ref_ok(rule, rules):
                 continue
             if _hides_docs(rule, request.user):
@@ -187,26 +202,30 @@ class ItemOptionsView(APIView):
                     nums = candidates(t, rules)
                     if t.target not in names:
                         model, field = _table(t.target)
-                        names[t.target] = dict(model.objects.values_list(field, 'name' if model is Item else 'title'))
+                        names[t.target] = dict(model.objects.values_list(
+                            field, 'name' if model is Item or model._meta.model_name == 'documentform' else 'title'))
                     fs.append({'kind': 'ref', 'label': t.rule, 'parent': None,
                                'options': [{'code': n, 'name': names[t.target].get(n, '')} for n in nums]})
                     continue
                 opts = [{'id': c.pk, 'code': c.code, 'name': c.name, 'item_type': c.item_type, 'parent_id': c.parent_id}
                         for c in codes.get(t.group, []) if not t.allowed or c.code in t.allowed]
-                fs.append({'kind': 'code', 'label': groups[t.group],
-                           'parent': prev if CodeValue.PARENT_GROUP.get(t.group) else None, 'options': opts})
+                fs.append({'kind': 'code', 'label': groups[t.group].name,
+                           'parent': prev if groups[t.group].parent_id else None, 'options': opts})
                 prev = len(fs) - 1
-            out.append({'id': rule.pk, 'name': rule.name, 'pattern': rule.pattern, 'fields': fs})
+            out.append({'id': rule.pk, 'name': rule.name, 'pattern': rule.pattern, 'item_type': rule.item_type,
+                        'fields': fs, 'parts': plate(rule)})
         return Response({'rules': out})
 
 
-class ItemPreviewView(APIView):
+class NumberPreviewView(APIView):
+    """고른 값(?v=…)으로 다음 번호. 저장 때 서버가 다시 계산하거나, 겹치면 저장이 거부된다."""
     schema = None
+    default = None
 
     def get(self, request):
-        require_perm(request.user, 'core.add_item')
+        target = _target(request, self.default)
         rid = request.query_params.get('rule', '')
-        rule = NumberRule.objects.filter(pk=rid, target=NumberRule.ITEM).first() if rid.isdecimal() else None
+        rule = NumberRule.objects.filter(pk=rid, target=target).first() if rid.isdecimal() else None
         if rule is None or _hides_docs(rule, request.user):
             return _bad('번호 규칙을 찾을 수 없습니다.')
         values = request.query_params.getlist('v')
@@ -214,6 +233,45 @@ class ItemPreviewView(APIView):
             return Response({'number': next_number(rule, values), 'item_type': default_item_type(rule, values)})
         except NumberingError as e:
             return _bad(str(e))
+
+
+class ItemOptionsView(NumberOptionsView):
+    default = NumberRule.ITEM
+
+
+class ItemPreviewView(NumberPreviewView):
+    default = NumberRule.ITEM
+
+
+class NumberSampleView(APIView):
+    """규칙 만들기: 저장 전 틀(?target=&pattern=)을 검사하고 시험 번호를 보여 준다."""
+    schema = None
+
+    def get(self, request):
+        require_perm(request.user, 'core.add_numberrule')
+        target = request.query_params.get('target', '')
+        if target not in NUMBER_PERMS:
+            return _bad('번호 대상을 고르세요.')
+        try:
+            number, parts, cells = sample(target, request.query_params.get('pattern', ''))
+        except NumberingError as e:
+            return _bad(str(e))
+        return Response({'number': number, 'parts': [{'code': c, 'name': n} for c, n in parts], 'plate': cells})
+
+
+class NumberBlocksView(APIView):
+    """규칙 만들기 블록: 코드 묶음(자릿수·코드값)과 다른 번호로 끼울 수 있는 규칙."""
+    schema = None
+
+    def get(self, request):
+        require_perm(request.user, 'core.add_numberrule')
+        values = {}
+        for c in CodeValue.objects.filter(active=True).order_by('sort', 'code'):
+            values.setdefault(c.group, []).append({'code': c.code, 'name': c.name})
+        groups = [{'name': g.name, 'width': g.width, 'has_parent': bool(g.parent_id), 'values': values.get(key, [])}
+                  for key, g in code_groups().items()]
+        rules = [{'name': r.name, 'target': r.target} for r in NumberRule.objects.filter(active=True).order_by('target', 'sort')]
+        return Response({'groups': groups, 'rules': rules})
 
 
 class ProjectOptionsView(APIView):

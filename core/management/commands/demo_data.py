@@ -121,6 +121,7 @@ class Command(BaseCommand):
         # 채번 규칙·코드값: 이 명령이 만든 것만 EX 머리글로 (본 규칙은 건드리지 않는다)
         # LOT 예시는 사용 중지로 둔다(켜면 실제 원자재 LOT 번호가 바뀐다)
         for name, target, pattern, kw in (('EX-품번', 'ITEM', 'EX-{일련3}', {}), ('EX-문서', 'DOC', 'EX-DOC-{일련4}', {}),
+                                          ('EX-양식', 'FORM', '{문서:EX-문서}-{일련2}', {}),
                                           ('EX-원자재 LOT', 'LOT', 'EX-R-{날짜}-{일련3}', {'item_type': 'RAW', 'active': False})):
             if not NumberRule.objects.filter(name=name).exists():
                 r = NumberRule(name=name, target=target, pattern=pattern, sort=900, **kw)

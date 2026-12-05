@@ -6,11 +6,10 @@ from django.apps import apps
 
 from django.utils import timezone
 
-from .models import CodeValue, Item, Lot, NumberRule, _daily_number
+from .models import CodeValue, Item, Lot, NumberRule, _daily_number, code_groups
 
-_LABELS = {label: key for key, label in CodeValue.GROUPS}
 _TAIL = re.compile(r'뒤([0-9]+)')
-_TARGETS = {'품번': NumberRule.ITEM, '문서': NumberRule.DOC}
+_TARGETS = {'품번': NumberRule.ITEM, '문서': NumberRule.DOC, '양식': NumberRule.FORM}
 
 
 class NumberingError(ValueError):
@@ -29,8 +28,8 @@ class Token:
     width: int = 0
 
 
-def _code_width(group):
-    return 2 if '{2}' in CodeValue.FORMATS[group] else 1
+def _group(key):
+    return code_groups()[key]
 
 
 def _parse_brace(inner):
@@ -54,15 +53,16 @@ def _parse_brace(inner):
                 raise NumberingError(f'{{{inner}}}: 뒤 N자리는 뒤N(N은 1 이상 숫자) 꼴이어야 합니다.')
             tail = int(m.group(1))
         return Token('ref', target=_TARGETS[head], rule=parts[1], tail=tail)
-    if head not in _LABELS:
+    labels = {g.name: k for k, g in code_groups().items()}
+    if head not in labels:
         raise NumberingError(f'{{{inner}}}: 알 수 없는 코드 묶음 "{head}"입니다.')
     if len(parts) > 2:
         raise NumberingError(f'{{{inner}}}: 콜론은 한 번만 쓸 수 있습니다.')
     allowed = tuple(v for v in parts[1].split(',')) if len(parts) == 2 else ()
     if any(_TAIL.fullmatch(v) for v in allowed):
         raise NumberingError(f'{{{inner}}}: 뒤N은 {{품번:규칙}}·{{문서:규칙}}에만 쓸 수 있습니다.')
-    group = _LABELS[head]
-    return Token('code', group=group, allowed=allowed, width=_code_width(group))
+    group = labels[head]
+    return Token('code', group=group, allowed=allowed, width=_group(group).width)
 
 
 def parse_pattern(pattern):
@@ -126,21 +126,21 @@ def check_rule(name, target, pattern, rules=None):
     rules = {**(rulebook() if rules is None else rules), name: NumberRule(name=name, target=target, pattern=pattern)}
     tokens = parse_pattern(pattern)
     kinds = {t.kind for t in tokens}
-    if target == NumberRule.LOT and kinds - {'text', 'date', 'serial'}:
-        raise NumberingError('LOT 규칙에는 글자, {날짜}, {일련N}만 쓸 수 있습니다.')
+    if target == NumberRule.LOT and 'ref' in kinds:
+        raise NumberingError('LOT 규칙은 다른 번호를 참조할 수 없습니다. 글자·코드 묶음·{날짜}·{일련N}만 씁니다.')
     if target != NumberRule.LOT and 'date' in kinds:
         raise NumberingError('{날짜}는 LOT 규칙에만 쓸 수 있습니다.')
     prev = None
     for t in tokens:
         if t.kind == 'code':
-            label = dict(CodeValue.GROUPS)[t.group]
-            fmt = CodeValue.FORMATS[t.group]
+            g = _group(t.group)
+            label, fmt = g.name, g.pattern
             for v in t.allowed:
                 if not re.fullmatch(fmt, v) or not CodeValue.objects.filter(group=t.group, code=v).exists():
                     raise NumberingError(f'{{{label}}}: 허용 값 "{v}"이(가) 코드표에 없습니다.')
-            want = CodeValue.PARENT_GROUP.get(t.group)
+            want = g.parent_id
             if want and not (prev and prev.group == want):
-                raise NumberingError(f'{{{label}}} 바로 앞에는 {{{dict(CodeValue.GROUPS)[want]}}}가 와야 합니다.')
+                raise NumberingError(f'{{{label}}} 바로 앞에는 {{{_group(want).name}}}가 와야 합니다.')
         elif t.kind == 'ref':
             ref = rules.get(t.rule)
             if ref is None:
@@ -192,12 +192,14 @@ def _table(target):
         return Item, 'code'
     if target == NumberRule.LOT:
         return Lot, 'number'
+    if target == NumberRule.FORM:
+        return apps.get_model('qms', 'DocumentForm'), 'code'
     return apps.get_model('qms', 'Document'), 'number'
 
 
 def _lookup(book, t, value, prev):
     """부모 묶음이면 바로 앞 code 값(prev)의 자식에서 찾는다."""
-    if CodeValue.PARENT_GROUP.get(t.group):
+    if _group(t.group).parent_id:
         return book.get((t.group, prev.pk, value)) if prev else None
     return book.get((t.group, None, value))
 
@@ -232,7 +234,7 @@ def _fits(rule, number, rules, tail=0):
     for t, v in parts:
         if t.kind == 'text' and v != t.text:
             return False
-        if t.kind == 'code' and (not re.fullmatch(CodeValue.FORMATS[t.group], v) or (t.allowed and v not in t.allowed)):
+        if t.kind == 'code' and (not re.fullmatch(_group(t.group).pattern, v) or (t.allowed and v not in t.allowed)):
             return False
         if t.kind in ('serial', 'date') and not (v.isascii() and v.isdigit()):
             return False
@@ -249,8 +251,8 @@ def matches(rule, number, rules=None):
         return False
 
 
-def next_number(rule, values):
-    """고른 값(fields(rule) 순서)으로 다음 번호를 계산한다. 어긋나면 NumberingError."""
+def next_number(rule, values, on=None):
+    """고른 값(fields(rule) 순서)으로 다음 번호를 계산한다. on: {날짜}에 쓸 날(기본 오늘). 어긋나면 NumberingError."""
     if not rule.active:
         raise NumberingError('사용 중지된 규칙입니다.')
     if len(values) != len(fields(rule)):
@@ -261,12 +263,12 @@ def next_number(rule, values):
         if t.kind == 'text':
             prefix += t.text
         elif t.kind == 'date':
-            prefix += timezone.localdate().strftime('%y%m%d')
+            prefix += (on or timezone.localdate()).strftime('%y%m%d')
         elif t.kind == 'code':
             v = next(chosen)
             row = _lookup(book, t, v, prev)
             if (t.allowed and v not in t.allowed) or row is None or not row.active:
-                raise NumberingError(f'{dict(CodeValue.GROUPS)[t.group]} {v}: 없거나 사용 중지된 코드입니다.')
+                raise NumberingError(f'{_group(t.group).name} {v}: 없거나 사용 중지된 코드입니다.')
             prefix += v
             prev = row
         elif t.kind == 'ref':
@@ -280,7 +282,7 @@ def next_number(rule, values):
             prefix += v[-t.tail:] if t.tail else v
         else:
             numbers = []
-            for target in (NumberRule.ITEM, NumberRule.DOC, NumberRule.LOT):
+            for target in (NumberRule.ITEM, NumberRule.DOC, NumberRule.FORM, NumberRule.LOT):
                 model, field = _table(target)
                 numbers += model.objects.filter(**{f'{field}__startswith': prefix}).values_list(field, flat=True)
             return prefix + next_serial(numbers, prefix, t.width)
@@ -342,6 +344,24 @@ def describe_text(number, target=None, book=None, rules=None):
     return ' · '.join(f'{c} {n}' for c, n in describe(number, target, book, rules))
 
 
+def plate(rule):
+    """번호판: 자리별 [{kind, text, label, width}]. 참조 규칙이 없으면 NumberingError."""
+    names = {'date': '날짜', 'serial': '일련번호'}
+    out = []
+    for t, w in zip(parse_pattern(rule.pattern), _widths(rule, rulebook())):
+        label = (_group(t.group).name if t.kind == 'code' else t.rule if t.kind == 'ref' else names.get(t.kind, ''))
+        out.append({'kind': t.kind, 'text': t.text, 'label': label, 'width': w})
+    return out
+
+
+def sample(target, pattern):
+    """저장 전 틀의 시험 번호, 자리별 뜻, 번호판 칸. 틀이 틀리면 NumberingError."""
+    check_rule('\x00시험', target, pattern)
+    rule = NumberRule(name='\x00시험', target=target, pattern=pattern, active=True)
+    number = next_number(rule, auto_values(rule, refs=True))
+    return number, _explain(rule, number, rulebook(), codebook()), plate(rule)
+
+
 def lot_rule(item_type):
     """쓸 LOT 규칙: 품목 구분이 같은 사용 규칙 → 구분을 비운 사용 규칙(각각 정렬 순 첫째). 없으면 None."""
     rules = NumberRule.objects.filter(target=NumberRule.LOT, active=True).order_by('sort', 'pk')
@@ -349,10 +369,35 @@ def lot_rule(item_type):
             or rules.filter(item_type='').first())
 
 
-def next_lot_number(item_type=''):
-    """새 LOT 번호. 맞는 LOT 규칙이 없으면 L-YYMMDD-001."""
+def auto_values(rule, item_type='', refs=False):
+    """사람이 고르지 않을 때의 코드값: 품목 구분이 같은 값 → 정렬 순 첫 값.
+    참조(ref) 토큰은 refs=True(규칙 만들기의 시험 번호)일 때만 첫 후보를 고른다."""
+    rows = sorted((c for c in CodeValue.objects.filter(active=True)), key=lambda c: (c.sort, c.code))
+    values, prev = [], None
+    for t in fields(rule):
+        if t.kind == 'ref':
+            found = candidates(t) if refs else []
+            if not found:
+                raise NumberingError(f'{t.rule} 번호는 직접 골라야 합니다.' if not refs
+                                     else f'규칙 "{t.rule}" 모양의 번호가 아직 없어 시험 번호를 만들 수 없습니다.')
+            values.append(found[0])
+            continue
+        pool = [c for c in rows if c.group == t.group and (not _group(t.group).parent_id or c.parent_id == getattr(prev, 'pk', None))
+                and (not t.allowed or c.code in t.allowed)]
+        pick = next((c for c in pool if item_type and c.item_type == item_type), pool[0] if pool else None)
+        if pick is None:
+            raise NumberingError(f'{_group(t.group).name}: 고를 수 있는 코드가 없습니다.')
+        values.append(pick.code)
+        prev = pick
+    return values
+
+
+def next_lot_number(item_type='', values=None):
+    """새 LOT 번호. values가 없으면 코드값을 품목 구분으로 자동 고른다. 맞는 LOT 규칙이 없으면 L-YYMMDD-001."""
     rule = lot_rule(item_type)
-    return next_number(rule, []) if rule else _daily_number(Lot, 'L')
+    if rule is None:
+        return _daily_number(Lot, 'L')
+    return next_number(rule, auto_values(rule, item_type) if values is None else values)
 
 
 def next_revision(values):

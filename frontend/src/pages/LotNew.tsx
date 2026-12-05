@@ -3,6 +3,7 @@ import { Alert, Button, Form, Input, InputNumber, Segmented, Select, Space } fro
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError, api } from '../api/client'
+import NumberPicker from '../components/NumberPicker'
 
 interface Src { id: number; label: string; item: string; item_type: string; item_type_display: string }
 interface PoLine extends Src { remaining: number; supplier: string; due_on: string }
@@ -126,7 +127,10 @@ export default function LotNew() {
             </Form.Item>
           </>
         )}
-        <Form.Item label="LOT 번호" name="number" extra="우리 LOT 번호. 비우면 채번 규칙(설정 → 채번 규칙, 대상 LOT)대로 자동으로 매깁니다.">
+        <Form.Item label="LOT 번호 고르기" extra="칸마다 코드값을 고르면 아래 LOT 번호가 채워집니다. 품목 구분에 맞는 값은 미리 골라 둡니다.">
+          <NumberPicker key={saved?.id ?? 0} target="LOT" itemType={itemType} onChange={(p) => p && form.setFieldValue('number', p.number)} />
+        </Form.Item>
+        <Form.Item label="LOT 번호" name="number" extra="우리 LOT 번호. 비우면 채번 규칙(설정 → 채번 설정, 대상 LOT)대로 자동으로 매깁니다.">
           <Input placeholder={d ? `자동: ${d.numbers[itemType] ?? d.number}` : ''} />
         </Form.Item>
         {err && <Alert style={{ marginBottom: 12 }} type="error" title={err} role="alert" />}

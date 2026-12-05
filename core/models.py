@@ -9,11 +9,12 @@ from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.storage import FileSystemStorage
-from django.core.validators import MinValueValidator, RegexValidator
-from django.db import IntegrityError, models, transaction
+from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
+from django.db import DatabaseError, IntegrityError, models, transaction
 from django.db.models import ProtectedError
 from django.db.models.functions import Coalesce
-from django.db.models.signals import post_delete
+from django.core.signals import request_started
+from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 from django.utils import timezone
 from simple_history.models import HistoricalRecords
@@ -75,21 +76,95 @@ class Item(models.Model):
         return self.revision_on(timezone.localdate())
 
 
+class CodeGroup(models.Model):
+    """채번 코드 묶음. 화면에서 만들고 규칙 틀에 {이름}으로 쓴다. 코드값이 생기면 모양(자릿수·종류·상위)은 잠근다."""
+    DIGIT, UPPER, ALNUM = 'digit', 'upper', 'alnum'
+    KINDS = [(DIGIT, '숫자'), (UPPER, '영문 대문자'), (ALNUM, '영문 대문자·숫자')]
+    CHARS = {DIGIT: '[0-9]', UPPER: '[A-Z]', ALNUM: '[A-Z0-9]'}
+    RESERVED = ('날짜', '품번', '문서', '양식')  # 틀 문법이 쓰는 이름(core/numbering.py)
+
+    key = models.CharField('묶음 키', max_length=10, unique=True, editable=False)
+    name = models.CharField('묶음 이름', max_length=30, unique=True, help_text='규칙 틀에 {이름}으로 씁니다.')
+    width = models.PositiveSmallIntegerField('자릿수', default=1,
+                                             validators=[MinValueValidator(1), MaxValueValidator(3)])
+    kind = models.CharField('글자 종류', max_length=5, choices=KINDS, default=DIGIT)
+    parent = models.ForeignKey('self', to_field='key', null=True, blank=True, on_delete=models.PROTECT,
+                               related_name='children', verbose_name='상위 묶음',
+                               help_text='고르면 이 묶음 코드는 상위 묶음 코드 아래에 둡니다(대·중·소분류).')
+    item_type = models.BooleanField('품목 구분 연결', default=False,
+                                    help_text='코드값마다 품목 구분(원자재·반제품·완제품)을 적어 자동 선택에 씁니다.')
+    sort = models.PositiveIntegerField('정렬', default=0)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '채번 코드 묶음'
+        ordering = ['sort', 'id']
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def pattern(self):
+        return f'{self.CHARS[self.kind]}{{{self.width}}}'
+
+    def describe(self):
+        return f'{self.get_kind_display()} {self.width}자리'
+
+    def clean(self):
+        name = (self.name or '').strip()
+        if name in self.RESERVED or re.fullmatch(r'일련[0-9]*', name) or re.search(r'[{}:,]', name):
+            raise ValidationError({'name': '틀 문법에 쓰는 이름(날짜·품번·문서·양식·일련N)이나 { } : , 는 쓸 수 없습니다.'})
+        old = CodeGroup.objects.filter(pk=self.pk).first() if self.pk else None
+        if old and CodeValue.objects.filter(group=old.key).exists():
+            locked = {f: '코드값이 있는 묶음의 이름·자릿수·글자 종류·상위 묶음은 바꿀 수 없습니다.'
+                      for f in ('name', 'width', 'kind', 'parent_id') if getattr(old, f) != getattr(self, f)}
+            if locked:
+                raise ValidationError({k.removesuffix('_id'): v for k, v in locked.items()})
+        if old and old.name != self.name and NumberRule.objects.filter(pattern__contains='{' + old.name).exists():
+            raise ValidationError({'name': '규칙 틀이 쓰고 있는 묶음 이름은 바꿀 수 없습니다.'})
+        if self.parent_id and (self.parent_id == self.key or (self.parent and self.parent.parent_id == self.key)):
+            raise ValidationError({'parent': '자기 자신을 상위 묶음으로 둘 수 없습니다.'})
+
+    def save(self, *args, **kwargs):
+        if not self.key:
+            n = CodeGroup.objects.count() + 1
+            while CodeGroup.objects.filter(key=f'g{n}').exists():
+                n += 1
+            self.key = f'g{n}'
+        super().save(*args, **kwargs)
+
+
+_code_groups = None
+
+
+def code_groups():
+    """키 -> 코드 묶음(정렬 순). 묶음이 바뀌면 신호로 비운다."""
+    global _code_groups
+    if _code_groups is None:
+        _code_groups = {g.key: g for g in CodeGroup.objects.order_by('sort', 'pk')}
+    return _code_groups
+
+
+def clear_code_groups(**kwargs):
+    global _code_groups
+    _code_groups = None
+
+
+def code_group_choices():
+    try:
+        return [(k, g.name) for k, g in code_groups().items()]
+    except DatabaseError:  # 마이그레이션 전(표 없음) 시스템 검사
+        return []
+
+
 class CodeValue(models.Model):
-    """번호 부여에 쓰는 코드표. 묶음(group)마다 자릿수·형식이 다르고, 자재 분류는 대·중·소 계층이다."""
+    """번호 부여에 쓰는 코드표. 묶음(CodeGroup)마다 자릿수·형식이 다르고, 자재 분류는 대·중·소 계층이다."""
     CATEGORY, INDUSTRY, CUSTOMER, MATERIAL = 'category', 'industry', 'customer', 'material'
     MAT_L, MAT_M, MAT_S = 'mat_l', 'mat_m', 'mat_s'
     DOC_KIND, DEPT, DESIGN = 'doc_kind', 'dept', 'design'
-    GROUPS = [(CATEGORY, '품목분류'), (INDUSTRY, '산업분류'), (CUSTOMER, '고객사'), (MATERIAL, '자재분류'),
-              (MAT_L, '자재 대분류'), (MAT_M, '자재 중분류'), (MAT_S, '자재 소분류'),
-              (DOC_KIND, '관리표준 문서구분'), (DEPT, '부서'), (DESIGN, '설계자료분류')]
-    PARENT_GROUP = {MAT_L: MATERIAL, MAT_M: MAT_L, MAT_S: MAT_M}
-    FORMATS = {CATEGORY: r'\d', MATERIAL: r'\d', MAT_L: r'\d', MAT_M: r'\d', MAT_S: r'\d',
-               INDUSTRY: r'[A-Z]', DOC_KIND: r'[A-Z]', DEPT: r'[A-Z]',
-               CUSTOMER: r'[A-Z]{2}', DESIGN: r'[A-Z]{2}'}
 
-    group = models.CharField('묶음', max_length=10, choices=GROUPS)
-    code = models.CharField('코드', max_length=2)
+    group = models.CharField('묶음', max_length=10, choices=code_group_choices)
+    code = models.CharField('코드', max_length=3)
     name = models.CharField('이름', max_length=100)
     parent = models.ForeignKey('self', null=True, blank=True, on_delete=models.PROTECT,
                                related_name='children', verbose_name='상위 코드')
@@ -113,27 +188,32 @@ class CodeValue(models.Model):
 
     def clean(self):
         errors = {}
-        fmt = self.FORMATS.get(self.group)
-        if fmt and not re.fullmatch(fmt, self.code or ''):
-            kind = '숫자' if fmt.startswith('\\d') else '영문 대문자'
-            errors['code'] = f'이 묶음의 코드는 {kind} {2 if "{2}" in fmt else 1}자리여야 합니다.'
-        want = self.PARENT_GROUP.get(self.group)
-        if want and (self.parent is None or self.parent.group != want):
-            errors['parent'] = f'상위 코드는 {dict(self.GROUPS)[want]} 묶음의 코드여야 합니다.'
-        elif not want and self.parent_id:
+        g = code_groups().get(self.group)
+        if g is None:
+            raise ValidationError({'group': '없는 코드 묶음입니다.'})
+        if not re.fullmatch(g.pattern, self.code or ''):
+            errors['code'] = f'이 묶음의 코드는 {g.describe()}여야 합니다.'
+        if g.parent_id and (self.parent is None or self.parent.group != g.parent_id):
+            errors['parent'] = f'상위 코드는 {g.parent.name} 묶음의 코드여야 합니다.'
+        elif not g.parent_id and self.parent_id:
             errors['parent'] = '이 묶음은 상위 코드를 둘 수 없습니다.'
         if self.group == self.CATEGORY and not self.item_type:
             errors['item_type'] = '품목분류는 품목 구분이 필요합니다.'
-        elif self.group not in (self.CATEGORY, self.DESIGN) and self.item_type:
+        elif not g.item_type and self.item_type:
             errors['item_type'] = '이 묶음은 품목 구분을 둘 수 없습니다.'
         if errors:
             raise ValidationError(errors)
 
 
+post_save.connect(clear_code_groups, sender=CodeGroup)
+post_delete.connect(clear_code_groups, sender=CodeGroup)
+request_started.connect(clear_code_groups)
+
+
 class NumberRule(models.Model):
     """번호 틀. 문법·검사는 core/numbering.py. 저장 뒤 이름·대상·틀은 바꿀 수 없다(옛 번호 풀이·참조 보존)."""
-    ITEM, DOC, LOT = 'ITEM', 'DOC', 'LOT'
-    TARGETS = [(ITEM, '품번'), (DOC, '문서'), (LOT, 'LOT')]
+    ITEM, DOC, FORM, LOT = 'ITEM', 'DOC', 'FORM', 'LOT'
+    TARGETS = [(ITEM, '품번'), (DOC, '문서'), (FORM, '양식'), (LOT, 'LOT')]
 
     name = models.CharField('규칙 이름', max_length=50, unique=True)
     target = models.CharField('대상', max_length=4, choices=TARGETS)

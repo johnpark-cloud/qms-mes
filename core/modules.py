@@ -74,7 +74,7 @@ GROUPS = {
 }
 
 BASE_MODELS = (
-    'core.item', 'core.codevalue', 'core.numberrule', 'core.process', 'core.bomline', 'core.routingstep',
+    'core.item', 'core.codegroup', 'core.codevalue', 'core.numberrule', 'core.process', 'core.bomline', 'core.routingstep',
     'core.importprofile', 'core.lot', 'core.lotlink', 'core.nonconformance', 'core.nonconformancephoto', 'core.hold',
     'core.editrequest', 'core.revisionlog', 'core.department', 'core.partner', 'core.partnercertificate', 'core.project',
     'core.fielddef', 'core.attachment', 'core.moduleswitch', 'core.importlog', 'core.member', 'core.listcolumns',
@@ -83,7 +83,7 @@ BASE_MODELS = (
 BASE_APPS = ('auth', 'personal')  # 사용자·권한, 개인 연차·급여
 # 관리 화면 밖의 기본 플랫폼 주소. 라벨을 인자로 받는 approve/·request/·print/·relations/는 미들웨어가 인자로 다시 판정한다.
 BASE_PATHS = (
-    'app/', 'me/', 'todo/', 'overview/', 'dashboard/', 'brand/', 'search/', 'trace/', 'nc/', 'attachments/', 'import/',
+    'app/', 'me/', 'todo/', 'overview/', 'dashboard/', 'brand/', 'search/', 'trace/', 'nc/', 'attachments/', 'import/', 'numbering/',
     'approve/', 'request/', 'print/', 'memo/', 'media/', 'flow/', 'api/core/flow/',  # 업무 흐름은 영업·생산·품질 공통
     # 엑셀 보고서는 뷰가 양식 대상 모델로 check_label 한다(MOD-12)
     'report/',

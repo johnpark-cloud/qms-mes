@@ -1,0 +1,160 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Alert, Button, Collapse, Input, InputNumber, Popover, Segmented, Select, Space, Tag } from 'antd'
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { ApiError, api } from '../api/client'
+import type { NumberPart, NumberRuleOptions } from '../api/master'
+import { Plate, type NumberTarget } from '../components/NumberPicker'
+
+interface Group { name: string; width: number; has_parent: boolean; values: { code: string; name: string }[] }
+interface Blocks { groups: Group[]; rules: { name: string; target: NumberTarget }[] }
+type Block =
+  | { kind: 'code'; group: string; only: string[] }
+  | { kind: 'ref'; rule: string; target: NumberTarget; tail: number }
+  | { kind: 'date' }
+  | { kind: 'text'; text: string }
+
+const TARGETS: { value: NumberTarget; label: string }[] = [
+  { value: 'ITEM', label: '품번' }, { value: 'DOC', label: '문서 번호' }, { value: 'FORM', label: '양식 번호' }, { value: 'LOT', label: 'LOT 번호' },
+]
+const REF_HEAD: Record<NumberTarget, string> = { ITEM: '품번', DOC: '문서', FORM: '양식', LOT: '' }
+const ITEM_TYPES = [{ value: '', label: '모든 품목' }, { value: 'RAW', label: '원자재' }, { value: 'SEMI', label: '반제품' }, { value: 'FIN', label: '완제품' }]
+
+// 블록 → 틀 글(core/numbering.py parse_pattern 문법). 일련번호는 늘 맨 끝 하나라 따로 붙인다
+function toPattern(blocks: Block[], serial: number) {
+  return blocks.map((b) => b.kind === 'code' ? `{${b.group}${b.only.length ? ':' + b.only.join(',') : ''}}`
+    : b.kind === 'ref' ? `{${REF_HEAD[b.target]}:${b.rule}${b.tail ? ':뒤' + b.tail : ''}}`
+      : b.kind === 'date' ? '{날짜}' : b.text).join('') + `{일련${serial}}`
+}
+
+const blockLabel = (b: Block) => b.kind === 'code' ? `${b.group}${b.only.length ? ` (${b.only.join(',')})` : ''}`
+  : b.kind === 'ref' ? `${REF_HEAD[b.target]} "${b.rule}"${b.tail ? ` 뒤 ${b.tail}자리` : ''}` : b.kind === 'date' ? '날짜 YYMMDD' : `글자 "${b.text}"`
+
+/** 채번 설정: 등록된 코드 묶음·다른 번호·날짜·글자 블록을 차례로 눌러 규칙을 만든다. 틀 글은 "직접 입력"에 숨긴다.
+ *  저장은 범용 기록 API(core.numberrule)로 해서 모델 검사(clean)를 그대로 거친다 */
+export default function NumberingPage() {
+  const qc = useQueryClient()
+  const [target, setTarget] = useState<NumberTarget>('LOT')
+  const [name, setName] = useState('')
+  const [itemType, setItemType] = useState('')
+  const [blocks, setBlocks] = useState<Block[]>([])
+  const [serial, setSerial] = useState(3)
+  const [manual, setManual] = useState<string | null>(null)
+  const [msg, setMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const [textDraft, setTextDraft] = useState('-')
+  const [only, setOnly] = useState<Record<string, string[]>>({})
+
+  const meta = useQuery({ queryKey: ['numbering-blocks'], queryFn: () => api<Blocks>('/api/core/numbering/blocks/') })
+  const list = useQuery({ queryKey: ['numbering-options', target], queryFn: () => api<{ rules: NumberRuleOptions[] }>(`/api/core/numbering/options/?target=${target}`) })
+  const pattern = manual ?? toPattern(blocks, serial)
+  const sample = useQuery({
+    queryKey: ['numbering-sample', target, pattern],
+    queryFn: () => api<{ number: string; plate: NumberPart[] }>(`/api/core/numbering/sample/?target=${target}&pattern=${encodeURIComponent(pattern)}`),
+    enabled: manual !== null ? !!manual : blocks.length > 0, retry: false,
+  })
+
+  const groups = meta.data?.groups ?? []
+  const add = (b: Block) => { setBlocks((p) => [...p, b]); setManual(null) }
+  const changeTarget = (t: NumberTarget) => { setTarget(t); setBlocks([]); setManual(null); setMsg(null) }
+
+  const save = async () => {
+    setMsg(null)
+    try {
+      await api('/api/records/core.numberrule/', { method: 'POST', body: JSON.stringify({ values: { name, target, pattern, item_type: target === 'LOT' ? itemType : '' } }) })
+      setMsg({ type: 'success', text: `규칙 "${name}"을 만들었습니다. 이제 ${TARGETS.find((x) => x.value === target)?.label} 고르기에 나옵니다.` })
+      setName(''); setBlocks([]); setManual(null)
+      qc.invalidateQueries({ queryKey: ['numbering-options'] })
+      qc.invalidateQueries({ queryKey: ['numbering-blocks'] })
+    } catch (e) {
+      const text = e instanceof ApiError && Object.keys(e.fields).length ? Object.values(e.fields).flat().join(' ') : e instanceof Error ? e.message : '저장하지 못했습니다.'
+      setMsg({ type: 'error', text })
+    }
+  }
+
+  const codeButton = (g: Group) => {
+    const values = [...new Map(g.values.map((v) => [v.code, v])).values()]
+    return (
+      <Popover key={g.name} trigger="click" title={`${g.name} (${g.width}자리)`} content={
+        <Space orientation="vertical" style={{ width: 260 }}>
+          <Select mode="multiple" allowClear placeholder="모든 코드값 (거를 때만 고르세요)" style={{ width: '100%' }}
+            options={values.map((v) => ({ value: v.code, label: `${v.code} ${v.name}` }))} value={only[g.name] ?? []}
+            onChange={(v) => setOnly((p) => ({ ...p, [g.name]: v }))} />
+          <Button type="primary" size="small" onClick={() => add({ kind: 'code', group: g.name, only: only[g.name] ?? [] })}>넣기</Button>
+        </Space>
+      }>
+        <Button>{g.name} <small style={{ opacity: 0.6 }}>{g.width}자리</small></Button>
+      </Popover>
+    )
+  }
+
+  const refRules = (meta.data?.rules ?? []).filter((r) => r.target !== 'LOT' && r.target !== target)
+  const refButton = (
+    <Popover trigger="click" title="다른 번호 끼우기" content={
+      <Space orientation="vertical" style={{ width: 260 }}>
+        <span>예: 양식 번호 = 문서 번호 + 일련</span>
+        <Select placeholder="규칙" style={{ width: '100%' }} options={refRules.map((r) => ({ value: r.name, label: `${REF_HEAD[r.target]} — ${r.name}` }))}
+          onChange={(v) => { const r = refRules.find((x) => x.name === v); if (r) add({ kind: 'ref', rule: r.name, target: r.target, tail: 0 }) }} />
+      </Space>
+    }>
+      <Button>다른 번호</Button>
+    </Popover>
+  )
+
+  return (
+    <div style={{ maxWidth: 900 }}>
+      <h1 className="page-title">채번 설정</h1>
+      <p className="muted">번호를 무엇으로 나눌지 블록을 차례로 누르면 규칙이 됩니다. 블록 값(코드값)은 위 탭 「채번 코드값」에서 더합니다.</p>
+
+      <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+        <Segmented value={target} options={TARGETS} onChange={(v) => changeTarget(v as NumberTarget)} />
+
+        <div className="number-box">
+          <div className="number-box-title">새 규칙</div>
+          <Space wrap style={{ marginBottom: 8 }}>
+            <Input aria-label="규칙 이름" placeholder="규칙 이름 (예: 원자재 LOT)" value={name} onChange={(e) => setName(e.target.value)} style={{ width: 220 }} />
+            {target === 'LOT' && <Select aria-label="품목 구분" value={itemType} options={ITEM_TYPES} onChange={setItemType} style={{ width: 130 }} />}
+          </Space>
+          <div className="block-bar">
+            {groups.map(codeButton)}
+            {target !== 'LOT' && refButton}
+            {target === 'LOT' && <Button onClick={() => add({ kind: 'date' })}>날짜</Button>}
+            <Popover trigger="click" title="고정 글자" content={
+              <Space><Input value={textDraft} maxLength={5} onChange={(e) => setTextDraft(e.target.value)} style={{ width: 80 }} />
+                <Button size="small" type="primary" disabled={!textDraft} onClick={() => add({ kind: 'text', text: textDraft })}>넣기</Button></Space>
+            }>
+              <Button>글자 (- 등)</Button>
+            </Popover>
+            <span>일련번호 <InputNumber aria-label="일련 자릿수" min={1} max={5} value={serial} onChange={(v) => { setSerial(v ?? 3); setManual(null) }} style={{ width: 60 }} />자리</span>
+          </div>
+          {blocks.length > 0 && manual === null && (
+            <div style={{ margin: '8px 0' }}>
+              {blocks.map((b, i) => <Tag key={i} closable onClose={() => setBlocks((p) => p.filter((_, j) => j !== i))}>{blockLabel(b)}</Tag>)}
+              <Tag>일련 {serial}자리</Tag>
+            </div>
+          )}
+          {sample.data && <Plate parts={sample.data.plate} number={sample.data.number} />}
+          {sample.data && <div className="number-next">예: <b>{sample.data.number}</b></div>}
+          {sample.error && <Alert type="warning" title={sample.error.message} />}
+          <Collapse ghost size="small" items={[{
+            key: 'raw', label: '직접 입력 (고급)', children: (
+              <Input aria-label="틀" value={pattern} onChange={(e) => setManual(e.target.value)} placeholder="{묶음}{날짜}{일련3}" />
+            ),
+          }]} />
+          <Button type="primary" disabled={!name || !sample.data} onClick={save}>규칙 저장</Button>
+          {msg && <Alert style={{ marginTop: 8 }} type={msg.type} title={msg.text} />}
+        </div>
+
+        <div>
+          <h3>지금 쓰는 {TARGETS.find((x) => x.value === target)?.label} 규칙</h3>
+          {list.data?.rules.length === 0 && <span className="muted">아직 없습니다.</span>}
+          {list.data?.rules.map((r) => (
+            <div key={r.id} style={{ marginBottom: 12 }}>
+              <Link to={`/r/core/numberrule/${r.id}`}>{r.name}</Link> <span className="muted">{r.item_type && `· ${ITEM_TYPES.find((x) => x.value === r.item_type)?.label}`} · {r.pattern}</span>
+              <Plate parts={r.parts} />
+            </div>
+          ))}
+        </div>
+      </Space>
+    </div>
+  )
+}
