@@ -18,7 +18,7 @@ from core.export import XLSX, document_xlsx, export_table, xlsx_response
 from core.models import BomLine, Hold, ImportLog, Item, Lot, Nonconformance, RoutingStep
 from core.relations import record_url, trace_url
 from qms.models import Capa, ExcelTemplate, Gauge, Inspection, InspectionSpec
-from qms.rules import (RECEIVE_MSG, UPLOAD_GUIDE, UPLOAD_RESULT, fitting_gauges, gauge_kind, measurement, pick_gauge, receive_lot, submit_inspection,
+from qms.rules import (RECEIVE_MSG, UPLOAD_GUIDE, UPLOAD_RESULT, fitting_gauges, gauge_kind, gauge_note, measurement, pick_gauge, receive_lot, submit_inspection,
                        upload_measurements, upload_template, upload_template_xlsx, usable_gauges)
 
 from .specs import BAD_BODY, PAGE_SIZE, _bad
@@ -305,7 +305,8 @@ class FormView(APIView):
             'lot': _lot(lot), 'spec': {'id': spec.pk, 'title': str(spec), 'sampling': spec.sampling},
             'characteristics': [{'id': c.pk, 'name': c.name, 'spec_text': c.spec_text(), 'unit': c.unit,
                                  'is_variable': c.is_variable, 'special': c.special, 'gauge_kind': gauge_kind(c),
-                                 'gauge': pick(c) if c.is_variable else None, 'gauges': options(c) if c.is_variable else []}
+                                 'gauge': pick(c) if c.is_variable else None, 'gauges': options(c) if c.is_variable else [],
+                                 'gauge_note': gauge_note(c, usable)}
                                 for c in chars],
             'defect_types': DEFECT_TYPES,
             'done': Inspection.objects.filter(lot=lot, spec__inspection_type=spec.inspection_type).exists(),  # 재검사 확인용

@@ -40,7 +40,7 @@ export interface Opt {
 export interface FormData {
   lot: LotInfo
   spec: { id: number; title: string; sampling: string }
-  characteristics: { id: number; name: string; spec_text: string; unit: string; is_variable: boolean; special: string; gauge_kind: string; gauge: number | null; gauges: Opt[] }[] // gauges: 이 항목 규격을 잴 수 있는 계측기(범위·교정 기한 통과)
+  characteristics: { id: number; name: string; spec_text: string; unit: string; is_variable: boolean; special: string; gauge_kind: string; gauge: number | null; gauges: Opt[]; gauge_note: string }[] // gauges: 이 항목 규격을 잴 수 있는 계측기(범위·교정 기한 통과); gauge_note: 고른 계측기가 없을 때 까닭
   defect_types: string[]
   done: boolean // 이 LOT을 같은 검사 구분으로 이미 검사했다(판정하면 재검사로 1건 더 생긴다)
   watch: string // 강화 검사 대상 공급자 안내(수입검사만, 아니면 '')

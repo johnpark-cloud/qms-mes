@@ -545,7 +545,8 @@ class InspectApiTest(TestCase):
         self.assertEqual(d['lot']['number'], 'Q-1')
         self.assertEqual(d['characteristics'][0], {'id': self.thk.pk, 'name': '두께', 'spec_text': '9.9 ~ 10.1 mm', 'unit': 'mm',
                                                    'is_variable': True, 'special': '', 'gauge_kind': '', 'gauge': None,
-                                                   'gauges': [{'value': self.gauge.pk, 'label': 'G-01 마이크로미터 · 범위 미등록'}]})
+                                                   'gauges': [{'value': self.gauge.pk, 'label': 'G-01 마이크로미터 · 범위 미등록'}],
+                                                   'gauge_note': '검사항목에 계측기 종류가 없어 자동으로 고르지 못했습니다. 목록에서 고르세요.'})
         self.assertEqual(d['characteristics'][1]['spec_text'], 'OK/NG')
         self.assertEqual(d['characteristics'][1]['gauges'], [])
         self.assertIn('치수', d['defect_types'])

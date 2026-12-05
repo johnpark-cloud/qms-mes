@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ApiError } from '../../api/client'
 import { checkValues, fetchForm, submitInspection, type SubmitResult } from '../../api/inspect'
 
-type Row = { id: number; name: string; spec_text: string; unit: string; is_variable: boolean; special: string; gauge_kind: string; gauge: number | null; gauges: { value: number; label: string }[] }
+type Row = { id: number; name: string; spec_text: string; unit: string; is_variable: boolean; special: string; gauge_kind: string; gauge: number | null; gauges: { value: number; label: string }[]; gauge_note: string }
 
 function Verdict({ r }: { r: boolean | null | undefined }) {
   if (r === true) return <span style={{ color: 'var(--sapPositiveColor, #107e3e)' }}>합격</span>
@@ -88,6 +88,7 @@ export default function MeasurePage() {
 
   const set = (id: number, v: string) => {
     dirty.current.add(String(id))
+    setErr('') // 고친 뒤에도 옛 오류가 남아 헷갈리지 않게
     setValues((p) => ({ ...p, [id]: v }))
     if (!v.trim()) {
       last.current[String(id)] = ++seq.current // 날아가는 응답이 빈 칸에 판정을 되살리지 못하게 한다
@@ -193,6 +194,7 @@ export default function MeasurePage() {
             title: '계측기',
             render: (_, c) =>
               c.is_variable && (
+                <>
                 <Select
                   style={{ width: 280 }}
                   allowClear
@@ -208,7 +210,12 @@ export default function MeasurePage() {
                     })
                   }
                   options={c.gauges}
+                  status={gauges[c.id] == null && c.gauge_note ? 'warning' : undefined}
                 />
+                {gauges[c.id] == null && c.gauge_note && (
+                  <div role="status" style={{ marginTop: 4, maxWidth: 420, color: 'var(--sapCriticalTextColor, #e9730c)' }}>{c.gauge_note}</div>
+                )}
+                </>
               ),
           },
           { title: '결과', render: (_, c) => <Verdict r={results[String(c.id)]} /> },

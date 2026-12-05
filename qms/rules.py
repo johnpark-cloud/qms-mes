@@ -98,6 +98,28 @@ def fitting_gauges(char, usable):
     return [g for g in usable if g.fits(char) is not False]
 
 
+def gauge_note(char, usable):
+    """자동으로 고른 계측기가 없을 때 그 까닭(검사 입력 화면 알림). 골랐거나 계수형이면 ''."""
+    if not char.is_variable or pick_gauge(char, usable):
+        return ''
+    kind = gauge_kind(char)
+    if not kind:
+        if fitting_gauges(char, usable):  # 범위 미등록 계측기는 목록에 있지만 종류를 몰라 고르지 않았다
+            return '검사항목에 계측기 종류가 없어 자동으로 고르지 못했습니다. 목록에서 고르세요.'
+        why = '검사항목에 계측기 종류가 없고, 측정 범위가 규격을 덮는 계측기도 없습니다.'
+    else:
+        same = [g for g in Gauge.objects.order_by('number') if kind.lower() in f'{g.kind} {g.name}'.lower()]
+        ok = [g for g in same if g in usable]
+        nums = '·'.join(g.number for g in ok or same)
+        if not same:
+            why = f'「{kind}」 계측기가 대장에 없습니다.'
+        elif not ok:
+            why = f'「{kind}」 계측기({nums})가 모두 교정 기한이 지났거나 사용 중지입니다.'
+        else:
+            why = f'「{kind}」 계측기({nums})의 측정 범위가 규격을 덮지 못합니다.'
+    return '측정할 수 있는 계측기가 없습니다: ' + why
+
+
 # ---------- 측정 원자료 업로드 (docs/data-flow.md 5절) ----------
 
 UPLOAD_COLUMNS = ('lot', 'type', 'characteristic', 'value', 'gauge')

@@ -59,6 +59,17 @@ class GaugeAssignTest(GaugeAssignBase):
         self.assertIsNone(f['구멍']['gauge'])
         self.assertIsNone(f['외관']['gauge'])
 
+    def test_form_explains_why_no_gauge_was_picked(self):
+        f = self.form()
+        self.assertEqual(f['두께']['gauge_note'], '')
+        self.assertEqual(f['외관']['gauge_note'], '')
+        self.assertEqual(f['구멍']['gauge_note'], '측정할 수 있는 계측기가 없습니다: 「핀게이지」 계측기가 대장에 없습니다.')
+        self.vernier.ranges = [rng(0, 25)]
+        self.vernier.save()
+        self.assertIn('「버니어캘리퍼스」 계측기(G-03)의 측정 범위가 규격을 덮지 못합니다', self.form()['폭']['gauge_note'])
+        self.micro.delete()
+        self.assertIn('「마이크로미터」 계측기(G-00·G-01)가 모두 교정 기한이 지났거나 사용 중지입니다', self.form()['두께']['gauge_note'])
+
     def test_kind_is_copied_to_new_revision_and_saved_from_grid(self):
         draft = new_spec_revision(self.spec)
         self.assertEqual(draft.characteristics.get(name='두께').gauge_kind, '마이크로미터')
