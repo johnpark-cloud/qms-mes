@@ -112,13 +112,20 @@ class GaugeRangeTest(GaugeAssignBase):
     def test_unit_must_match_and_unknown_range_is_not_blocked(self):
         self.assertIs(self.vernier.fits(self.char('99', '101', 'V')), False)  # 단위가 다르면 못 잰다
         self.assertIs(self.vernier.fits(self.char('99', '101', 'MM')), True)  # 대소문자·공백은 같은 단위
+        self.assertIs(self.vernier.fits(self.char('9900', '10100', 'μm')), True)  # μm 규격도 mm 범위로 환산해 본다
+        self.assertIs(self.vernier.fits(self.char('9.9', '10.1', 'cm')), True)
+        self.assertIs(self.vernier.fits(self.char('9.9', '10.1', 'm')), False)  # 10 m는 캘리퍼스 밖
         self.assertIsNone(Gauge(number='G-X', name='범위 미등록').fits(self.char('1', '2', 'mm')))  # 점진 도입: 막지 않는다
         self.assertIsNone(self.vernier.fits(Characteristic(name='한쪽', lsl=None, usl=None, unit='mm')))  # 규격 한계가 없으면 판단 못 한다
 
     def test_multimeter_has_one_row_per_parameter(self):
         self.assertTrue(self.multi.fits(self.char('22', '26', 'V')))  # DC 전압 0~1000 V
         self.assertTrue(self.multi.fits(self.char('9', '11', 'MΩ')))  # 저항 0~40 MΩ
-        self.assertFalse(self.multi.fits(self.char('9', '11', 'kΩ')))  # 환산하지 않는다: 단위가 다른 줄은 건너뛴다
+        self.assertTrue(self.multi.fits(self.char('9', '11', 'kΩ')))  # 같은 기본 단위는 SI 접두어로 환산: 9~11 kΩ은 0~40 MΩ 안
+        self.assertFalse(self.multi.fits(self.char('39', '41', 'MΩ')))
+        self.assertTrue(self.multi.fits(self.char('9', '11', 'mV')))  # 0.009~0.011 V도 0~1000 V 안
+        self.assertTrue(self.multi.fits(self.char('9', '11', 'mA')))
+        self.assertFalse(self.multi.fits(self.char('9', '11', 'kA')))  # 9000 A는 0~10 A 밖
         self.assertFalse(self.multi.fits(self.char('1', '2000', 'V')))
         self.assertEqual(self.multi.ranges_text(), 'DC 전압 0~1000 V / AC 전압 0~750 V / 저항 0~40 MΩ / 전류 0~10 A')
 

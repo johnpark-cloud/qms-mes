@@ -326,7 +326,7 @@ def days_to_months(days):
     return max(1, round(days * 12 / 365))
 
 
-# 계측기 측정 범위의 단위 드롭다운(계측기에서 많이 쓰는 것). 단위 환산은 하지 않는다: 검사항목 단위와 글자가 같아야 맞는 것으로 본다.
+# 계측기 측정 범위의 단위 드롭다운(계측기에서 많이 쓰는 것). 검사항목 단위와 기본 단위가 같으면 SI 접두어(μ·m·k·M 등)로 환산해 맞춰 본다.
 GAUGE_UNITS = ['mm', 'cm', 'm', 'μm', 'inch', '°', 'g', 'kg', 'N', 'N·m', 'kgf·cm', 'kgf', 'V', 'mV', 'A', 'mA', 'Ω', 'kΩ', 'MΩ',
                'Hz', '℃', '%', 'bar', 'kPa', 'MPa', 'psi', 'rpm', 's', 'ms', 'HRC', 'HV', 'μm Ra']
 GAUGE_RANGE_COLUMNS = (('param', '측정 항목'), ('min', '하한'), ('max', '상한'), ('unit', '단위', GAUGE_UNITS), ('resolution', '분해능'))
@@ -337,6 +337,25 @@ USE_PLACES = [('INCOMING', '수입검사'), ('PROCESS', '공정검사'), ('OUTGO
 def unit_key(unit):
     """단위 비교용 글자: 공백·대소문자·µ/μ 차이를 없앤다."""
     return re.sub(r'\s', '', unit or '').lower().replace('µ', 'μ')
+
+
+SI_PREFIX = {'n': Decimal('1e-9'), 'μ': Decimal('1e-6'), 'u': Decimal('1e-6'), 'm': Decimal('1e-3'), 'c': Decimal('1e-2'),
+             'k': Decimal('1e3'), 'K': Decimal('1e3'), 'M': Decimal('1e6'), 'G': Decimal('1e9')}
+
+
+def unit_factor(src, dst):
+    """src 단위의 값에 곱하면 dst 단위가 되는 배수. 같은 단위면 1, 바꿀 수 없으면 None.
+    접두어 뒤 기본 단위는 대소문자까지 같아야 환산한다(mΩ·MΩ 구분). 그 밖에는 unit_key가 같으면 같은 단위로 본다."""
+    a, b = (re.sub(r'\s', '', u or '').replace('µ', 'μ') for u in (src, dst))
+    if a == b:
+        return Decimal(1)
+
+    def split(u):
+        return (u[1:], SI_PREFIX[u[0]]) if len(u) > 1 and u[0] in SI_PREFIX else (u, Decimal(1))
+    (base_a, fa), (base_b, fb) = split(a), split(b)
+    if base_a == base_b:
+        return fa / fb
+    return Decimal(1) if unit_key(a) == unit_key(b) else None
 
 
 class Gauge(models.Model):
@@ -441,14 +460,18 @@ class Gauge(models.Model):
         return ' / '.join(f'{p} {lo.normalize():f}~{hi.normalize():f} {u}'.replace('  ', ' ').strip() for lo, hi, u, p in self.range_rows())
 
     def covering(self, char):
-        """검사항목 규격(LSL~USL)을 덮는 측정 범위들의 폭. 단위가 다른 범위는 건너뛴다. 범위를 모르거나 규격 한계가 없으면 None."""
+        """검사항목 규격(LSL~USL)을 덮는 측정 범위들의 폭(검사항목 단위). 범위는 검사항목 단위로 환산해 보고, 환산할 수 없는 단위의 범위는 건너뛴다.
+        범위를 모르거나 규격 한계가 없으면 None."""
         limits = [v for v in (char.lsl, char.usl) if v is not None]
         rows = self.range_rows()
         if not rows or not limits:
             return None
-        want = unit_key(char.unit)
-        return [hi - lo for lo, hi, unit, _ in rows
-                if (not want or not unit or unit_key(unit) == want) and all(lo <= v <= hi for v in limits)]
+        out = []
+        for lo, hi, unit, _ in rows:
+            f = unit_factor(unit, char.unit) if unit and char.unit else Decimal(1)
+            if f is not None and all(lo * f <= v <= hi * f for v in limits):
+                out.append((hi - lo) * f)
+        return out
 
     def fits(self, char):
         """이 계측기로 검사항목을 잴 수 있나. 잴 수 있으면 True, 범위가 못 덮으면 False, 범위를 등록하지 않았으면 None."""
