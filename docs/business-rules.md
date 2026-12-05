@@ -17,6 +17,7 @@
 | 생산실적: 라우팅에 있는 공정만, 양품+불량 ≤ 투입, 재작업 ≤ 양품, 이전 공정 양품 실적이 있어야 다음 공정 등록, LOT 품번 = 작업지시 품번. | `WorkResult.clean` |
 | 공정 인계 결재: 공정에 공정 담당자가 정해져 있으면 그 공정 양품 실적에 담당자의 인계 결재(비밀번호 재입력)가 있어야 다음 공정 실적을 등록한다. 담당자 본인만, 양품 실적만, 한 번만 결재한다. 결재된 실적은 잠기고 수정 요청 승인 후에만 고친다. 담당자가 없는 공정은 기존 규칙(양품 실적)만 본다. | `WorkResult.clean`·`save`, `core/rules.py` `handover`, `Process.owner` |
 | VoC(고객 불만) 접수는 연동 부적합(발생 유형 CLAIM)을 자동 생성한다(→ 보류). 이 부적합은 NCR 목록에 나오지 않는다. | `qms/models.py` `CustomerClaim.save` |
+| 부적합 수정에서 발생 유형은 공급업체·사내 공정만 새로 고를 수 있다. 고객 불만·반품·출하검사로 바꾸는 요청은 서버가 거부한다(이미 그 값인 옛 행은 그대로 저장). | `core/api/records.py` `RecordDetailView.patch`, `core/recordspec.py` `SIGN_CHOICES` |
 | 원자재가 아닌 LOT에 투입 LOT이 없으면 "계보 미등록"으로 표시한다. | `Lot.lineage_gap` |
 
 ## 2. 부적합 처분 (MRB)

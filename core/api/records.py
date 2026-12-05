@@ -493,6 +493,12 @@ class RecordDetailView(APIView):
                for k in values if k not in spec.edit}
         if bad:
             raise ValidationError(bad)
+        # 드롭다운에서 뺀 선택지는 서버에서도 새로 고를 수 없다. 이미 그 값인 옛 행은 그대로 저장된다
+        hidden = recordspec.SIGN_CHOICES.get(model._meta.label_lower, {})
+        bad = {k: ['이 화면에서 고를 수 없는 값입니다.'] for k, skip in hidden.items()
+               if k in values and values[k] in skip and values[k] != getattr(obj, k)}
+        if bad:
+            raise ValidationError(bad)
         rules.assert_editable(obj, request.user, spec.lock_parent)
         if request.data.get('version') != record_version(obj, ()):
             return Response({'detail': str(rules.Stale())}, status=409)

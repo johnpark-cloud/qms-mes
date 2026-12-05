@@ -595,6 +595,23 @@ class RecordsNcApiTest(TestCase):
         origin = {e['key']: e for e in d['edit']}['origin']
         self.assertEqual([c['value'] for c in origin['choices']], ['INCOMING', 'PROCESS'])
 
+    def test_patch_rejects_hidden_origin(self):
+        """드롭다운에서 뺀 발생 유형(고객 불만·반품·출하검사)은 API로 직접 보내도 새로 고를 수 없다. 옛 값 그대로 저장은 된다."""
+        def patch(nc, values):
+            v = self.get('core.nonconformance', nc.pk).json()['version']
+            return self.client.patch(f'/api/records/core.nonconformance/{nc.pk}/', {'values': values, 'version': v},
+                                     content_type='application/json')
+        for origin in ('CLAIM', 'RETURN', 'OUTGOING'):
+            r = patch(self.nc, {'origin': origin})
+            self.assertEqual(r.status_code, 400, origin)
+            self.assertIn('origin', r.json()['fields'])
+        self.nc.refresh_from_db()
+        self.assertEqual(self.nc.origin, 'INCOMING')
+        self.assertEqual(patch(self.nc, {'origin': 'PROCESS'}).status_code, 200)
+        from core.models import Nonconformance
+        old = Nonconformance.objects.create(lot=self.fg, origin='OUTGOING', description='옛 출하', defect_type='외관')
+        self.assertEqual(patch(old, {'origin': 'OUTGOING', 'defect_type': '치수'}).status_code, 200)
+
     def test_hold_is_read_only(self):
         for user in (self.boss, self.root):
             self.client.force_login(user)
