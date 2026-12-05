@@ -46,7 +46,7 @@ def _qty(d):
 
 def _lot(lot, on_hold=None):
     return {'id': lot.pk, 'number': lot.number, 'item_id': lot.item_id, 'item_code': lot.item.code, 'item_name': lot.item.name,
-            'supplier': lot.supplier, 'qty': _qty(lot.qty), 'on_hold': lot.on_hold if on_hold is None else on_hold}
+            'supplier': lot.supplier, 'supplier_lot': lot.supplier_lot, 'qty': _qty(lot.qty), 'on_hold': lot.on_hold if on_hold is None else on_hold}
 
 
 def _specs(lot):
@@ -72,7 +72,7 @@ class QueueView(APIView):
         q = request.query_params.get('q', '').strip()
         base, approved = _waiting(tab)
         if q:
-            base = base.filter(Q(number__icontains=q) | Q(item__code__icontains=q) | Q(supplier__icontains=q))
+            base = base.filter(Q(number__icontains=q) | Q(item__code__icontains=q) | Q(supplier__icontains=q) | Q(supplier_lot__icontains=q))
         qs = (base.filter(held=False).select_related('item')
               .annotate(spec_id=Subquery(approved.order_by('-revision').values('pk')[:1])).order_by('created_at', 'pk'))
         if request.query_params.get('export') in ('xlsx', 'pdf'):
@@ -171,7 +171,8 @@ class StockView(APIView):
         q = request.query_params.get('q', '').strip()
         lots = _stocked(Lot.objects.select_related('item', 'work_order__process')).exclude(left=0).order_by('created_at', 'pk')
         if q:
-            lots = lots.filter(Q(number__icontains=q) | Q(item__code__icontains=q) | Q(item__name__icontains=q) | Q(supplier__icontains=q))
+            lots = lots.filter(Q(number__icontains=q) | Q(item__code__icontains=q) | Q(item__name__icontains=q) | Q(supplier__icontains=q)
+                               | Q(supplier_lot__icontains=q))
         lots = list(lots)
         # 공정: 그 LOT의 마지막 작업 실적 공정 → 작업지시 공정 → 작업지시 없으면 입고
         procs = {}
@@ -240,7 +241,7 @@ class LotLookupView(APIView):
         number = request.query_params.get('number', '').strip()
         if not number:
             return _bad('LOT 번호를 입력하세요.', 'number')
-        lot = Lot.objects.filter(number=number).select_related('item').first()
+        lot = Lot.find(number)  # 우리 번호 또는 공급자 LOT 라벨
         if lot:
             return Response({'lot': _lot(lot), 'specs': _specs(lot)})
         body = {'detail': '등록되지 않은 LOT입니다.', 'can_receive': request.user.has_perm('core.add_lot')}
@@ -259,14 +260,15 @@ class ReceiveView(APIView):
         require_perm(request.user, PERM)
         require_perm(request.user, 'core.add_lot')
         d = request.data
-        if not isinstance(d, dict):
-            return _bad(BAD_BODY)
+        if not isinstance(d, dict) or any(d.get(k) is not None and not isinstance(d[k], str) for k in ('number', 'supplier', 'supplier_lot')):
+            return _bad(BAD_BODY)  # 번호를 비우면 자동이라, 글자가 아닌 번호를 빈 값으로 읽지 않는다
         qty = d.get('qty')
         qty = str(qty) if isinstance(qty, (int, float)) and not isinstance(qty, bool) else _str(qty)
         item_id = _int(d.get('item'))
         item = Item.objects.filter(pk=item_id).first() if item_id else None
         try:
-            lot, created = receive_lot(_str(d.get('number')).strip(), item, qty, _str(d.get('supplier')))
+            lot, created = receive_lot(_str(d.get('number')).strip(), item, qty, _str(d.get('supplier')),
+                                       _str(d.get('supplier_lot')))
         except ValidationError:
             return _bad(RECEIVE_MSG)
         return Response({'lot': _lot(lot), 'specs': _specs(lot), 'created': created}, status=201 if created else 200)

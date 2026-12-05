@@ -85,7 +85,7 @@ class QuickNcForm(forms.Form):
 
     def clean_lot(self):
         n = self.cleaned_data['lot'].strip()  # 스캐너가 붙이는 공백·줄바꿈 제거
-        lot = Lot.objects.filter(number=n).first() or Lot.objects.filter(number__iexact=n).first()
+        lot = Lot.find(n)  # 우리 번호 또는 공급자 LOT
         if not lot:
             raise ValidationError('등록되지 않은 LOT입니다.')
         return lot

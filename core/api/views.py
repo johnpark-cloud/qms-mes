@@ -14,11 +14,12 @@ from rest_framework.views import APIView
 
 from core import audit, relations
 from core.api.permissions import require_perm
-from core.models import (Hold, Item, Lot, Nonconformance, PurchaseOrderLine, RevisionLog, WorkOrder, _daily_number,
+from core.models import (Hold, Item, Lot, Nonconformance, PurchaseOrderLine, RevisionLog, WorkOrder,
                          is_approver)
 from core.modules import MODULES, active_set
 from core.nav import NO_HUB, SUB, app_href, visible_nav
 from core.rules import confirm_revision_log, save_new
+from core.numbering import next_lot_number
 from core.search import search
 from core.timeline import lot_actions, lot_timeline
 
@@ -148,7 +149,7 @@ class LotSearchView(APIView):
         qs = Lot.objects.select_related('item').order_by('-created_at', '-pk')
         if q:
             qs = qs.filter(Q(number__icontains=q) | Q(item__code__icontains=q) | Q(item__name__icontains=q)
-                           | Q(supplier__icontains=q))
+                           | Q(supplier__icontains=q) | Q(supplier_lot__icontains=q))
         lots = list(qs[:20])
         held = set(Hold.objects.filter(lot__in=lots, released_at__isnull=True).values_list('lot_id', flat=True))
         return Response({'results': [_lot_row(x, x.pk in held) for x in lots]})
@@ -156,9 +157,9 @@ class LotSearchView(APIView):
 
 class LotNewView(APIView):
     """쉬운 LOT 등록(/app/lot-new). 입고는 발주 품목, 생산은 작업지시, 그 밖은 품목을 고르면 품목·수량·공급자를 채운다.
-    번호를 비우면 L-YYMMDD-001로 매긴다. 저장은 기록 화면과 같은 save_new(폼 검증·Lot.clean)를 거친다."""
+    번호를 비우면 채번 규칙(대상 LOT, 품목 구분별)대로, 규칙이 없으면 L-YYMMDD-001로 매긴다. 저장은 기록 화면과 같은 save_new(폼 검증·Lot.clean)를 거친다."""
     schema = None
-    FIELDS = ('number', 'item', 'qty', 'po_line', 'work_order', 'supplier')
+    FIELDS = ('number', 'item', 'qty', 'po_line', 'work_order', 'supplier', 'supplier_lot')
 
     def get(self, request):
         require_perm(request.user, 'core.add_lot')
@@ -167,7 +168,8 @@ class LotNewView(APIView):
         row = lambda item: {'item': f'{item.code} · {item.name}', 'item_type': item.item_type,
                             'item_type_display': item.get_item_type_display()}
         return Response({
-            'number': _daily_number(Lot, 'L'),
+            'number': next_lot_number(),
+            'numbers': {key: next_lot_number(key) for key, _ in Item.TYPES},
             'po_lines': [{'id': ln.pk, 'label': f'{ln.order.number}-{ln.line_no}', **row(ln.item),
                           'remaining': float(ln.qty - ln.received), 'supplier': ln.order.supplier.name,
                           'due_on': ln.due_on} for ln in lines],
@@ -182,7 +184,8 @@ class LotNewView(APIView):
                else WorkOrder.objects.filter(pk=pk('work_order')).first() if pk('work_order') else None)
         if src:  # 발주 품목·작업지시의 품목을 쓴다(다르면 Lot.clean이 막는다)
             values['item'] = src.item_id
-        values['number'] = str(values.get('number') or '').strip() or _daily_number(Lot, 'L')
+        item = Item.objects.filter(pk=values['item']).first() if str(values.get('item', '')).isdigit() else None
+        values['number'] = str(values.get('number') or '').strip() or next_lot_number(item.item_type if item else '')
         lot = save_new(Lot, self.FIELDS, request.user, values)
         return Response({'id': lot.pk, 'number': lot.number, 'item_type': lot.item.item_type,
                          'url': f'/app/r/core/lot/{lot.pk}'}, status=201)
@@ -217,7 +220,7 @@ class TraceView(APIView):
     def get(self, request):
         require_perm(request.user, 'core.view_lot')
         number = request.query_params.get('lot', '').strip()
-        lot = Lot.objects.filter(number=number).select_related('item').first() if number else None
+        lot = Lot.find(number)  # 우리 번호 또는 공급자 LOT
         if not lot:
             return Response({'detail': '등록되지 않은 LOT입니다.'}, status=404)
         ancestors, descendants = lot.ancestors(), lot.descendants()

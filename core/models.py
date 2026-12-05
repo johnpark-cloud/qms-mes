@@ -132,12 +132,14 @@ class CodeValue(models.Model):
 
 class NumberRule(models.Model):
     """번호 틀. 문법·검사는 core/numbering.py. 저장 뒤 이름·대상·틀은 바꿀 수 없다(옛 번호 풀이·참조 보존)."""
-    ITEM, DOC = 'ITEM', 'DOC'
-    TARGETS = [(ITEM, '품번'), (DOC, '문서')]
+    ITEM, DOC, LOT = 'ITEM', 'DOC', 'LOT'
+    TARGETS = [(ITEM, '품번'), (DOC, '문서'), (LOT, 'LOT')]
 
     name = models.CharField('규칙 이름', max_length=50, unique=True)
     target = models.CharField('대상', max_length=4, choices=TARGETS)
     pattern = models.CharField('틀', max_length=200)
+    item_type = models.CharField('품목 구분', max_length=4, choices=Item.TYPES, blank=True,
+                                 help_text='LOT 규칙만: 이 품목 구분의 LOT에 쓴다. 비우면 모든 품목')
     active = models.BooleanField('사용', default=True)
     sort = models.PositiveIntegerField('정렬', default=0)
     history = HistoricalRecords()
@@ -151,6 +153,8 @@ class NumberRule(models.Model):
 
     def clean(self):
         from .numbering import NumberingError, check_rule  # numbering이 이 모듈을 가져오므로 늦게 가져온다
+        if self.item_type and self.target != self.LOT:
+            raise ValidationError({'item_type': '품목 구분은 LOT 규칙에만 정할 수 있습니다.'})
         old = NumberRule.objects.filter(pk=self.pk).first() if self.pk else None
         if old:
             locked = {f: '저장된 규칙의 이름·대상·틀은 바꿀 수 없습니다. 새 규칙을 만드세요.'
@@ -561,6 +565,8 @@ class Lot(models.Model):
     is_serial = models.BooleanField('시리얼', default=False)
     qty = models.DecimalField('수량', max_digits=12, decimal_places=3, default=1)
     supplier = models.CharField('공급자', max_length=100, blank=True, help_text='구매 자재 LOT이면 입력 (공급자 성적표에 사용)')
+    supplier_lot = models.CharField('공급자 LOT', max_length=80, blank=True,
+                                    help_text='공급자가 붙인 LOT 번호(라벨). LOT 번호는 늘 우리가 매기고 이 번호로도 찾는다')
     partner = models.ForeignKey('core.Partner', on_delete=models.PROTECT, null=True, blank=True, related_name='lots',
                                 limit_choices_to={'is_supplier': True}, verbose_name='거래처')
     po_line = models.ForeignKey('core.PurchaseOrderLine', on_delete=models.PROTECT, null=True, blank=True,
@@ -573,6 +579,18 @@ class Lot(models.Model):
 
     def __str__(self):
         return self.number
+
+    @classmethod
+    def find(cls, text):
+        """스캔·입력한 글자로 LOT 하나: 우리 번호(대소문자 무시) → 공급자 LOT이 한 건뿐일 때. 없으면 None."""
+        text = (text or '').strip()
+        if not text:
+            return None
+        lot = cls.objects.filter(number=text).first() or cls.objects.filter(number__iexact=text).first()
+        if lot:
+            return lot
+        found = list(cls.objects.filter(supplier_lot__iexact=text)[:2])
+        return found[0] if len(found) == 1 else None
 
     @property
     def item_revision(self):

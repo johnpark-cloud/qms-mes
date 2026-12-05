@@ -349,6 +349,23 @@ class LotNewApiTest(TestCase):
     def test_lot_list_new_button_opens_easy_page(self):
         self.assertEqual(self.c.get('/api/records/core.lot/').json()['new_url'], '/app/lot-new')
 
+    def test_number_from_lot_rule_and_supplier_lot_kept_apart(self):
+        from core.models import NumberRule
+        NumberRule.objects.create(name='원자재 LOT', target='LOT', pattern='R-{날짜}-{일련3}', item_type=Item.RAW)
+        d = self.c.get('/api/core/lot-new/').json()
+        self.assertRegex(d['numbers']['RAW'], r'^R-\d{6}-001$')
+        self.assertRegex(d['numbers']['FIN'], r'^L-\d{6}-001$')
+        r = self.c.post('/api/core/lot-new/', {'po_line': self.line.pk, 'qty': 70, 'supplier_lot': 'SUP-9'}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        lot = Lot.objects.get(pk=r.json()['id'])
+        self.assertRegex(lot.number, r'^R-\d{6}-001$')
+        self.assertEqual(lot.supplier_lot, 'SUP-9')
+        self.assertEqual(Lot.find('SUP-9'), lot)  # 공급자 LOT으로도 찾는다
+        self.assertEqual([x['number'] for x in self.c.get('/api/core/lots/?q=SUP-9').json()['results']], [lot.number])
+        Lot.objects.create(number='X-2', item=self.raw, supplier_lot='SUP-9')
+        self.assertIsNone(Lot.find('SUP-9'))  # 공급자 LOT이 겹치면 하나로 고르지 않는다
+        self.assertEqual(Lot.find(lot.number.lower()), lot)
+
     def test_needs_add_lot(self):
         self.user.groups.clear()
         self.assertEqual(self.c.get('/api/core/lot-new/').status_code, 403)

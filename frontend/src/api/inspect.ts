@@ -9,6 +9,7 @@ export interface LotInfo {
   item_code: string
   item_name: string
   supplier: string
+  supplier_lot: string
   qty: string
   on_hold: boolean
 }
@@ -60,7 +61,7 @@ export const fetchQueue = (tab: string, q: string, page: number) =>
 
 export const lookupLot = (number: string) => api<LotResult>(`/api/qms/inspect/lot/?number=${encodeURIComponent(number)}`)
 
-export const receiveLot = (body: { number: string; item: number; qty: string; supplier: string }) =>
+export const receiveLot = (body: { number: string; supplier_lot: string; item: number; qty: string; supplier: string }) =>
   post<LotResult>('/api/qms/inspect/receive/', body)
 
 export const fetchForm = (lotId: number, specId: number) => api<FormData>(`/api/qms/inspect/form/${lotId}/${specId}/`)

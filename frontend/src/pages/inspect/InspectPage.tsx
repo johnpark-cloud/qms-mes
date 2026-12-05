@@ -142,11 +142,12 @@ function ReceiveModal({ init, onClose, onDone }: { init: Receive | null; onClose
     setSaving(false)
   }, [init])
 
-  const submit = async (v: { number: string; item: number; qty: string; supplier?: string }) => {
+  const submit = async (v: { number?: string; supplier_lot?: string; item: number; qty: string; supplier?: string }) => {
     setErr('')
     setSaving(true)
     try {
-      onDone(await receiveLot({ number: v.number.trim(), item: v.item, qty: v.qty.trim(), supplier: (v.supplier ?? '').trim() }))
+      onDone(await receiveLot({ number: (v.number ?? '').trim(), supplier_lot: (v.supplier_lot ?? '').trim(), item: v.item,
+        qty: v.qty.trim(), supplier: (v.supplier ?? '').trim() }))
     } catch (e) {
       setErr(e instanceof ApiError ? e.detail : '입고 등록에 실패했습니다.')
     } finally {
@@ -156,9 +157,12 @@ function ReceiveModal({ init, onClose, onDone }: { init: Receive | null; onClose
 
   return (
     <Modal open={init !== null} onCancel={onClose} closable={!saving} maskClosable={!saving} keyboard={!saving} title="입고 등록" footer={null} destroyOnHidden>
-      <Form key={init?.number} form={form} layout="vertical" initialValues={{ number: init?.number, qty: '', supplier: '' }} onFinish={submit}>
-        <Form.Item label="LOT 번호" name="number" rules={[{ required: true, whitespace: true, message: 'LOT 번호를 입력하세요.' }]}>
+      <Form key={init?.number} form={form} layout="vertical" initialValues={{ number: '', supplier_lot: init?.number, qty: '', supplier: '' }} onFinish={submit}>
+        <Form.Item label="공급자 LOT" name="supplier_lot" extra="찍은 라벨 번호입니다. 공급자 LOT이 아니면 지우세요.">
           <Input />
+        </Form.Item>
+        <Form.Item label="LOT 번호" name="number" extra="우리 LOT 번호. 비우면 채번 규칙대로 자동으로 매깁니다.">
+          <Input placeholder="자동" />
         </Form.Item>
         <Form.Item label="품목" name="item" rules={[{ required: true, message: '품목을 고르세요.' }]}>
           <Select
@@ -278,7 +282,7 @@ export default function InspectPage() {
       {result && (
         <div style={{ margin: '12px 0 20px' }}>
           <p>
-            <b>{result.lot.number}</b> · {result.lot.item_code} {result.lot.item_name} · {result.lot.supplier || '공급자 없음'} · 수량 {result.lot.qty}
+            <b>{result.lot.number}</b> · {result.lot.item_code} {result.lot.item_name} · {result.lot.supplier || '공급자 없음'}{result.lot.supplier_lot && ` (공급자 LOT ${result.lot.supplier_lot})`} · 수량 {result.lot.qty}
             {result.lot.on_hold && <Tag color="red" style={{ marginLeft: 8 }}>보류</Tag>}
           </p>
           {result.specs.length ? (

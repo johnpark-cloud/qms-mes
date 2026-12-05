@@ -13,7 +13,7 @@ from core.rules import LOCKED_MSG, Locked, Stale, child_editable, save_with_lock
 
 from .models import (Characteristic, ControlPlan, ControlPlanLine, Gauge, Inspection, InspectionSpec, Measurement)
 
-RECEIVE_MSG = '품목·LOT 번호·입고수량(0보다 큰 숫자)을 모두 입력하세요.'
+RECEIVE_MSG = '품목·입고수량(0보다 큰 숫자)을 입력하세요.'
 
 
 def measurement(char, raw):
@@ -235,16 +235,18 @@ def upload_template():
     return (','.join(UPLOAD_COLUMNS) + '\r\n').encode('utf-8-sig')
 
 
-def receive_lot(number, item, qty_raw, supplier):
-    """입고 등록: (LOT, 새로 만들었는지). 검증에 실패하면 ValidationError(RECEIVE_MSG). 권한은 호출하는 쪽이 검사한다."""
+def receive_lot(number, item, qty_raw, supplier, supplier_lot=''):
+    """입고 등록: (LOT, 새로 만들었는지). 번호를 비우면 채번 규칙으로 매긴다.
+    검증에 실패하면 ValidationError(RECEIVE_MSG). 권한은 호출하는 쪽이 검사한다."""
     try:
         qty = Decimal(qty_raw.strip())
     except InvalidOperation:
         qty = None
-    if not number or not item or qty is None or not qty.is_finite() or qty <= 0:
+    if not item or qty is None or not qty.is_finite() or qty <= 0:
         raise ValidationError(RECEIVE_MSG)
-    return Lot.objects.get_or_create(number=number, defaults={
-        'item': item, 'qty': qty, 'supplier': supplier.strip()[:100]})
+    from core.numbering import next_lot_number  # numbering이 core.models를 가져오므로 늦게 가져온다
+    return Lot.objects.get_or_create(number=number or next_lot_number(item.item_type), defaults={
+        'item': item, 'qty': qty, 'supplier': supplier.strip()[:100], 'supplier_lot': supplier_lot.strip()[:80]})
 
 
 # ---------- 검사기준서 ----------

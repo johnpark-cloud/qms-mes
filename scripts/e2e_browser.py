@@ -348,6 +348,8 @@ try:
             page.get_by_placeholder(scan_ph).fill('E2E-NEW-1')
             page.keyboard.press('Enter')
             page.get_by_text('입고 등록').first.wait_for(timeout=5000)
+            # 찍은 번호는 공급자 LOT 칸에 들어간다. 아래 대장 단계가 같은 번호를 쓰도록 우리 LOT 번호도 같게 준다.
+            page.locator('.ant-modal').get_by_label('LOT 번호', exact=True).fill('E2E-NEW-1')
             # 품목은 입고 창 안 검색칸에 쳐서 고른다(닫히는 중인 LOT 찾기 목록에도 같은 품번이 보일 수 있다).
             page.locator('.ant-modal .ant-select input').first.fill('E2E 검사 자재')
             page.locator('.ant-select-item-option-active', has_text='E2E-I1').wait_for(timeout=5000)

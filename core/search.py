@@ -16,6 +16,10 @@ def _admin(app, model, obj):
     return record_url(obj)
 
 
+def _lot_sub(lot):
+    return f'LOT · {lot.item.code}' + (f' · 공급자 LOT {lot.supplier_lot}' if lot.supplier_lot else '')
+
+
 def search(user, q):
     q = (q or '').strip()
     out, on, hidden = [], active_set(), 0
@@ -30,15 +34,16 @@ def search(user, q):
     from .nav import app_href
     from .relations import trace_url
     if lots is not None and q:
-        for lot in lots.filter(number__iexact=q).select_related('item')[:1]:
-            add(lot.number, f'LOT · {lot.item.code}', trace_url(lot.number), exact=True)
+        for lot in lots.filter(Q(number__iexact=q) | Q(supplier_lot__iexact=q)).select_related('item')[:1]:
+            add(lot.number, _lot_sub(lot), trace_url(lot.number), exact=True)
     for name, url in ACTIONS:
         if q and q.lower() in name.lower() and module_of_path(reverse(url).lstrip('/')) in on:
             add(name, '동작', app_href(reverse(url)))
     if len(q) >= 2:
         if lots is not None:
-            for lot in lots.filter(number__icontains=q).exclude(number__iexact=q).select_related('item')[:LIMIT]:
-                add(lot.number, f'LOT · {lot.item.code}', trace_url(lot.number))
+            for lot in (lots.filter(Q(number__icontains=q) | Q(supplier_lot__icontains=q))
+                        .exclude(number__iexact=q).exclude(supplier_lot__iexact=q).select_related('item')[:LIMIT]):
+                add(lot.number, _lot_sub(lot), trace_url(lot.number))
         if can('core', 'item'):
             Item = apps.get_model('core', 'item')
             for it in Item.objects.filter(Q(code__icontains=q) | Q(name__icontains=q))[:LIMIT]:

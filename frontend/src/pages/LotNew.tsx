@@ -7,7 +7,7 @@ import { ApiError, api } from '../api/client'
 interface Src { id: number; label: string; item: string; item_type: string; item_type_display: string }
 interface PoLine extends Src { remaining: number; supplier: string; due_on: string }
 interface Wo extends Src { qty: number }
-interface Meta { number: string; po_lines: PoLine[]; work_orders: Wo[] }
+interface Meta { number: string; numbers: Record<string, string>; po_lines: PoLine[]; work_orders: Wo[] }
 interface ItemRow { id: number; code: string; name: string; item_type: string; item_type_display: string }
 interface Saved { id: number; number: string; item_type: string; url: string }
 
@@ -60,7 +60,7 @@ export default function LotNew() {
       meta.refetch() // 다음 자동 번호·남은 발주 수량
     } catch (e) {
       if (e instanceof ApiError) {
-        const names = ['number', 'item', 'qty', 'po_line', 'work_order', 'supplier']
+        const names = ['number', 'item', 'qty', 'po_line', 'work_order', 'supplier', 'supplier_lot']
         form.setFields(names.filter((n) => e.fields[n]).map((n) => ({ name: n, errors: e.fields[n] })))
         setErr(e.detail)
       } else setErr('등록하지 못했습니다.')
@@ -117,12 +117,17 @@ export default function LotNew() {
           <InputNumber min={0} inputMode="decimal" style={{ width: 200 }} />
         </Form.Item>
         {source !== 'wo' && (
-          <Form.Item label="공급자" name="supplier" extra={source === 'po' ? '발주의 공급자로 채웠습니다.' : '구매 자재면 입력합니다.'}>
-            <Input />
-          </Form.Item>
+          <>
+            <Form.Item label="공급자" name="supplier" extra={source === 'po' ? '발주의 공급자로 채웠습니다.' : '구매 자재면 입력합니다.'}>
+              <Input />
+            </Form.Item>
+            <Form.Item label="공급자 LOT" name="supplier_lot" extra="공급자 라벨의 LOT 번호. 없으면 비웁니다. 이 번호로도 찾을 수 있습니다.">
+              <Input />
+            </Form.Item>
+          </>
         )}
-        <Form.Item label="LOT 번호" name="number" extra="비우면 자동으로 매깁니다. 공급자 LOT 번호가 있으면 그대로 입력하세요.">
-          <Input placeholder={d ? `자동: ${d.number}` : ''} />
+        <Form.Item label="LOT 번호" name="number" extra="우리 LOT 번호. 비우면 채번 규칙(설정 → 채번 규칙, 대상 LOT)대로 자동으로 매깁니다.">
+          <Input placeholder={d ? `자동: ${d.numbers[itemType] ?? d.number}` : ''} />
         </Form.Item>
         {err && <Alert style={{ marginBottom: 12 }} type="error" title={err} role="alert" />}
         <Button type="primary" htmlType="submit" size="large" loading={saving}>등록</Button>

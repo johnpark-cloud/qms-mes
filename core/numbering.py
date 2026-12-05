@@ -4,7 +4,9 @@ from dataclasses import dataclass
 
 from django.apps import apps
 
-from .models import CodeValue, Item, NumberRule
+from django.utils import timezone
+
+from .models import CodeValue, Item, Lot, NumberRule, _daily_number
 
 _LABELS = {label: key for key, label in CodeValue.GROUPS}
 _TAIL = re.compile(r'뒤([0-9]+)')
@@ -17,7 +19,7 @@ class NumberingError(ValueError):
 
 @dataclass(frozen=True)
 class Token:
-    kind: str  # 'text' | 'code' | 'ref' | 'serial'
+    kind: str  # 'text' | 'code' | 'ref' | 'serial' | 'date'
     text: str = ''
     group: str = ''
     allowed: tuple = ()
@@ -38,6 +40,10 @@ def _parse_brace(inner):
         if len(parts) > 1 or not head[2:].isdigit() or int(head[2:]) < 1:
             raise NumberingError(f'{{{inner}}}: 일련번호는 {{일련N}} 꼴(N은 1 이상 숫자)이어야 합니다.')
         return Token('serial', width=int(head[2:]))
+    if head == '날짜':
+        if len(parts) > 1:
+            raise NumberingError(f'{{{inner}}}: 날짜는 {{날짜}}(YYMMDD 6자리)로만 씁니다.')
+        return Token('date', width=6)
     if head in _TARGETS:
         if len(parts) not in (2, 3) or not parts[1]:
             raise NumberingError(f'{{{inner}}}: {{{head}:규칙이름}} 또는 {{{head}:규칙이름:뒤N}} 꼴이어야 합니다.')
@@ -119,6 +125,11 @@ def check_rule(name, target, pattern, rules=None):
     """문법과 의미를 검사한다. 어긋나면 NumberingError."""
     rules = {**(rulebook() if rules is None else rules), name: NumberRule(name=name, target=target, pattern=pattern)}
     tokens = parse_pattern(pattern)
+    kinds = {t.kind for t in tokens}
+    if target == NumberRule.LOT and kinds - {'text', 'date', 'serial'}:
+        raise NumberingError('LOT 규칙에는 글자, {날짜}, {일련N}만 쓸 수 있습니다.')
+    if target != NumberRule.LOT and 'date' in kinds:
+        raise NumberingError('{날짜}는 LOT 규칙에만 쓸 수 있습니다.')
     prev = None
     for t in tokens:
         if t.kind == 'code':
@@ -179,6 +190,8 @@ def _table(target):
     """참조 대상 표의 (모델, 번호 필드)."""
     if target == NumberRule.ITEM:
         return Item, 'code'
+    if target == NumberRule.LOT:
+        return Lot, 'number'
     return apps.get_model('qms', 'Document'), 'number'
 
 
@@ -221,7 +234,7 @@ def _fits(rule, number, rules, tail=0):
             return False
         if t.kind == 'code' and (not re.fullmatch(CodeValue.FORMATS[t.group], v) or (t.allowed and v not in t.allowed)):
             return False
-        if t.kind == 'serial' and not (v.isascii() and v.isdigit()):
+        if t.kind in ('serial', 'date') and not (v.isascii() and v.isdigit()):
             return False
         if t.kind == 'ref' and not _fits(rules[t.rule], v, rules, t.tail):
             return False
@@ -247,6 +260,8 @@ def next_number(rule, values):
     for t in parse_pattern(rule.pattern):
         if t.kind == 'text':
             prefix += t.text
+        elif t.kind == 'date':
+            prefix += timezone.localdate().strftime('%y%m%d')
         elif t.kind == 'code':
             v = next(chosen)
             row = _lookup(book, t, v, prev)
@@ -265,7 +280,7 @@ def next_number(rule, values):
             prefix += v[-t.tail:] if t.tail else v
         else:
             numbers = []
-            for target in (NumberRule.ITEM, NumberRule.DOC):
+            for target in (NumberRule.ITEM, NumberRule.DOC, NumberRule.LOT):
                 model, field = _table(target)
                 numbers += model.objects.filter(**{f'{field}__startswith': prefix}).values_list(field, flat=True)
             return prefix + next_serial(numbers, prefix, t.width)
@@ -303,6 +318,8 @@ def _explain(rule, number, rules, book, tail=0, serial='일련번호'):
             out += _explain(rules[t.rule], v, rules, book, t.tail, f'{t.rule} 일련번호')
         elif t.kind == 'serial':
             out.append((v, serial))
+        elif t.kind == 'date':
+            out.append((v, '날짜'))
     return out
 
 
@@ -323,6 +340,19 @@ def describe(number, target=None, book=None, rules=None):
 def describe_text(number, target=None, book=None, rules=None):
     """describe 결과를 '1 완제품 · V ... · 001 일련번호' 한 줄로."""
     return ' · '.join(f'{c} {n}' for c, n in describe(number, target, book, rules))
+
+
+def lot_rule(item_type):
+    """쓸 LOT 규칙: 품목 구분이 같은 사용 규칙 → 구분을 비운 사용 규칙(각각 정렬 순 첫째). 없으면 None."""
+    rules = NumberRule.objects.filter(target=NumberRule.LOT, active=True).order_by('sort', 'pk')
+    return ((item_type and rules.filter(item_type=item_type).first())
+            or rules.filter(item_type='').first())
+
+
+def next_lot_number(item_type=''):
+    """새 LOT 번호. 맞는 LOT 규칙이 없으면 L-YYMMDD-001."""
+    rule = lot_rule(item_type)
+    return next_number(rule, []) if rule else _daily_number(Lot, 'L')
 
 
 def next_revision(values):

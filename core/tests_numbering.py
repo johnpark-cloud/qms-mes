@@ -1,11 +1,12 @@
 from django.contrib.auth.models import Group, User
 from django.core.exceptions import ValidationError
 from django.test import TestCase
+from django.utils import timezone
 
 from core.admin import CodeValueAdmin, NumberRuleAdmin
-from core.models import CodeValue, Item, NumberRule
+from core.models import CodeValue, Item, Lot, NumberRule
 from core.numbering import (NumberingError, candidates, check_rule, default_item_type, describe, describe_text,
-                            fields, next_number, next_revision, next_serial, parse_pattern, rulebook)
+                            fields, next_lot_number, next_number, next_revision, next_serial, parse_pattern, rulebook)
 from qms.apps import ensure_roles
 from qms.models import Document
 
@@ -273,3 +274,49 @@ class NumberingTest(TestCase):
         self.assertEqual(next_revision(['0', '1']), '2')
         self.assertEqual(next_revision(['Rev.3', 'A', 'rev 1']), '4')
         self.assertEqual(next_revision(['A', 'B']), '0')
+
+
+class LotRuleTest(TestCase):
+    """LOT 채번: 대상 LOT 규칙은 글자·{날짜}·{일련N}만 쓰고, 품목 구분별 규칙 → 공통 규칙 → L-YYMMDD-001 순으로 고른다."""
+
+    def setUp(self):
+        self.raw = Item.objects.create(code='R1', name='볼트', item_type=Item.RAW)
+        self.today = timezone.localdate().strftime('%y%m%d')
+
+    def rule(self, name, pattern, item_type='', **kw):
+        r = NumberRule(name=name, target=NumberRule.LOT, pattern=pattern, item_type=item_type, **kw)
+        r.full_clean()
+        r.save()
+        return r
+
+    def test_date_token_and_serial_per_day(self):
+        self.rule('원자재 LOT', 'R-{날짜}-{일련3}', Item.RAW)
+        self.assertEqual(next_lot_number(Item.RAW), f'R-{self.today}-001')
+        Lot.objects.create(number=f'R-{self.today}-001', item=self.raw)
+        Lot.objects.create(number='R-010101-007', item=self.raw)  # 다른 날 번호는 세지 않는다
+        self.assertEqual(next_lot_number(Item.RAW), f'R-{self.today}-002')
+
+    def test_rule_by_item_type_then_common_then_default(self):
+        self.assertEqual(next_lot_number(Item.RAW), f'L-{self.today}-001')
+        self.rule('공통 LOT', 'P-{날짜}-{일련3}', sort=2)
+        self.rule('원자재 LOT', 'R-{날짜}-{일련3}', Item.RAW, sort=1)
+        self.assertEqual(next_lot_number(Item.RAW), f'R-{self.today}-001')
+        self.assertEqual(next_lot_number(Item.FINISHED), f'P-{self.today}-001')
+        NumberRule.objects.filter(name='원자재 LOT').update(active=False)
+        self.assertEqual(next_lot_number(Item.RAW), f'P-{self.today}-001')
+
+    def test_lot_rules_only_text_date_serial(self):
+        code = CodeValue.GROUPS[0][1]
+        with self.assertRaises(NumberingError):
+            check_rule('x', NumberRule.LOT, f'{{{code}}}{{일련3}}')
+        with self.assertRaises(NumberingError):
+            check_rule('y', NumberRule.ITEM, 'A{날짜}{일련3}')
+        with self.assertRaises(NumberingError):
+            check_rule('z', NumberRule.LOT, 'A{날짜:YY}{일련3}')
+        with self.assertRaises(ValidationError) as cm:
+            NumberRule(name='w', target=NumberRule.ITEM, pattern='A{일련3}', item_type=Item.RAW).full_clean()
+        self.assertIn('item_type', cm.exception.message_dict)
+
+    def test_describe_date(self):
+        self.rule('원자재 LOT', 'R-{날짜}-{일련3}', Item.RAW)
+        self.assertEqual(describe_text('R-261205-003', NumberRule.LOT), '261205 날짜 · 003 일련번호')

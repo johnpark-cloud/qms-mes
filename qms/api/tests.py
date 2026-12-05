@@ -564,6 +564,15 @@ class InspectApiTest(TestCase):
             self.assertEqual(self.c().post(url, bad, format='json').status_code, 400, bad)
         self.assertFalse(Lot.objects.filter(number__in=['NEW-2', 'NEW-3', 'NEW-4']).exists())
 
+    def test_receive_without_number_takes_auto_number_and_supplier_lot(self):
+        r = self.c().post('/api/qms/inspect/receive/', {'number': '', 'supplier_lot': 'SUP-77', 'item': self.item.pk, 'qty': '5'}, format='json')
+        self.assertEqual((r.status_code, r.json()['created']), (201, True), r.content)
+        lot = Lot.objects.get(pk=r.json()['lot']['id'])
+        self.assertRegex(lot.number, r'^L-\d{6}-001$')
+        self.assertEqual((lot.supplier_lot, r.json()['lot']['supplier_lot']), ('SUP-77', 'SUP-77'))
+        d = self.c().get('/api/qms/inspect/lot/?number=SUP-77').json()  # 공급자 라벨을 찍어도 찾는다
+        self.assertEqual(d['lot']['number'], lot.number)
+
     def test_form_only_usable_gauges(self):
         Gauge.objects.create(number='G-OLD', name='낡은', last_calibrated=timezone.localdate() - datetime.timedelta(days=400))
         Gauge.objects.create(number='G-OFF', name='중지', last_calibrated=timezone.localdate(), active=False)

@@ -119,9 +119,11 @@ class Command(BaseCommand):
             self.get(CustomerRule, {'customer': name}, partner=partner, containment_hours=h, corrective_days=d)
 
         # 채번 규칙·코드값: 이 명령이 만든 것만 EX 머리글로 (본 규칙은 건드리지 않는다)
-        for name, target, pattern in (('EX-품번', 'ITEM', 'EX-{일련3}'), ('EX-문서', 'DOC', 'EX-DOC-{일련4}')):
+        # LOT 예시는 사용 중지로 둔다(켜면 실제 원자재 LOT 번호가 바뀐다)
+        for name, target, pattern, kw in (('EX-품번', 'ITEM', 'EX-{일련3}', {}), ('EX-문서', 'DOC', 'EX-DOC-{일련4}', {}),
+                                          ('EX-원자재 LOT', 'LOT', 'EX-R-{날짜}-{일련3}', {'item_type': 'RAW', 'active': False})):
             if not NumberRule.objects.filter(name=name).exists():
-                r = NumberRule(name=name, target=target, pattern=pattern, sort=900)
+                r = NumberRule(name=name, target=target, pattern=pattern, sort=900, **kw)
                 r.full_clean()
                 r.save()
         for code, name in (('EX', '예시 고객사 A'), ('EY', '예시 고객사 B'), ('EZ', '예시 고객사 C')):
