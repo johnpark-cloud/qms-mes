@@ -1,4 +1,9 @@
+import os
+from pathlib import Path
+
 from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied
+from django.core.management import CommandError, call_command
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
@@ -14,6 +19,7 @@ from core.export import XLSX, export_table
 from core.importer import (guide, headers, preview_import, run_import, standard_profile, target_of, targets, template_csv,
                            template_xlsx)
 from core.modules import active, module_of_model
+from core import renumber
 from core.number_presets import install
 from core.models import CodeValue, ImportLog, code_groups, ImportProfile, Item, NumberRule, Process, Project
 from core.numbering import (NumberingError, candidates, codebook, default_item_type, describe_text, fields,
@@ -322,6 +328,32 @@ class NumberRuleReplaceView(APIView):
         except ValidationError as e:
             return Response(e.message_dict, status=400)
         return Response({'id': rule.pk, 'name': rule.name, 'replaced': rule.pk != old.pk})
+
+
+class RenumberView(APIView):
+    """채번 화면 「번호 일괄 바꾸기」(core/renumber.py). 시스템 관리자만.
+    plan: 새 번호 미리보기(저장 안 함). apply: 비밀번호 재입력 → 백업(실패하면 중단) → 고친 계획 적용(하나라도 틀리면 아무것도 안 바꿈)."""
+    schema = None
+
+    def post(self, request, pk):
+        if not request.user.is_superuser:
+            raise PermissionDenied
+        rule = get_object_or_404(NumberRule, pk=pk)
+        if request.data.get('mode') != 'apply':
+            return Response({'rows': [{'old': o, 'new': n, 'memo': m} for o, n, m in renumber.plan(rule)]})
+        if not request.user.check_password(str(request.data.get('password') or '')):
+            return Response({'detail': '비밀번호가 맞지 않습니다.'}, status=400)
+        rows = [(str(r.get('old') or ''), str(r.get('new') or '')) for r in request.data.get('rows') or []]
+        dest = os.environ.get('QMS_BACKUP_DIR') or str(Path.home() / 'qms-backup')  # 서버시작.bat과 같은 기본 폴더
+        try:
+            call_command('backup', dest)
+        except (CommandError, OSError) as e:
+            return Response({'detail': f'백업에 실패해 바꾸지 않았습니다: {e}'}, status=400)
+        try:
+            changed = renumber.apply(rule, rows)
+        except ValueError as e:
+            return Response({'detail': str(e)}, status=400)
+        return Response({'changed': changed, 'backup': dest})
 
 
 class ProjectOptionsView(APIView):

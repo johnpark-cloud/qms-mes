@@ -163,6 +163,16 @@ try:
         except Exception as e:
             check('채번 설정: 규칙 고치기(새 규칙 + 옛 규칙 사용 중지)', False, str(e)[:80])
 
+        try:  # 「번호 일괄 바꾸기」: 미리보기만(적용은 백업을 만들므로 단위 테스트에서 본다)
+            page.locator('div', has=page.get_by_role('link', name='기본 LOT', exact=True)).last.get_by_role('button', name='번호 일괄 바꾸기').click()
+            dlg = page.get_by_role('dialog')
+            dlg.get_by_text('번호 일괄 바꾸기').wait_for()
+            dlg.locator('.ant-table-tbody').wait_for()
+            check('채번 설정: 번호 일괄 바꾸기 미리보기', dlg.locator('.ant-alert-error').count() == 0)
+            page.keyboard.press('Escape')
+        except Exception as e:
+            check('채번 설정: 번호 일괄 바꾸기 미리보기', False, str(e)[:80])
+
         manage('shell', '-c', "from core.models import Item, Lot; i=Item.objects.create(code='E2E-R1', name='E2E 양극재', item_type='RAW'); Lot.objects.create(number='RAW-2611-001', item=i)")
         page.goto('/app/todo')
         page.get_by_role('button', name='명령창 열기').wait_for()  # 화면이 뜬 뒤에 단축키를 누른다

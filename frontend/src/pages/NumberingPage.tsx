@@ -2,9 +2,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Collapse, Input, InputNumber, Popover, Segmented, Select, Space, Tag } from 'antd'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { fetchMe } from '../api/auth'
 import { ApiError, api } from '../api/client'
 import type { NumberPart, NumberRuleOptions } from '../api/master'
 import { Plate, type NumberTarget } from '../components/NumberPicker'
+import RenumberModal from './RenumberModal'
 
 interface Group { name: string; width: number; has_parent: boolean; values: { code: string; name: string }[] }
 interface Blocks { groups: Group[]; rules: { name: string; target: NumberTarget }[] }
@@ -67,6 +69,8 @@ export default function NumberingPage() {
   const [textDraft, setTextDraft] = useState('-')
   const [only, setOnly] = useState<Record<string, string[]>>({})
   const [editing, setEditing] = useState<{ id: number; name: string; version: unknown } | null>(null)
+  const [renumbering, setRenumbering] = useState<{ id: number; name: string } | null>(null)
+  const me = useQuery({ queryKey: ['me'], queryFn: fetchMe, staleTime: Infinity }).data
 
   const meta = useQuery({ queryKey: ['numbering-blocks'], queryFn: () => api<Blocks>('/api/core/numbering/blocks/') })
   const list = useQuery({ queryKey: ['numbering-options', target], queryFn: () => api<{ rules: NumberRuleOptions[] }>(`/api/core/numbering/options/?target=${target}`) })
@@ -208,12 +212,14 @@ export default function NumberingPage() {
           {list.data?.rules.length === 0 && <span className="muted">아직 없습니다.</span>}
           {list.data?.rules.map((r) => (
             <div key={r.id} style={{ marginBottom: 12 }}>
-              <Link to={`/r/core/numberrule/${r.id}`}>{r.name}</Link> <Button size="small" onClick={() => edit(r)}>고치기</Button> <span className="muted">{r.item_type && `· ${ITEM_TYPES.find((x) => x.value === r.item_type)?.label}`} · {r.pattern}</span>
+              <Link to={`/r/core/numberrule/${r.id}`}>{r.name}</Link> <Button size="small" onClick={() => edit(r)}>고치기</Button>{' '}
+              {me?.is_superuser && <Button size="small" onClick={() => setRenumbering(r)}>번호 일괄 바꾸기</Button>} <span className="muted">{r.item_type && `· ${ITEM_TYPES.find((x) => x.value === r.item_type)?.label}`} · {r.pattern}</span>
               <Plate parts={r.parts} />
             </div>
           ))}
         </div>
       </Space>
+      {renumbering && <RenumberModal rule={renumbering} onClose={() => setRenumbering(null)} />}
     </div>
   )
 }

@@ -63,3 +63,61 @@ class RenumberTest(TestCase):
         self.assertTrue(Item.objects.filter(code=self.n(1, 7)).exists())
         with self.assertRaises(CommandError):
             call_command('renumber', '없는 규칙', plan=str(out), stdout=io.StringIO())
+
+
+class RenumberApiTest(TestCase):
+    """채번 화면 「번호 일괄 바꾸기」: 미리보기 → 비밀번호 재입력 → 백업 → 적용."""
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+        install()
+        self.rule = NumberRule.objects.get(name='기본 품번')
+        self.old = Item.objects.create(code='OLD-1', name='원자재', item_type='RAW')
+        self.boss = User.objects.create_superuser('boss', password='pw-boss-1')
+        self.client.force_login(self.boss)
+        self.url = f'/api/core/numbering/{self.rule.pk}/renumber/'
+
+    def post(self, **data):
+        return self.client.post(self.url, data, content_type='application/json')
+
+    def test_preview_saves_nothing(self):
+        r = self.post(mode='plan')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual([x['old'] for x in r.json()['rows']], ['OLD-1'])
+        self.assertTrue(r.json()['rows'][0]['new'])
+        self.assertTrue(Item.objects.filter(code='OLD-1').exists())
+
+    def test_apply_needs_password_and_backs_up_first(self):
+        from unittest import mock
+        new = self.post(mode='plan').json()['rows'][0]['new']
+        rows = [{'old': 'OLD-1', 'new': new}]
+        with mock.patch('core.api.master.call_command') as backup:
+            self.assertEqual(self.post(mode='apply', rows=rows, password='틀림').status_code, 400)
+            backup.assert_not_called()
+            r = self.post(mode='apply', rows=rows, password='pw-boss-1')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()['changed'], 1)
+        self.assertEqual(backup.call_args.args[0], 'backup')
+        self.old.refresh_from_db()
+        self.assertEqual(self.old.code, new)
+
+    def test_backup_failure_or_bad_row_changes_nothing(self):
+        from unittest import mock
+        from django.core.management import CommandError
+        new = self.post(mode='plan').json()['rows'][0]['new']
+        with mock.patch('core.api.master.call_command', side_effect=CommandError('pg_dump 없음')):
+            r = self.post(mode='apply', rows=[{'old': 'OLD-1', 'new': new}], password='pw-boss-1')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('백업', r.json()['detail'])
+        with mock.patch('core.api.master.call_command'):
+            r = self.post(mode='apply', rows=[{'old': 'OLD-1', 'new': 'X1'}], password='pw-boss-1')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('모양', r.json()['detail'])
+        self.assertTrue(Item.objects.filter(code='OLD-1').exists())
+
+    def test_superuser_only(self):
+        from django.contrib.auth.models import Permission, User
+        staff = User.objects.create_user('staff', password='x', is_staff=True)
+        staff.user_permissions.set(Permission.objects.filter(codename__in=['add_numberrule', 'change_numberrule']))
+        self.client.force_login(staff)
+        self.assertEqual(self.post(mode='plan').status_code, 403)
