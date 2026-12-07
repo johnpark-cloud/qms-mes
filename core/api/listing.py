@@ -29,8 +29,9 @@ def field_controls(model, names, base_qs):
         elif isinstance(f, models.BooleanField):
             d['options'] = [{'value': '1', 'label': '예'}, {'value': '0', 'label': '아니오'}]
         elif f.is_relation:
-            objs = f.related_model.objects.filter(pk__in=base_qs.values(n))[:FK_OPTIONS]
-            d['options'] = [{'value': str(o.pk), 'label': str(o)} for o in objs]
+            to = f.target_field.attname  # to_field='key'처럼 pk가 아닌 칸을 가리키는 외래키도 있다
+            objs = f.related_model.objects.filter(**{f'{to}__in': base_qs.values(n)})[:FK_OPTIONS]
+            d['options'] = [{'value': str(getattr(o, to)), 'label': str(o)} for o in objs]
         elif isinstance(f, models.DateField):  # DateTimeField 포함
             d.update(type='date', path=f'{n}__date' if isinstance(f, models.DateTimeField) else n)
         else:

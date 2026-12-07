@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Button, Modal, Select, Space, Spin, message } from 'antd'
+import { Alert, Button, Modal, Select, Space, Spin, message } from 'antd'
 import { useCallback, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../../api/client'
@@ -56,6 +56,7 @@ export default function RecordList() {
     (tab: string, q: string, page: number, extra: string) => api<ListPage>(`${base}?tab=${tab}&q=${encodeURIComponent(q)}&page=${page}${extra}`),
     [base],
   )
+  if (head.isError) return <Alert type="error" showIcon title={`목록을 불러오지 못했습니다: ${head.error.message}`} />  // 끝없는 로딩 대신 까닭을 보인다
   if (!head.data) return <Spin />
   const h = head.data
   return (

@@ -183,6 +183,16 @@ class RecordsApiTest(TestCase):
         self.client.force_login(User.objects.create_user('nobody', password='pw', is_staff=True))  # 볼 권한 없는 묶음은 없는 것과 같다
         self.assertEqual(self.client.get('/api/hub/', {'group': '품질보증 및 개선'}).status_code, 404)
 
+    def test_list_filter_fk_to_non_pk_field(self):  # 코드 묶음 상위(to_field=key): PostgreSQL에서 목록이 깨지던 오류
+        from core.models import CodeGroup
+        top = CodeGroup.objects.create(name='대분류', width=1, kind=CodeGroup.DIGIT)
+        CodeGroup.objects.create(name='소분류', width=1, kind=CodeGroup.DIGIT, parent=top)
+        d = self.client.get('/api/records/core.codegroup/?tab=all').json()
+        f = {x['key']: x for x in d['filters']}
+        self.assertIn({'value': top.key, 'label': str(top)}, f['parent']['options'])  # 기본 묶음(자재 대·중·소)도 함께 나온다
+        d = self.client.get(f'/api/records/core.codegroup/?tab=all&f_parent={top.key}').json()
+        self.assertEqual([r['cells']['name'] for r in d['results']], ['소분류'])
+
     def test_list_sort_and_filter(self):  # 열 머리 정렬, 선택지·참/거짓·외래키·날짜 필터, 엑셀도 같은 조건
         from qms.models import Gauge
         old = timezone.localdate() - datetime.timedelta(days=30)
