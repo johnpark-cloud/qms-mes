@@ -39,6 +39,7 @@ import Hub from './pages/Hub'
 import NcNew from './pages/NcNew'
 import LotNew from './pages/LotNew'
 import NumberingPage from './pages/NumberingPage'
+import ProcessMonitor from './pages/ProcessMonitor'
 import MyLeavePay from './pages/MyLeavePay'
 import RecordList from './pages/records/RecordList'
 import RecordNew from './pages/records/RecordNew'
@@ -123,6 +124,7 @@ function App() {
               <Route path="suppliers" element={<Suppliers />} />
               <Route path="customers" element={<Customers />} />
               <Route path="inventory" element={<Inventory />} />
+              <Route path="process-monitor" element={<ProcessMonitor />} />
               <Route path="flow" element={<Flow />} />
               <Route path="spc/:id" element={<Spc />} />
               <Route path="me" element={<MyLeavePay />} />

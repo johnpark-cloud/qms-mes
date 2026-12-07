@@ -49,6 +49,7 @@ urlpatterns = [
     path('suppliers/grade/', analysis.SupplierGradeView.as_view()),
     path('customers/', analysis.CustomersView.as_view()),
     path('spc/<int:pk>/', analysis.SpcView.as_view()),
+    path('process-monitor/', analysis.ProcessMonitorView.as_view()),
     path('memos/', memos.MemoListView.as_view()),
     path('audit-pack/', audit.AuditPackView.as_view()),
     path('memos/<int:pk>/', memos.MemoEditView.as_view()),

@@ -1388,6 +1388,16 @@ try:
             ok, page_err = False, str(e)[:120]
         check('ERP: 재고 현황', ok, page.url if ok else page_err)
 
+        # 공정 현황: 진행 중 작업지시 품목의 공정 카드(없으면 빈 안내)
+        try:
+            page.goto('/app/process-monitor')
+            page.get_by_role('heading', name='공정 현황').wait_for(timeout=5000)
+            page.locator('section[data-item], .ant-empty').first.wait_for(timeout=5000)
+            ok, page_err = True, f"품목 {page.locator('section[data-item]').count()}개"
+        except Exception as e:
+            ok, page_err = False, str(e)[:120]
+        check('MES: 공정 현황', ok, page_err)
+
         # 목록 열 설정: 수주 목록에서 창 열고 닫기(저장은 안 함)
         try:
             page.goto('/app/r/core/salesorder')

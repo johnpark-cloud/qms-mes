@@ -10,7 +10,7 @@ from rest_framework.views import APIView
 from core.api.permissions import require_perm
 from core.models import ListColumns, Partner
 from core.relations import record_url
-from qms import kpi, spc
+from qms import kpi, process_monitor, spc
 from qms.models import Characteristic, QualityObjective
 
 
@@ -142,3 +142,12 @@ class SpcView(APIView):
                            'xbar': _num(p['xbar']), 'r': _num(p['r']), 'alarms': p['alarms'], 'nc_url': nc})
         return Response({**out, 'kind': res['kind'], 'n': res['n'], 'sigma': _num(res['sigma']), 'cpk': _num(res['cpk']),
                          'limits': {k: _num(v) for k, v in res['limits'].items()}, 'points': points})
+
+
+class ProcessMonitorView(APIView):
+    """공정 현황: 진행 중 품목의 공정별 실적과 공정 검사 특성 SPC 상태(qms/process_monitor.py)."""
+    schema = None
+
+    def get(self, request):
+        require_perm(request.user, 'core.view_workorder')
+        return Response({'items': process_monitor.board(with_spc=request.user.has_perm('qms.view_measurement'))})

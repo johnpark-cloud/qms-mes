@@ -16,7 +16,7 @@ APP_PAGES = {'/admin/core/item/': '/app/items', '/admin/core/process/': '/app/pr
              # 옛 서버 화면 → 같은 일을 하는 새 화면 (옛 주소는 새 화면으로 넘어간다)
              '/todo/': '/app/todo', '/overview/': '/app/overview', '/inspect/': '/app/inspect', '/ledger/': '/app/ledger', '/documents/': '/app/documents', '/import/': '/app/import', '/numbering/': '/app/numbering',
              '/trace/': '/app/trace', '/memo/inbox/': '/app/memos', '/nc/new/': '/app/nc-new',
-             '/kpi/': '/app/kpi', '/suppliers/': '/app/suppliers', '/audit-pack/': '/app/audit-pack', '/clauses/': '/app/clauses', '/skills/': '/app/skills', '/customers/': '/app/customers', '/inventory/': '/app/inventory', '/flow/': '/app/flow',
+             '/kpi/': '/app/kpi', '/suppliers/': '/app/suppliers', '/audit-pack/': '/app/audit-pack', '/clauses/': '/app/clauses', '/skills/': '/app/skills', '/customers/': '/app/customers', '/inventory/': '/app/inventory', '/process-monitor/': '/app/process-monitor', '/flow/': '/app/flow',
              '/memo/new/': '/app/memos', '/admin/core/moduleswitch/': '/app/modules',
              '/admin/auth/user/': '/app/users'}
 
@@ -80,7 +80,7 @@ NO_HUB = (HOME, '분석 및 보고서')  # 묶음 제목을 눌러도 한눈에 
 
 # 하위 메뉴 → 상위 메뉴(같은 묶음, 바로 위에 둔다). 새 화면 사이드바엔 상위만 보이고 하위는 그 화면 위 탭으로 연다.
 # 상위 메뉴를 볼 권한이 없으면 하위 메뉴가 사이드바에 그대로 보인다(core/api/views.py me_payload).
-SUB = {'생산실적': '작업지시', '불량 유형별 수량': '작업지시', 'LOT 추적': 'LOT',
+SUB = {'생산실적': '작업지시', '공정 현황': '작업지시', '불량 유형별 수량': '작업지시', 'LOT 추적': 'LOT',
        '검사 기록': '검사 입력', '검사 관리대장': '검사 입력', '교정 이력': '계측기 관리', '측정시스템 분석(MSA)': '계측기 관리',
        '부적합 등록': '부적합(NCR)', '보류': '부적합(NCR)',
        '체크리스트·증적': '심사 관리', '심사 자료 출력': '심사 관리', '규격·조항': '규격 조항 매트릭스',
@@ -104,6 +104,7 @@ NAV = [
                     ('재고 현황', 'inventory', 'core.view_lot'),
                     ('재고 조정', 'admin:core_stockadjustment_changelist', 'core.view_stockadjustment')]),
     ('생산관리 (MES)', [('작업지시', 'admin:core_workorder_changelist', 'core.view_workorder'),
+                   ('공정 현황', 'process_monitor', 'core.view_workorder'),  # 공정별 실적·SPC 상태(/app/process-monitor)
                    ('생산실적', 'admin:core_workresult_changelist', 'core.view_workresult'),
                    ('불량 유형별 수량', 'admin:core_defectentry_changelist', 'core.view_defectentry'),
                    ('LOT', 'admin:core_lot_changelist', 'core.view_lot'),
