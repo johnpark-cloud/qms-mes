@@ -47,6 +47,9 @@ class Spec(NamedTuple):
     content: bool = False  # 문서 내용(절·표) 구역: 개정은 sections 칸, 문서는 최신 개정의 내용을 읽기로 보인다
     body: str = ''  # 긴 본문 칸: 칸 표가 아니라 아래 「본문」 구역(편집·이전 개정과 비교, 모델 previous), 양식지 본문(W7)
     sections: tuple = ()  # (구역 이름, 칸들): 기록 화면을 구역 카드로 나눈다. 빠진 칸은 「기타」, 비면 「기본 정보」 하나(P1)
+    # (모델 메서드 이름, 버튼 이름): 기록 화면 버튼(POST …/action/<이름>/). change_ 권한, 잠긴 기록에는 안 보인다.
+    # 모델에 can_<이름>()이 있으면 그것이 참일 때만 보인다. 규칙은 메서드가 ValidationError로 막는다
+    actions: tuple = ()
 
 
 # 승인 서명·판정 경로로만 바뀌는 칸. 범용 저장(PATCH)은 이 칸을 받지 않는다(REC-06).
@@ -73,6 +76,7 @@ LABELS = {'core.downtime': {'duration_min': '정지 시간(분)'},
                                 'delay': '지연'},
           'qms.changerequest': {'first_article_state': '초품 합격'},
           'qms.ppapelement': {'record': '증적 기록'},
+          'qms.faireport': {'result_text': '결과'},
           'qms.evidence': {'record': '증적 기록'},
           'core.workorder': {'progress': '진도율(%)'},
           'core.shipment': {'outgoing_result': '출하검사'}}
@@ -557,6 +561,41 @@ SPECS = {
         order=('submission', 'number'),
         edit=('requirement', 'note', 'document', 'record'),
         lock_parent='submission'),
+    # 초도품 검사(FAI, AS9102): 양식 1 = 보고서, 양식 2 = 자재·특수공정·기능시험, 양식 3 = 특성. 승인 뒤 자재·특성까지 잠긴다
+    'qms.faireport': Spec(
+        sections=(('양식 1 부품 정보', ('number', 'item', 'item_rev', 'lot', 'supplier', 'reason', 'kind', 'baseline', 'inspected_on')),
+                  ('결과·승인', ('result_text', 'note', 'approved_by', 'approved_at'))),
+        fields=('number', 'item', 'item_rev', 'lot', 'supplier', 'reason', 'kind', 'baseline', 'inspected_on', 'result_text', 'note',
+                'approved_by', 'approved_at'),
+        columns=('number', 'item', 'lot', 'reason', 'kind', 'inspected_on', 'result_text', 'approved_at'),
+        search=('number', 'item__code', 'item__name', 'lot__number'),
+        tabs=(ALL, ('draft', '초안', lambda qs: qs.filter(approved_at__isnull=True)),
+              ('approved', '승인됨', lambda qs: qs.filter(approved_at__isnull=False))),
+        children=(Child('materials', '양식 2 자재·특수공정·기능시험', ('kind', 'name', 'spec_no', 'partner', 'cert_no'), ('pk',)),
+                  Child('characteristics', '양식 3 특성 검사 결과',
+                        ('char_no', 'location', 'designator', 'requirement', 'lsl', 'usl', 'result_value', 'ok', 'gauge', 'nonconformance'),
+                        ('char_no', 'pk'))),
+        edit=('item_rev', 'reason', 'kind', 'supplier', 'baseline', 'inspected_on', 'note'),
+        create=('item', 'lot', 'reason', 'kind', 'supplier', 'baseline', 'item_rev', 'inspected_on', 'note'),
+        actions=(('load_spec_characteristics', '검사기준 특성 불러오기'),)),
+    'qms.faimaterial': Spec(
+        fields=('fai', 'kind', 'name', 'spec_no', 'partner', 'cert_no'),
+        columns=('fai', 'kind', 'name', 'spec_no', 'partner', 'cert_no'),
+        search=('name', 'spec_no', 'cert_no', 'fai__number'),
+        side=('relations', 'history'),
+        edit=('kind', 'name', 'spec_no', 'partner', 'cert_no'),
+        create=('fai', 'kind', 'name', 'spec_no', 'partner', 'cert_no'),
+        lock_parent='fai'),
+    'qms.faicharacteristic': Spec(
+        fields=('fai', 'char_no', 'location', 'designator', 'requirement', 'lsl', 'usl', 'result_value', 'ok', 'gauge',
+                'nonconformance', 'characteristic'),
+        columns=('fai', 'char_no', 'designator', 'requirement', 'result_value', 'ok', 'nonconformance'),
+        search=('requirement', 'location', 'fai__number'),
+        side=('relations', 'history'),
+        order=('fai', 'char_no'),
+        edit=('char_no', 'location', 'designator', 'requirement', 'lsl', 'usl', 'result_value', 'ok', 'gauge'),
+        create=('fai', 'char_no', 'location', 'designator', 'requirement', 'lsl', 'usl', 'result_value', 'ok', 'gauge'),
+        lock_parent='fai'),
     # 경영검토(ISO 9001 9.3): 품질 성과·이전 조치 상태는 등록할 때 비어 있으면 자동 요약(qms/review.py). 승인 뒤 잠금, 조치 완료일은 계속 기록
     'qms.managementreview': Spec(
         fields=('held_on', 'period_start', 'period_end', 'chair', 'attendees', 'prev_actions', 'issues', 'customer_feedback',
@@ -954,6 +993,9 @@ DOCS = {
         ('고객', ('customer_notice', 'customer_status', 'customer_approval_ref')),
         ('검토', ('reviewer', 'reviewed_at', 'review_comment')),
         ('승인·초품', ('approved_by', 'approved_at', 'first_article_state')))),
+    'qms.faireport': ('초도품 검사 보고서(FAI, AS9102)', (
+        ('양식 1 부품 번호·책임', ('number', 'item', 'item_rev', 'lot', 'supplier', 'reason', 'kind', 'baseline', 'inspected_on')),
+        ('결과', ('result_text', 'note')))),
     'qms.managementreview': ('경영검토 회의록', (
         ('회의', ('held_on', 'period_start', 'period_end', 'chair', 'attendees')),
         ('입력 (9.3.2)', ('prev_actions', 'issues', 'customer_feedback', 'performance', 'resources', 'risks', 'improvements')),

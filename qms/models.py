@@ -1857,6 +1857,203 @@ class PpapElement(models.Model):
         super().save(*args, **kwargs)
 
 
+# ---------- 초도품 검사 FAI (AS9102) ----------
+
+def _fai_number():
+    """FAI-YYMMDD-001: 날짜별 순번 (부적합·CAPA와 같은 방식)."""
+    prefix = timezone.localtime().strftime('FAI-%y%m%d-')
+    last = FaiReport.objects.filter(number__startswith=prefix).order_by('-number').values_list('number', flat=True).first()
+    return f'{prefix}{int(last[-3:]) + 1 if last and last[-3:].isdigit() else 1:03d}'
+
+
+FAI_LOCKED_MSG = '승인된 FAI 보고서는 수정할 수 없습니다. 새 FAI를 만드세요.'
+
+
+class FaiReport(Approvable):
+    """초도품 검사 보고서(AS9102 양식 1). 특성(양식 3)이 모두 판정돼야 승인되고, 승인 뒤에는 자재·특성까지 잠긴다.
+    부분 FAI는 같은 품목의 승인된 FAI를 기준으로 바뀐 특성만 검사한다."""
+    REASONS = [('NEW', '신규'), ('DESIGN', '설계 변경'), ('PROCESS', '공정·설비 변경'), ('SOURCE', '공급처 변경'),
+               ('LAPSE', '2년 미생산'), ('CUSTOMER', '고객 요구')]
+    FULL, PARTIAL = 'FULL', 'PARTIAL'
+    KINDS = [(FULL, '전체'), (PARTIAL, '부분')]
+    RESULTS = {'PASS': '합격', 'FAIL': '불합격', '': ''}
+
+    number = models.CharField('FAI 번호', max_length=50, unique=True, default=_fai_number)
+    item = models.ForeignKey(Item, on_delete=models.PROTECT, related_name='fai_reports', verbose_name='품목')
+    item_rev = models.CharField('품목 개정', max_length=50, blank=True, help_text='비우면 검사일의 설계 개정(ECO)으로 채운다')
+    lot = models.ForeignKey(Lot, on_delete=models.PROTECT, related_name='fai_reports', verbose_name='LOT')
+    reason = models.CharField('FAI 사유', max_length=10, choices=REASONS)
+    kind = models.CharField('구분', max_length=10, choices=KINDS, default=FULL)
+    supplier = models.ForeignKey('core.Partner', on_delete=models.PROTECT, null=True, blank=True, related_name='fai_reports',
+                                 verbose_name='공급처', help_text='외주·구매품 FAI면 공급처')
+    baseline = models.ForeignKey('self', on_delete=models.PROTECT, null=True, blank=True, related_name='partials',
+                                 verbose_name='기준 FAI', help_text='부분 FAI면 같은 품목의 승인된 FAI')
+    inspected_on = models.DateField('검사일', default=timezone.localdate)
+    note = models.TextField('비고', blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '초도품 검사(FAI)'
+        ordering = ['-pk']
+
+    def __str__(self):
+        return f'{self.number} {self.item.code}'
+
+    @property
+    def result(self):
+        """특성 중 불합격이 있으면 FAIL, 특성이 있고 모두 합격이면 PASS, 그 밖(특성 없음·판정 안 한 특성)은 ''."""
+        oks = list(self.characteristics.values_list('ok', flat=True)) if self.pk else []
+        if False in oks:
+            return 'FAIL'
+        return 'PASS' if oks and all(oks) else ''
+
+    @property
+    def result_text(self):
+        return self.RESULTS[self.result]
+
+    def clean(self):
+        if self.kind == self.PARTIAL:
+            b = self.baseline
+            if b is None:
+                raise ValidationError({'baseline': '부분 FAI는 기준 FAI를 골라야 합니다.'})
+            if b.item_id != self.item_id:
+                raise ValidationError({'baseline': '기준 FAI는 같은 품목이어야 합니다.'})
+            if not b.is_approved or b.pk == self.pk:
+                raise ValidationError({'baseline': '기준 FAI는 승인된 FAI여야 합니다.'})
+        if self.approved_at and self.pk:
+            chars = list(self.characteristics.all())
+            if not chars:
+                raise ValidationError('특성(양식 3)이 하나도 없어 승인할 수 없습니다.')
+            if missing := [c.char_no for c in chars if c.ok is None]:
+                raise ValidationError(f'판정하지 않은 특성이 있어 승인할 수 없습니다: {", ".join(map(str, missing))}번')
+
+    def save(self, *args, **kwargs):
+        if not self.item_rev and self.item_id:
+            self.item_rev = self.item.revision_on(self.inspected_on)
+        self.clean()
+        if self._state.adding:
+            return save_numbered(self, _fai_number, r'FAI-\d{6}-\d{3}', lambda: super(FaiReport, self).save(*args, **kwargs))
+        super().save(*args, **kwargs)
+
+    def can_load_spec_characteristics(self):
+        return not self.is_approved and not self.characteristics.exists()
+
+    @transaction.atomic
+    def load_spec_characteristics(self):
+        """「검사기준 특성 불러오기」: 품목의 승인된 최신 검사기준서 특성으로 양식 3을 채운다. 특성이 없을 때만."""
+        if self.is_approved:
+            raise ValidationError(FAI_LOCKED_MSG)
+        if self.characteristics.exists():
+            raise ValidationError('이미 특성이 있습니다. 불러오기는 특성이 없을 때만 됩니다.')
+        specs = [s for t in sorted(InspectionSpec.types_for(self.item)) if (s := InspectionSpec.current(self.item, t))]
+        chars = [c for s in specs for c in s.characteristics.order_by('pk')]
+        if not chars:
+            raise ValidationError('이 품목에 승인된 검사기준서 특성이 없습니다.')
+        designator = {'CC': FaiCharacteristic.KC, 'SC': FaiCharacteristic.SPECIAL}
+        for no, c in enumerate(chars, 1):
+            FaiCharacteristic.objects.create(fai=self, char_no=no, requirement=f'{c.name} {c.spec_text()}', lsl=c.lsl, usl=c.usl,
+                                             designator=designator.get(c.special, ''), characteristic=c)
+        return len(chars)
+
+
+def _fai_child_lock(obj):
+    if obj.fai.is_approved and not getattr(obj, '_edit_unlocked', False):
+        raise ValidationError(FAI_LOCKED_MSG)
+
+
+class FaiMaterial(models.Model):
+    """FAI 양식 2: 자재·특수공정·기능시험 근거(성적서 번호)."""
+    KINDS = [('MATERIAL', '자재'), ('SPECIAL', '특수공정'), ('FUNCTION', '기능시험')]
+
+    fai = models.ForeignKey(FaiReport, on_delete=models.CASCADE, related_name='materials', verbose_name='FAI')
+    kind = models.CharField('구분', max_length=10, choices=KINDS, default='MATERIAL')
+    name = models.CharField('자재·공정명', max_length=200, help_text='예: 알루미늄 6061-T6, 아노다이징')
+    spec_no = models.CharField('규격 번호', max_length=100, blank=True)
+    partner = models.ForeignKey('core.Partner', on_delete=models.PROTECT, null=True, blank=True, related_name='+',
+                                verbose_name='공급처')
+    cert_no = models.CharField('성적서 번호', max_length=100, blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = 'FAI 자재·특수공정'
+        ordering = ['fai', 'pk']
+
+    def __str__(self):
+        return f'{self.get_kind_display()} {self.name}'
+
+    def save(self, *args, **kwargs):
+        _fai_child_lock(self)
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        _fai_child_lock(self)
+        return super().delete(*args, **kwargs)
+
+
+class FaiCharacteristic(models.Model):
+    """FAI 양식 3: 도면 특성 하나의 요구와 실측. 규격과 숫자 측정값이 있으면 자동 판정하고, 불합격이면 부적합(→ LOT 보류)을 한 번 만든다."""
+    KC, SPECIAL = 'KC', 'SPECIAL'
+    DESIGNATORS = [('', '일반'), (KC, 'KC'), (SPECIAL, '특별특성')]
+
+    fai = models.ForeignKey(FaiReport, on_delete=models.CASCADE, related_name='characteristics', verbose_name='FAI')
+    char_no = models.PositiveIntegerField('특성 번호')
+    location = models.CharField('도면 위치', max_length=50, blank=True, help_text='예: 시트 1 C3')
+    designator = models.CharField('특성 구분', max_length=10, choices=DESIGNATORS, blank=True)
+    requirement = models.CharField('요구사항', max_length=200, help_text='도면 치수·공차·주기 그대로')
+    lsl = models.DecimalField('하한(LSL)', max_digits=14, decimal_places=5, null=True, blank=True)
+    usl = models.DecimalField('상한(USL)', max_digits=14, decimal_places=5, null=True, blank=True)
+    result_value = models.CharField('측정 결과', max_length=100, blank=True)
+    ok = models.BooleanField('판정', null=True, blank=True, choices=[(True, '합격'), (False, '불합격')],
+                             help_text='규격과 숫자 측정값이 있으면 자동 판정. 그 밖은 직접 고른다')
+    gauge = models.ForeignKey(Gauge, on_delete=models.PROTECT, null=True, blank=True, related_name='+', verbose_name='계측기')
+    nonconformance = models.ForeignKey(Nonconformance, on_delete=models.PROTECT, null=True, blank=True, related_name='+',
+                                       verbose_name='부적합')
+    characteristic = models.ForeignKey(Characteristic, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+                                       verbose_name='검사기준 항목')
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = 'FAI 특성'
+        ordering = ['fai', 'char_no']
+
+    def __str__(self):
+        return f'{self.fai.number} #{self.char_no} {self.requirement}'
+
+    def value(self):
+        try:
+            v = Decimal(self.result_value.strip())
+        except InvalidOperation:
+            return None
+        return v if v.is_finite() else None
+
+    def clean(self):
+        check_limits(self)
+        g = self.gauge
+        if g and not g.usable_on(self.fai.inspected_on):
+            raise ValidationError(f'계측기 {g.number}은(는) 교정 기한({g.next_due})이 지났거나 사용 중지되어 측정에 쓸 수 없습니다.')
+        c = self.characteristic
+        if g and c and g.fits(c) is False:  # 범위 검사는 단위가 있는 검사기준 항목에 이어진 특성만
+            raise ValidationError(f'계측기 {g.number}({g.ranges_text()})로는 {c.name} 규격({c.spec_text()})을 잴 수 없습니다.')
+
+    @transaction.atomic
+    def save(self, *args, **kwargs):
+        _fai_child_lock(self)
+        self.clean()
+        v = self.value()
+        if v is not None and (self.lsl is not None or self.usl is not None):
+            self.ok = (self.lsl is None or v >= self.lsl) and (self.usl is None or v <= self.usl)
+        if self.ok is False and self.nonconformance_id is None:
+            r = self.fai
+            self.nonconformance = Nonconformance.objects.create(
+                lot=r.lot, origin='PROCESS', measured_value=f'{self.result_value} (요구 {self.requirement})'[:200],
+                special_char={'KC': 'CC', 'SPECIAL': 'SC'}.get(self.designator, ''),
+                description=f'초도품 검사 {r.number} 특성 {self.char_no} 불합격: {self.requirement}')
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        _fai_child_lock(self)
+        return super().delete(*args, **kwargs)
+
 # ---------- 경영검토 (ISO 9001 9.3) ----------
 
 class ManagementReview(Approvable):

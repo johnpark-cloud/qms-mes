@@ -116,6 +116,10 @@ class RecordsApiTest(TestCase):
         PurchaseOrderLine.objects.create(order=po, item=self.lot.item, qty=10, due_on=today)
         from core.models import StockAdjustment
         StockAdjustment.objects.create(lot=self.lot, qty=-1, reason='SCRAP')
+        from qms.models import FaiCharacteristic, FaiMaterial, FaiReport
+        fai = FaiReport.objects.create(item=self.lot.item, lot=self.lot, reason='NEW')
+        FaiMaterial.objects.create(fai=fai, name='알루미늄 6061')
+        FaiCharacteristic.objects.create(fai=fai, char_no=1, requirement='외관', ok=True)
         from qms.models import DocumentForm, FormRecord
         f = DocumentForm.objects.create(document=self.doc, code='QP-01-01', name='검사 의뢰서', direction=DocumentForm.IN)
         FormRecord.objects.create(form=f, author=self.root)

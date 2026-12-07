@@ -63,6 +63,7 @@ EXCLUDED = {'core.numberrule', 'core.fielddef', 'core.importprofile', 'qms.excel
             'qms.documentdistribution',  # 배포 대장: 개정을 고르는 화면에서 쓴다
             'qms.managementreview', 'qms.managementreviewaction',  # 경영검토 회의록: 회의 때 화면에서 쓴다
             'qms.fmeaaction',  # FMEA 조치: 관리계획서 항목에 유일 키가 없어 화면에서 쓴다
+            'qms.faireport', 'qms.faimaterial', 'qms.faicharacteristic',  # FAI: 양식 2·3 줄에 유일 키가 없어 다시 들여오면 겹친다. 화면에서 쓴다
             'qms.lpaaudit', 'qms.lparesult',  # LPA: 현장에서 화면으로 쓴다(결과 줄은 감사 생성 시 자동)
             'core.salesorder', 'core.salesorderline',  # 수주: 줄에 유일 키가 없어 다시 들여오면 겹친다. 화면에서 쓴다
             'core.purchaseorder', 'core.purchaseorderline',  # 발주: 수주와 같은 이유

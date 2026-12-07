@@ -21,7 +21,7 @@ from core.rules import child_editable
 from .models import (AuditChecklist, AuditFinding, AuditItem, Capa, Certificate, ChangeRequest, Characteristic, Clause, ClauseDocument, ControlPlan,
                      ControlPlanLine, FmeaAction, CustomerClaim, CustomerRule, Document, DocumentDistribution, DocumentForm, DocumentRevision, FormRecord, Evidence, ExcelTemplate, Gauge,
                      GaugeCalibration, MsaStudy,
-                     Inspection, InspectionSpec, InternalAudit, LpaAudit, LpaResult, ManagementReview, ManagementReviewAction, Measurement, Memo, MemoPhoto, PpapElement, PpapSubmission, ObjectiveResult, Qualification, QualityCost, QualityObjective, RetentionRule, Risk, Scar, Standard,
+                     Inspection, InspectionSpec, InternalAudit, LpaAudit, LpaResult, ManagementReview, ManagementReviewAction, Measurement, Memo, MemoPhoto, PpapElement, PpapSubmission, FaiCharacteristic, FaiMaterial, FaiReport, ObjectiveResult, Qualification, QualityCost, QualityObjective, RetentionRule, Risk, Scar, Standard,
                      Competency, CustomerSatisfaction, Training, TrainingAttendance)
 from .rules import NotApproved, make_specs_from_plan, new_spec_revision
 from .similar import similar_html
@@ -389,6 +389,45 @@ class PpapSubmissionAdmin(ApprovalAdminMixin, ReportLinksMixin, BaseAdmin):
             fields.append('level')  # 요소가 이미 수준에 맞춰 만들어졌다
         # 승인 후에도 제출일·고객 승인일은 기록한다
         return [f for f in fields if f not in PpapSubmission.AFTER_APPROVAL]
+
+
+class FaiMaterialInline(LockedWhenApprovedInline):
+    model = FaiMaterial
+    extra = 0
+    autocomplete_fields = ['partner']
+
+
+class FaiCharacteristicInline(LockedWhenApprovedInline):
+    model = FaiCharacteristic
+    extra = 0
+    fields = ['char_no', 'location', 'designator', 'requirement', 'lsl', 'usl', 'result_value', 'ok', 'gauge', 'nonconformance']
+    readonly_fields = ['nonconformance']
+
+
+@admin.register(FaiReport)
+class FaiReportAdmin(ApprovalAdminMixin, BaseAdmin):
+    list_display = ['number', 'item', 'lot', 'reason', 'kind', 'inspected_on', 'is_approved']
+    list_filter = ['reason', 'kind']
+    search_fields = ['number', 'item__code', 'lot__number']
+    autocomplete_fields = ['item', 'lot', 'supplier', 'baseline']
+    inlines = [FaiMaterialInline, FaiCharacteristicInline]
+
+
+@admin.register(FaiMaterial)
+class FaiMaterialAdmin(BaseAdmin):
+    list_display = ['fai', 'kind', 'name', 'spec_no', 'partner', 'cert_no']
+    list_filter = ['kind']
+    search_fields = ['name', 'cert_no', 'fai__number']
+    autocomplete_fields = ['fai', 'partner']
+
+
+@admin.register(FaiCharacteristic)
+class FaiCharacteristicAdmin(BaseAdmin):
+    list_display = ['fai', 'char_no', 'designator', 'requirement', 'result_value', 'ok', 'nonconformance']
+    list_filter = ['designator', 'ok']
+    search_fields = ['requirement', 'fai__number']
+    autocomplete_fields = ['fai', 'gauge']
+    readonly_fields = ['nonconformance']
 
 
 class ManagementReviewActionInline(admin.TabularInline):

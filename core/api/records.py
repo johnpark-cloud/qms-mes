@@ -348,6 +348,8 @@ def _detail(obj, spec, user):
             'dispose': [recordspec.editor(obj, n) for n in rules.DISPOSE_FIELDS] if isinstance(obj, Nonconformance) else None,
             'can_close': spec.close and not obj.closed_at and _perm(user, model, 'change'),
             'can_ack': spec.ack and bool(obj.approved_at) and not obj.reads.filter(user=user).exists(),
+            'actions': [] if locked or not _perm(user, model, 'change') else [
+                {'key': k, 'label': t} for k, t in spec.actions if getattr(obj, f'can_{k}', lambda: True)()],
             'links': _links(obj, user),
             'notices': _notices(obj, user),
             'requests': {'edit': _can_request(obj, EditRequest.EDIT, user),
@@ -572,6 +574,21 @@ class RecordAckView(APIView):
         obj = get_object_or_404(model, pk=pk)
         if not obj.reads.filter(user=request.user).exists():
             obj.reads.create(user=request.user)
+        return Response(_detail(model.objects.get(pk=pk), spec, request.user))
+
+
+class RecordActionView(APIView):
+    schema = None
+
+    def post(self, request, label, pk, key):
+        """기록 화면 버튼(설명서 actions): 그 이름의 모델 메서드를 부른다. change_ 권한, 잠긴 기록 거부, 업무 규칙은 메서드가 막는다."""
+        model, spec = _model(request.user, label)
+        if key not in dict(spec.actions):
+            raise Http404
+        require_perm(request.user, f'{model._meta.app_label}.change_{model._meta.model_name}')
+        obj = get_object_or_404(model, pk=pk)
+        rules.assert_editable(obj, request.user, spec.lock_parent)
+        getattr(obj, key)()
         return Response(_detail(model.objects.get(pk=pk), spec, request.user))
 
 

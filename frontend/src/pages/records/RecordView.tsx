@@ -40,7 +40,9 @@ interface Detail {
   fields: Field[]; children: Child[]; side: string[]; list_url: string; groups: Group[]
   sections: { label: string; keys: string[] }[] // 구역 카드(core/recordspec.py sections_of)
   version: number; locked: boolean; edit: Edit[]; can_change: boolean; can_approve: boolean
-  can_dispose: boolean; dispose: Edit[] | null; can_close: boolean; can_ack?: boolean; links: { label: string; url: string }[]
+  can_dispose: boolean; dispose: Edit[] | null; can_close: boolean; can_ack?: boolean
+  actions?: { key: string; label: string }[] // 기록 화면 버튼(core/recordspec.py Spec.actions): POST …/action/<key>/
+  links: { label: string; url: string }[]
   notices: { message: string; label: string; url: string }[] // 기록 위 안내 띠(반복 부적합 → CAPA 제안)
   requests: { edit: boolean; delete: boolean }
   // 생산실적 공정 인계 결재(공정 담당자가 있을 때만): 결재 전에는 다음 공정 실적을 등록할 수 없다
@@ -339,6 +341,14 @@ export default function RecordView() {
       }
     },
   })
+  const runAction = async (key: string, label: string) => {
+    try {
+      fresh(await api<Detail>(base + `action/${key}/`, { method: 'POST', body: '{}' }))
+      message.success(`${label}: 완료했습니다.`)
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : `${label}: 하지 못했습니다.`)
+    }
+  }
   // 열람 확인(4단계 #9): 승인된 개정을 읽었다는 본인 기록. 두 번 눌러도 한 줄
   const ack = async () => {
     fresh(await api<Detail>(base + 'ack/', { method: 'POST', body: '{}' }))
@@ -444,6 +454,7 @@ export default function RecordView() {
               {d.requests.edit && !d.can_change && <Button onClick={() => setAsking(true)}>수정 요청</Button>}
               {d.can_approve && next?.key !== 'approve' && <Button onClick={() => setSigning(true)}>승인</Button>}
               {d.can_dispose && next?.key !== 'dispose' && <Button onClick={() => setDisposing(true)}>처분</Button>}
+              {d.actions?.map((a) => <Button key={a.key} onClick={() => runAction(a.key, a.label)}>{a.label}</Button>)}
               {d.can_close && <Button onClick={close}>종결</Button>}
               {d.can_ack && next?.key !== 'ack' && <Button type="primary" onClick={ack}>읽었음 (열람 확인)</Button>}
               {d.can_change && <Button type="primary" onClick={startEdit}>수정</Button>}

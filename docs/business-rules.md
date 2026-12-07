@@ -37,7 +37,7 @@
 
 | 규칙 | 위치 |
 | --- | --- |
-| 승인 대상(`Approvable`: 검사기준, 관리계획서, 4M 변경, 설계변경(ECO), 문서 개정, PPAP, 경영검토)은 승인 서명 화면에서만 승인된다. 승인자는 품질팀장 그룹이나 시스템 관리자이고, 비밀번호를 다시 입력한다. | `core/views.py` `approve`, `core/models.py` `is_approver` |
+| 승인 대상(`Approvable`: 검사기준, 관리계획서, 4M 변경, 설계변경(ECO), 문서 개정, PPAP, 경영검토, 초도품 검사(FAI))은 승인 서명 화면에서만 승인된다. 승인자는 품질팀장 그룹이나 시스템 관리자이고, 비밀번호를 다시 입력한다. | `core/views.py` `approve`, `core/models.py` `is_approver` |
 | 승인된 기록은 수정할 수 없다. 새 개정을 만든다. | `Approvable.save`, `Characteristic.save`, `ControlPlanLine` 저장 |
 | 검사·문서 기준은 "승인된 최신 개정"이 최신 승인본이다. | `InspectionSpec.current` |
 | BOM 단계(품목 구분)별 기본 검사: 원자재(부품) = 수입, 반제품 = 공정, 완제품 = 출하. 새 기준서는 구분을 비우면 이 값으로 만든다(화면은 품번을 고를 때 자동 선택, 바꿀 수 있음). LOT에 걸리는 검사(검사 대기·재고 LOT 검사 현황·LOT 스캔 버튼)는 이 기본 검사 + 그 품목에 기준서가 있는 구분이다. 작업지시 유무로 정하지 않는다. 판정 규칙(승인된 기준만 등)은 그대로다. | `InspectionSpec.BY_ITEM_TYPE`·`types_for`, `qms/api/inspections.py` `_relevant`·`_checks`·`StockView`, `qms/api/specs.py` `SpecListView.post` |
@@ -82,6 +82,10 @@
 | 판정된 검사와 그 측정값은 수정할 수 없다. | `Inspection.save`, `Measurement.clean` |
 | 검사원 자격: 그 검사구분에 자격 기록이 하나라도 있으면, 유효기한 안의 자격자만 판정할 수 있다. | `Inspection.finalize` |
 | 같은 LOT·같은 검사구분에 판정된 검사가 있으면 새 검사를 만들 수 없다. 처분 전인 부적합(`closed_at` 없음)이 있을 때만 재검사(재작업·수리 후)를 허용한다. 판정 전 검사는 세지 않는다. | `Inspection.clean` |
+| 초도품 검사(FAI, AS9102): 부분 FAI는 같은 품목의 승인된 FAI를 기준으로 골라야 한다. 특성이 없거나 판정(합격·불합격)이 빈 특성이 있으면 승인할 수 없다. 결과는 계산값이다(불합격 하나라도 → 불합격, 특성이 있고 모두 합격 → 합격, 그 밖은 빈칸). | `qms/models.py` `FaiReport.clean`, `FaiReport.result` |
+| FAI 승인 후에는 보고서와 양식 2(`FaiMaterial`)·양식 3(`FaiCharacteristic`) 줄의 추가·수정·삭제를 모두 거부한다. 기록 화면에서는 하위 표가 `lock_parent='fai'`로 잠긴다. | `qms/models.py` `Approvable.save`, `_fai_child_lock`, `core/recordspec.py` |
+| FAI 특성: 교정 기한이 지난 계측기는 거부하고(측정값과 같은 문구), 검사기준 항목이 이어져 있으면 계측기 측정 범위(`fits`)도 검사한다. 하한·상한과 숫자 측정값이 있으면 판정을 자동으로 정한다. 불합격이면 부적합(LOT = 보고서 LOT)을 한 번만 자동 등록해 LOT·하위 계보를 보류한다. | `qms/models.py` `FaiCharacteristic.clean`/`save` |
+| 「검사기준 특성 불러오기」는 미승인이고 특성이 없는 FAI에서만 된다(품목의 승인된 최신 검사기준서). 서버 동작 `POST /api/records/qms.faireport/<id>/action/load_spec_characteristics/`는 설명서 `Spec.actions`에 있는 이름만, 수정 권한과 잠금 검사 뒤 실행한다(그 밖은 404). | `qms/models.py` `FaiReport.load_spec_characteristics`, `core/api/records.py` `RecordActionView` |
 | 검사 입력 화면의 "판정"은 전부 저장되거나 아무것도 저장되지 않는다. | `qms/rules.py` `submit_inspection`(뷰 `inspect_submit`이 호출), `Inspection.finalize`(`transaction.atomic`) |
 
 ## 6. 계측기 교정

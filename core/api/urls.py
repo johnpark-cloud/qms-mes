@@ -56,6 +56,7 @@ urlpatterns = [
     path('records/<str:label>/<int:pk>/handover/', records.RecordHandoverView.as_view()),
     path('records/<str:label>/<int:pk>/close/', records.RecordCloseView.as_view()),
     path('records/<str:label>/<int:pk>/ack/', records.RecordAckView.as_view()),
+    path('records/<str:label>/<int:pk>/action/<str:key>/', records.RecordActionView.as_view()),
     path('records/<str:label>/<int:pk>/trace/', records.RecordTraceView.as_view()),
     path('edit-requests/<int:pk>/', records.EditRequestView.as_view()),
     path('core/modules/', screens.ModuleSettingsView.as_view()),

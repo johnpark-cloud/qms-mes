@@ -56,6 +56,7 @@ class Command(BaseCommand):
             self.assembly_line()
             self.systems()
             self.improvement()
+            self.fai()
             self.personal()
         after = self._counts()
         self.stdout.write('예시 데이터 생성 결과 (모델: 새로 만든 행)')
@@ -741,6 +742,27 @@ class Command(BaseCommand):
                 if sign:
                     eco.approved_by, eco.approved_at = self.u['lead'], self.now
                 eco.save()
+
+    # ---------- 초도품 검사 FAI(AS9102): 미승인 예시 1건, 특성은 검사기준서에서 불러와 모두 합격 ----------
+    def fai(self):
+        from qms.models import FaiMaterial, FaiReport
+        if FaiReport.objects.filter(note__startswith='[예시]').exists():
+            return
+        fai = FaiReport.objects.create(item=self.f300, lot=Lot.objects.get(number='EX-L-F300-01'), reason='NEW', kind='FULL',
+                                       supplier=self.supplier, note='[예시] 신규 품목 초도품 검사, 승인 연습용')
+        for kind, name, spec, cert in (('MATERIAL', '냉간압연 강판', 'KS D 3512 SPCC', 'EX-MTC-0001'),
+                                       ('SPECIAL', '아연 도금', '도금 두께 8㎛ 이상', 'EX-PLT-0001'),
+                                       ('FUNCTION', '슬라이드 하중 시험', '1,000 N 이상', 'EX-FT-0001')):
+            FaiMaterial.objects.create(fai=fai, kind=kind, name=name, spec_no=spec, partner=self.supplier, cert_no=cert)
+        fai.load_spec_characteristics()
+        for c in fai.characteristics.select_related('characteristic'):
+            if c.lsl is not None and c.usl is not None:
+                c.result_value = str((c.lsl + c.usl) / 2)
+                c.gauge = self.g['EX-G002'] if c.characteristic.name == '전장' else None
+            else:
+                c.result_value, c.ok = 'OK', True
+            c.location = f'도면 {c.char_no}'
+            c.save()
 
     # ---------- 연차·급여(첫 시스템 관리자 본인 몫, 실제 기록이 하나라도 있으면 건너뜀) ----------
     def personal(self):
