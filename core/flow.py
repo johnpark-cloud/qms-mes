@@ -104,7 +104,9 @@ def _row(line, today):
                       'items': [{'label': so.number, 'sub': f'납기 {line.due}', 'state': 'done', 'url': record_url(so)}]})
 
     shipped_lots = {s.lot for s in line.shipments.select_related('lot__item')}
-    stages.append(_insp_stage('outgoing', '출하검사', sorted(set(lots) | shipped_lots, key=lambda x: x.number), 'OUTGOING'))
+    # 조립 전용 흐름은 시운전이 출하검사를 겸한다
+    title = '시운전·출하검사' if line.item.routing.filter(process__name__contains='시운전').exists() else '출하검사'
+    stages.append(_insp_stage('outgoing', title, sorted(set(lots) | shipped_lots, key=lambda x: x.number), 'OUTGOING'))
 
     shipped = line.shipped_qty
     late = line.due < today

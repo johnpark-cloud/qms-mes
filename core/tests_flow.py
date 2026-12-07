@@ -46,6 +46,12 @@ class FlowTest(TestCase):
         self.assertEqual(s['work_order']['state'], 'active')
         self.assertEqual(s['shipment']['state'], 'wait')
 
+    def test_test_run_route_names_outgoing_stage(self):
+        # 조립 전용 흐름: 시운전 공정이 출하검사를 겸하면 단계 이름을 「시운전·출하검사」로 보인다
+        self.assertEqual(self.stages()['outgoing']['title'], '출하검사')
+        RoutingStep.objects.create(item=self.fg, seq=30, process=Process.objects.create(code='P30', name='시운전'))
+        self.assertEqual(self.stages()['outgoing']['title'], '시운전·출하검사')
+
     def test_production_steps_show_handover(self):
         steps = self.stages()['production']['steps']
         self.assertEqual([(x['seq'], x['state']) for x in steps], [(10, 'sign'), (20, 'wait')])
