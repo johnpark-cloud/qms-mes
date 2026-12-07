@@ -601,7 +601,8 @@ try:
         # 기준정보 새 화면: 품목·BOM, 공정 표, 관리계획서, 엑셀 일괄 등록, 메뉴
         manage('shell', '-c', (
             "from django.contrib.auth import get_user_model; from django.utils import timezone;"
-            "from core.models import ImportProfile, Item; from qms.models import ControlPlan, ControlPlanLine;"
+            "from core.models import ImportProfile, Item, Process; from qms.models import ControlPlan, ControlPlanLine;"
+            "Process.objects.create(code='E2E-TPL-P', name='E2E 템플릿 공정');"
             "Item.objects.create(code='E2E-C1', name='E2E 자품1', item_type='RAW');"
             "Item.objects.create(code='E2E-C2', name='E2E 자품2', item_type='RAW');"
             "i=Item.objects.create(code='E2E-CP', name='E2E 계획 품번', item_type='FIN');"
@@ -633,6 +634,27 @@ try:
             check('품번 BOM 붙여넣기 저장', len(bom) == 2, f'{len(bom)}줄')
         except Exception as e:
             check('품번 BOM 붙여넣기 저장', False, str(e)[:80])
+
+        try:  # 공정 템플릿: 지금 라우팅을 템플릿으로 저장 → 불러오기 → 저장
+            proc = api_get(page, f'/api/core/items/{item_id}/')['process_options'][0]['label']
+            page.locator('[data-grid]').nth(1).locator('[data-grid-row] input').first.click()
+            page.evaluate(paste, f'10	{proc}')
+            page.get_by_text('변경 1건').wait_for(timeout=5000)
+            page.keyboard.press('Control+s')
+            page.get_by_text('저장했습니다').wait_for(timeout=5000)
+            page.get_by_role('button', name='공정 템플릿').click()
+            dlg = page.get_by_role('dialog')
+            dlg.get_by_label('템플릿 이름').fill('E2E 라인')
+            dlg.get_by_role('button', name='지금 라우팅을 템플릿으로 저장').click()
+            dlg.get_by_text('템플릿으로 저장했습니다').wait_for(timeout=5000)
+            dlg.locator('tr', has_text='E2E 라인').get_by_role('button', name='불러오기').click()
+            page.get_by_text('변경 2건').wait_for(timeout=5000)
+            page.keyboard.press('Control+s')
+            page.get_by_text('변경 2건').wait_for(state='hidden', timeout=5000)
+            rt = api_get(page, f'/api/core/items/{item_id}/')['routing']
+            check('공정 템플릿 저장·불러오기', [r['seq'] for r in rt] == [10], str(rt))
+        except Exception as e:
+            check('공정 템플릿 저장·불러오기', False, str(e)[:120])
 
         # 규칙 기반 자동 품번: 제품코드 → 도면 품번
         import re

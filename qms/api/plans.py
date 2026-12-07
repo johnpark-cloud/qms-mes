@@ -115,6 +115,40 @@ class PlanListView(APIView):
         return Response(_detail(plan, request.user), status=201)
 
 
+class PlanCopyView(APIView):
+    """다른 품목의 관리계획서를 새 초안(Rev.1)으로 복사한다. 단계마다 최신 개정을 쓰고, 대상에 이미 있는 단계는 건너뛴다."""
+    schema = None
+
+    def post(self, request):
+        require_perm(request.user, 'qms.add_controlplan')
+        d = request.data if isinstance(request.data, dict) else {}
+        ids = [d.get('source_item'), d.get('item')]
+        if not all(type(v) is int for v in ids) or ids[0] == ids[1]:
+            return _bad('원본 품목과 대상 품목을 서로 다르게 고르세요.')
+        items = Item.objects.in_bulk(ids)
+        if len(items) != 2:
+            return _bad('없는 품목입니다.')
+        src, dst = items[ids[0]], items[ids[1]]
+        tops = {}
+        for p in ControlPlan.objects.filter(item=src).order_by('stage', '-revision'):
+            tops.setdefault(p.stage, p)
+        if not tops:
+            return _bad(f'{src.code}에 관리계획서가 없습니다.')
+        have = set(ControlPlan.objects.filter(item=dst).values_list('stage', flat=True))
+        fields = [f.name for f in ControlPlanLine._meta.concrete_fields if f.name not in ('id', 'plan')]
+        created, skipped = [], []
+        with transaction.atomic():
+            for stage, p in tops.items():
+                if stage in have:
+                    skipped.append(p.get_stage_display())
+                    continue
+                new = ControlPlan.objects.create(item=dst, stage=stage)
+                for ln in p.lines.order_by('pk'):
+                    ControlPlanLine.objects.create(plan=new, **{f: getattr(ln, f) for f in fields})
+                created.append({'id': new.pk, 'stage': new.get_stage_display()})
+        return Response({'created': created, 'skipped': skipped}, status=201 if created else 200)
+
+
 class PlanDetailView(APIView):
     schema = None
 

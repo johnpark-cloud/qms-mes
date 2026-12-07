@@ -11,6 +11,7 @@ import AttachmentPanel from '../../components/AttachmentPanel'
 import RelationsPanel from '../../components/RelationsPanel'
 import RecordPage from '../../components/RecordPage'
 import SaveBar from '../../components/SaveBar'
+import RoutingTools, { replaceRouting } from './RoutingTools'
 import { addRecent } from '../../lib/recent'
 
 const BOM_FIELDS = ['component', 'qty']
@@ -179,6 +180,7 @@ export default function ItemPage() {
         <h3>BOM</h3>
         <EditGrid columns={bc} rows={bom} onChange={setBom} readOnly={readOnly} errors={errors} errorPrefix="bom" canDelete={d.can_delete_rows.bom} />
         <h3 style={{ marginTop: 24 }}>라우팅</h3>
+        {!readOnly && <RoutingTools d={d} routing={routing} onApply={(steps) => setRouting(withTail(replaceRouting(routing, steps), rc))} />}
         <EditGrid columns={rc} rows={routing} onChange={setRouting} readOnly={readOnly} errors={errors} errorPrefix="routing" canDelete={d.can_delete_rows.routing} />
         <h3 style={{ marginTop: 24 }}>공정 흐름 · 검사</h3>
         <ItemFlow id={id} />

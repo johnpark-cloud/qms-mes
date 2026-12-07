@@ -503,6 +503,35 @@ class RoutingStep(models.Model):
         return f'{self.item.code} {self.seq} {self.process.name}'
 
 
+class RoutingTemplate(models.Model):
+    """공정 템플릿: 「코팅 라인」처럼 자주 쓰는 공정 순서. 품목 라우팅 화면에서 불러와 고친 뒤 저장한다."""
+    name = models.CharField('이름', max_length=100, unique=True)
+    note = models.CharField('메모', max_length=200, blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '공정 템플릿'
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+
+class RoutingTemplateStep(models.Model):
+    template = models.ForeignKey(RoutingTemplate, on_delete=models.CASCADE, related_name='steps', verbose_name='공정 템플릿')
+    seq = models.PositiveSmallIntegerField('순서')
+    process = models.ForeignKey(Process, on_delete=models.PROTECT, verbose_name='공정')
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = verbose_name_plural = '공정 템플릿 단계'
+        ordering = ['template', 'seq']
+        constraints = [models.UniqueConstraint(fields=['template', 'seq'], name='uniq_routing_template_seq')]
+
+    def __str__(self):
+        return f'{self.template.name} {self.seq} {self.process.name}'
+
+
 class WorkResult(models.Model):
     """작업 실적: 작업지시의 한 공정에서 투입·양품·불량 수량."""
     work_order = models.ForeignKey(WorkOrder, on_delete=models.PROTECT, related_name='results', verbose_name='작업지시')

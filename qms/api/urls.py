@@ -14,6 +14,7 @@ urlpatterns = [
     path('specs/<int:pk>/revision-log/', specs.SpecRevisionLogView.as_view()),
     path('specs/<int:pk>/document/', specs.SpecDocumentView.as_view()),
     path('plans/', plans.PlanListView.as_view()),
+    path('plans/copy/', plans.PlanCopyView.as_view()),
     path('plans/<int:pk>/', plans.PlanDetailView.as_view()),
     path('plans/<int:pk>/new-revision/', plans.PlanNewRevisionView.as_view()),
     path('plans/<int:pk>/approve/', plans.PlanApproveView.as_view()),

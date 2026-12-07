@@ -234,3 +234,32 @@ class PfmeaLinkTest(TestCase):
             'C: 특별특성인데 PFMEA(고장모드·S·O·D)가 비어 있습니다.',
             'D: 고장모드에 대한 관리(측정방법·검사 구분)가 없습니다.',
         ])
+
+
+class PlanCopyTest(TestCase):
+    """다른 품목의 관리계획서(단계별 최신 개정) 줄을 새 초안으로 복사한다."""
+    setUp, c, mkplan, approve = PlanApiTest.setUp, PlanApiTest.c, PlanApiTest.mkplan, PlanApiTest.approve
+
+    def test_copy_latest_lines_as_draft(self):
+        src = self.mkplan(approved=True)
+        r = self.c(self.eng).post('/api/qms/plans/copy/', {'source_item': self.item.pk, 'item': self.item2.pk}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        d = r.json()
+        self.assertEqual(d['skipped'], [])
+        new = ControlPlan.objects.get(pk=d['created'][0]['id'])
+        self.assertEqual((new.item, new.stage, new.revision, new.approved_by_id), (self.item2, src.stage, 1, None))
+        self.assertEqual([(ln.characteristic, ln.process_id, ln.special, ln.severity) for ln in new.lines.order_by('pk')],
+                         [('용량', self.p1.pk, 'CC', 9), ('온도', None, '', None)])
+        # 대상에 같은 단계 계획서가 이미 있으면 건너뛴다
+        r = self.c(self.eng).post('/api/qms/plans/copy/', {'source_item': self.item.pk, 'item': self.item2.pk}, format='json')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual((r.json()['created'], r.json()['skipped']), ([], ['양산']))
+
+    def test_copy_rejects(self):
+        url = '/api/qms/plans/copy/'
+        self.mkplan()
+        viewer = User.objects.create_user('v', password='x', is_staff=True)
+        self.assertEqual(self.c(viewer).post(url, {'source_item': self.item.pk, 'item': self.item2.pk}, format='json').status_code, 403)
+        for bad in ({'source_item': self.item.pk, 'item': self.item.pk}, {'source_item': self.item.pk, 'item': 999},
+                    {'source_item': self.item2.pk, 'item': self.item.pk}):  # 마지막: 원본에 계획서가 없다
+            self.assertEqual(self.c(self.eng).post(url, bad, format='json').status_code, 400, bad)

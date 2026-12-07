@@ -16,7 +16,8 @@ from django.utils import timezone
 
 from core.models import (BomLine, CodeValue, DefectEntry, Department, Downtime, EngineeringChange, Equipment, FieldDef, ImportProfile,
                          Item, Lot, LotLink, Nonconformance, NumberRule, Partner, PmRecord, Process, Project, PurchaseOrder,
-                         PurchaseOrderLine, RoutingStep, SalesOrder, SalesOrderLine, Shipment, StockAdjustment, WorkOrder, WorkResult)
+                         PurchaseOrderLine, RoutingStep, RoutingTemplate, RoutingTemplateStep, SalesOrder, SalesOrderLine, Shipment,
+                         StockAdjustment, WorkOrder, WorkResult)
 from qms.models import (AuditChecklist, AuditFinding, AuditItem, Capa, Characteristic, ChangeRequest, ControlPlan,
                         ControlPlanLine, CustomerClaim, CustomerRule, Document, DocumentRevision, Evidence, Gauge, GaugeCalibration,
                         InternalAudit, Inspection, InspectionSpec, Memo, PpapSubmission, Qualification, Scar, add_months)
@@ -162,6 +163,10 @@ class Command(BaseCommand):
             procs = {self.s200: ['EX-P10'], self.f300: ['EX-P20', 'EX-P30', 'EX-P40'], self.f310: ['EX-P30', 'EX-P40']}[item]
             for seq, pc in zip(steps, procs):
                 self.step[item.code, seq] = self.get(RoutingStep, {'item': item, 'seq': seq}, process=self.p[pc])
+        # 공정 템플릿 예시: 품목 화면 「공정 템플릿」에서 불러와 라우팅을 한 번에 채운다
+        tpl = self.get(RoutingTemplate, {'name': '예시 용접·조립 라인'}, note='용접 → 조립 → 최종검사')
+        for seq, pc in ((10, 'EX-P20'), (20, 'EX-P30'), (30, 'EX-P40')):
+            self.get(RoutingTemplateStep, {'template': tpl, 'seq': seq}, process=self.p[pc])
 
     # ---------- 계측기·교정·검사원 자격 ----------
     def gauges(self):

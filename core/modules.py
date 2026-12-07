@@ -75,7 +75,7 @@ GROUPS = {
 }
 
 BASE_MODELS = (
-    'core.item', 'core.codegroup', 'core.codevalue', 'core.numberrule', 'core.process', 'core.bomline', 'core.routingstep',
+    'core.item', 'core.codegroup', 'core.codevalue', 'core.numberrule', 'core.process', 'core.bomline', 'core.routingstep', 'core.routingtemplate', 'core.routingtemplatestep',
     'core.importprofile', 'core.lot', 'core.lotlink', 'core.nonconformance', 'core.nonconformancephoto', 'core.hold',
     'core.editrequest', 'core.revisionlog', 'core.department', 'core.partner', 'core.partnercertificate', 'core.project',
     'core.fielddef', 'core.attachment', 'core.moduleswitch', 'core.importlog', 'core.member', 'core.listcolumns',
@@ -89,7 +89,7 @@ BASE_PATHS = (
     # 엑셀 보고서는 뷰가 양식 대상 모델로 check_label 한다(MOD-12)
     'report/',
     'api/auth/', 'api/personal/', 'api/search/', 'api/hub/', 'api/items/', 'api/core/lots/', 'api/core/lot-new/', 'api/core/trace/', 'api/core/items/',
-    'api/core/numbering/', 'api/core/processes/', 'api/core/import/', 'api/core/nc-quick/', 'api/attachments/', 'api/relations/',
+    'api/core/numbering/', 'api/core/processes/', 'api/core/routing-templates/', 'api/core/import/', 'api/core/nc-quick/', 'api/attachments/', 'api/relations/',
     'api/revision-log/', 'api/audit-log/', 'api/schema/', 'api/records/', 'api/edit-requests/', 'api/core/modules/', 'api/core/nc-mail/', 'api/core/org/',
     'api/qms/overview/', 'api/qms/todo/', 'api/qms/dashboard/', 'api/qms/memos/',
 )

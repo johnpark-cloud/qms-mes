@@ -21,6 +21,8 @@ urlpatterns = [
     path('core/items/', master.ItemListView.as_view()),
     path('core/items/<int:pk>/', master.ItemDetailView.as_view()),
     path('core/items/projects/', master.ProjectOptionsView.as_view()),
+    path('core/routing-templates/', master.RoutingTemplateListView.as_view()),
+    path('core/routing-templates/<int:pk>/', master.RoutingTemplateDetailView.as_view()),
     path('core/numbering/item-options/', master.ItemOptionsView.as_view(), name='numbering-item-options'),
     path('core/numbering/item-preview/', master.ItemPreviewView.as_view(), name='numbering-item-preview'),
     path('core/numbering/options/', master.NumberOptionsView.as_view()),

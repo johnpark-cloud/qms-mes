@@ -459,3 +459,52 @@ class ImportApiTest(TestCase):
     def test_profiles(self):
         d = self.client.get('/api/core/import/profiles/').json()
         self.assertEqual(d[0]['target'], 'item')
+
+
+class RoutingTemplateApiTest(TestCase):
+    """공정 템플릿: 자주 쓰는 공정 순서를 이름 붙여 두고 품목 라우팅에 불러 쓴다."""
+
+    def setUp(self):
+        self.p1 = Process.objects.create(code='P10', name='코팅')
+        self.p2 = Process.objects.create(code='P20', name='조립')
+        self.boss = User.objects.create_superuser('boss', password='x')
+        self.eng = User.objects.create_user('eng', password='x', is_staff=True)
+        grant(self.eng, 'view_item', 'add_routingtemplate', 'change_routingtemplate')
+        self.viewer = User.objects.create_user('viewer', password='x', is_staff=True)
+        grant(self.viewer, 'view_item')
+
+    def c(self, user):
+        c = APIClient()
+        c.force_login(user)
+        return c
+
+    def test_save_list_overwrite_delete(self):
+        url = '/api/core/routing-templates/'
+        body = {'name': '코팅 라인', 'steps': [{'seq': 20, 'process': self.p2.pk}, {'seq': 10, 'process': self.p1.pk}]}
+        self.assertEqual(self.c(self.eng).post(url, body, format='json').status_code, 201)
+        d = self.c(self.viewer).get(url).json()
+        self.assertEqual(len(d), 1)
+        self.assertEqual(d[0]['name'], '코팅 라인')
+        self.assertEqual([(s['seq'], s['process']) for s in d[0]['steps']], [(10, self.p1.pk), (20, self.p2.pk)])
+        self.assertIn('코팅', d[0]['steps'][0]['label'])
+        # 같은 이름이면 덮어쓴다
+        body['steps'] = [{'seq': 10, 'process': self.p2.pk}]
+        self.assertEqual(self.c(self.eng).post(url, body, format='json').status_code, 200)
+        d = self.c(self.viewer).get(url).json()
+        self.assertEqual([(s['seq'], s['process']) for s in d[0]['steps']], [(10, self.p2.pk)])
+        # 삭제는 시스템 관리자만
+        tid = d[0]['id']
+        self.assertEqual(self.c(self.eng).delete(f'{url}{tid}/').status_code, 403)
+        self.assertEqual(self.c(self.boss).delete(f'{url}{tid}/').status_code, 204)
+        self.assertEqual(self.c(self.viewer).get(url).json(), [])
+
+    def test_validation_and_permission(self):
+        url = '/api/core/routing-templates/'
+        ok = {'name': '조립', 'steps': [{'seq': 10, 'process': self.p1.pk}]}
+        self.assertEqual(self.c(self.viewer).post(url, ok, format='json').status_code, 403)
+        for bad in ({'name': '', 'steps': ok['steps']}, {'name': 'x', 'steps': []},
+                    {'name': 'x', 'steps': [{'seq': 10, 'process': 999}]},
+                    {'name': 'x', 'steps': [{'seq': 10, 'process': self.p1.pk}, {'seq': 10, 'process': self.p2.pk}]},
+                    {'name': 'x', 'steps': [{'seq': 0, 'process': self.p1.pk}]}, {'name': 'x', 'steps': 'a'}):
+            r = self.c(self.eng).post(url, bad, format='json')
+            self.assertEqual(r.status_code, 400, bad)

@@ -21,7 +21,8 @@ from core.importer import (guide, headers, preview_import, run_import, standard_
 from core.modules import active, module_of_model
 from core import renumber
 from core.number_presets import install
-from core.models import CodeValue, ImportLog, code_groups, ImportProfile, Item, NumberRule, Process, Project
+from core.models import (CodeValue, ImportLog, code_groups, ImportProfile, Item, NumberRule, Process, Project, RoutingTemplate,
+                         RoutingTemplateStep)
 from core.numbering import (NumberingError, candidates, codebook, default_item_type, describe_text, fields,
                             next_number, parse_pattern, plate, rulebook, sample, _table)
 from core.grid import record_version, table_version
@@ -390,6 +391,61 @@ class ItemDetailView(APIView):
         except Stale as e:
             return Response({'detail': str(e)}, status=409)
         return Response(_detail(item, request.user))
+
+
+def _template(t):
+    return {'id': t.pk, 'name': t.name, 'note': t.note,
+            'steps': [{'seq': s.seq, 'process': s.process_id, 'label': str(s.process)} for s in t.steps.all()]}
+
+
+class RoutingTemplateListView(APIView):
+    """공정 템플릿 목록과 저장. 같은 이름으로 저장하면 단계를 통째로 바꾼다."""
+    schema = None
+
+    def get(self, request):
+        require_perm(request.user, 'core.view_item')
+        qs = RoutingTemplate.objects.prefetch_related('steps__process')
+        return Response([_template(t) for t in qs])
+
+    def post(self, request):
+        d = request.data
+        if not isinstance(d, dict):
+            return _bad(BAD_BODY)
+        name = d.get('name')
+        if not isinstance(name, str) or not name.strip():
+            return _bad('템플릿 이름을 넣으세요.', 'name')
+        name = name.strip()[:100]
+        t = RoutingTemplate.objects.filter(name=name).first()
+        require_perm(request.user, 'core.change_routingtemplate' if t else 'core.add_routingtemplate')
+        steps = d.get('steps')
+        if not isinstance(steps, list) or not steps or not all(isinstance(r, dict) for r in steps):
+            return _bad('공정을 하나 이상 넣으세요.', 'steps')
+        seqs = [r.get('seq') for r in steps]
+        if not all(type(v) is int and 0 < v < 32768 for v in seqs) or len(set(seqs)) != len(seqs):
+            return _bad('순서는 겹치지 않는 1 이상의 정수여야 합니다.', 'steps')
+        procs = {p.pk: p for p in Process.objects.filter(pk__in=[r.get('process') for r in steps if type(r.get('process')) is int])}
+        if any(r.get('process') not in procs for r in steps):
+            return _bad('없는 공정이 있습니다.', 'steps')
+        with transaction.atomic():
+            status = 200 if t else 201
+            t = t or RoutingTemplate.objects.create(name=name)
+            note = d.get('note')
+            if isinstance(note, str) and note != t.note:
+                t.note = note[:200]
+                t.save()
+            t.steps.all().delete()
+            for r in steps:
+                RoutingTemplateStep.objects.create(template=t, seq=r['seq'], process=procs[r['process']])
+        return Response(_template(t), status=status)
+
+
+class RoutingTemplateDetailView(APIView):
+    schema = None
+
+    def delete(self, request, pk):
+        require_perm(request.user, 'core.delete_routingtemplate')
+        get_object_or_404(RoutingTemplate, pk=pk).delete()
+        return Response(status=204)
 
 
 class TableView(APIView):
