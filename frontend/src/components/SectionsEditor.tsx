@@ -1,10 +1,35 @@
-import { Button, Input, Popconfirm, Space, Typography } from 'antd'
+import { Button, Input, Modal, Popconfirm, Space, Typography } from 'antd'
+import { useState } from 'react'
 import { parseTsv } from '../lib/tsv'
 
 /** 문서 내용의 한 절: 제목 + 글 + (선택) 표. qms/models.py DocumentRevision.sections */
 export interface Section { title: string; text: string; columns: string[]; rows: string[][] }
 
 const blank = (): Section => ({ title: '', text: '', columns: [], rows: [] })
+
+// 「1. 목적」·「제3조 (책임)」처럼 맨 앞 번호로 시작하는 짧은 줄을 절 제목으로 본다. 1.1 같은 하위 번호는 글로 남긴다
+const HEAD = /^\s*(?:\d+\.(?!\d)|제\s*\d+\s*[조장])\s*\S/
+
+/** 워드·한글에서 복사한 글을 절로 나눈다. 탭이 든 줄은 그 절의 표(첫 줄 = 열 이름)가 된다.
+ * shortcut: 한 절에 표가 여러 개면 한 표로 이어 붙는다, 필요해지면 절을 나눠 붙여 넣게 안내 */
+export function splitSections(text: string): Section[] {
+  const out: Section[] = []
+  for (const line of text.replace(/\r/g, '').split('\n')) {
+    if (HEAD.test(line) && line.trim().length <= 60 && !line.includes('\t')) { out.push({ ...blank(), title: line.trim() }); continue }
+    if (!out.length) out.push({ ...blank(), title: '머리말' })
+    const cur = out[out.length - 1]
+    if (line.includes('\t')) {
+      const cells = line.split('\t').map((c) => c.trim())
+      if (!cur.columns.length) cur.columns = cells
+      else {
+        while (cur.columns.length < cells.length) cur.columns.push('')  // 서버는 열보다 긴 줄을 거부한다
+        cur.rows.push(cells)
+      }
+    } else cur.text += (cur.text ? '\n' : '') + line.trimEnd()
+  }
+  return out.map((s) => ({ ...s, text: s.text.replace(/^\n+|\n+$/g, '') }))
+    .filter((s) => s.title !== '머리말' || s.text || s.columns.length)
+}
 
 /** 읽기 전용: 제목, 글(줄바꿈 그대로), 표 */
 export function SectionsView({ sections }: { sections: Section[] }) {
@@ -36,6 +61,8 @@ export default function SectionsEditor({ value, onChange, template }: {
   value?: Section[] | null; onChange?: (v: Section[]) => void; template?: Section[] | null
 }) {
   const list = value ?? []
+  const [bulk, setBulk] = useState<string | null>(null)
+  const parsed = bulk ? splitSections(bulk) : []
   const put = (i: number, patch: Partial<Section>) => onChange?.(list.map((s, j) => (j === i ? { ...s, ...patch } : s)))
   const move = (i: number, to: number) => {
     const next = [...list]
@@ -73,10 +100,20 @@ export default function SectionsEditor({ value, onChange, template }: {
             <Button>기본 틀로 바꾸기</Button>
           </Popconfirm>
         ))}
+        <Button onClick={() => setBulk('')}>글 붙여 넣어 절 만들기</Button>
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
           기본 틀: 적용 범위 · 목적 · 용어 · 책임과 권한 · 업무 절차(Process Chart) · 관련 문서·기록. 표는 엑셀에서 복사해 붙여 넣을 수 있습니다.
         </Typography.Text>
       </Space>
+      <Modal open={bulk !== null} title="글 붙여 넣어 절 만들기" okText={`절 ${parsed.length}개 뒤에 붙이기`} cancelText="취소"
+        okButtonProps={{ disabled: !parsed.length }} onCancel={() => setBulk(null)}
+        onOk={() => { onChange?.([...list, ...parsed]); setBulk(null) }}>
+        <Typography.Paragraph type="secondary">
+          워드·한글 문서 전체를 복사해 붙여 넣으세요. 「1. 목적」·「제3조 (책임)」처럼 번호로 시작하는 짧은 줄이 절 제목이 되고, 표는 그 절의 표로 들어갑니다.
+        </Typography.Paragraph>
+        <Input.TextArea aria-label="붙여 넣을 문서 글" autoSize={{ minRows: 8, maxRows: 16 }} value={bulk ?? ''} onChange={(ev) => setBulk(ev.target.value)} />
+        {parsed.length > 0 && <Typography.Paragraph style={{ marginTop: 8 }}>나눌 절: {parsed.map((s) => s.title).join(' · ')}</Typography.Paragraph>}
+      </Modal>
       {list.map((s, i) => (
         <div key={i} style={{ border: '1px solid var(--qms-border, #d9d9d9)', borderRadius: 6, padding: 12, display: 'grid', gap: 8 }}>
           <Space.Compact style={{ width: '100%' }}>

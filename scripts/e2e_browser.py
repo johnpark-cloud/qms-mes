@@ -971,6 +971,30 @@ try:
             ok, page_err = False, str(e)[:120]
         check('문서 열람 확인: 「읽었음」 → 열람 확인 표', ok, page.url if ok else page_err)
 
+        # 문서 절 일괄 가져오기: 워드에서 복사한 글을 붙여 넣으면 번호 줄이 절 제목, 탭 줄이 표가 된다
+        draft_pk = manage('shell', '-c', (
+            "from qms.models import Document, DocumentRevision;"
+            "d = Document.objects.create(number='E2E-WI-02', title='E2E 붙여넣기 표준');"
+            "print(DocumentRevision.objects.create(document=d, change_note='제정').pk)")).stdout.decode().split()[-1]
+        try:
+            page.goto(f'/app/r/qms/documentrevision/{draft_pk}')
+            page.get_by_role('button', name='수정').click()
+            page.get_by_role('button', name='글 붙여 넣어 절 만들기').click()
+            page.get_by_label('붙여 넣을 문서 글').fill('1. 목적\n이 표준은 예시다.\n2. 책임\n부서\t책임\n품질\t승인\n1.1 세부는 글로 남는다')
+            page.get_by_role('button', name='절 2개 뒤에 붙이기').click()
+            page.get_by_role('button', name='저장').click()
+            page.get_by_role('button', name='수정').wait_for(timeout=8000)
+            got = manage('shell', '-c', (
+                f"from qms.models import DocumentRevision; import json; print(json.dumps(DocumentRevision.objects.get(pk={draft_pk}).sections))"
+            )).stdout.decode().strip().splitlines()[-1]
+            secs = json.loads(got)
+            ok = [(x['title'], x['columns'], x['rows']) for x in secs] == [('1. 목적', [], []), ('2. 책임', ['부서', '책임'], [['품질', '승인']])] \
+                and secs[1]['text'] == '1.1 세부는 글로 남는다'
+            page_err = got[:120]
+        except Exception as e:
+            ok, page_err = False, str(e)[:120]
+        check('문서 절 일괄 가져오기: 붙여 넣은 글 → 절·표', ok, page_err)
+
         # 규격 조항 매트릭스(C1): 근거 문서 없는 조항은 「빈칸」 → 상태 거름 → 「문서 연결」은 조항을 채운 새 연결 화면
         manage('shell', '-c', (
             "from qms.models import Clause, ClauseDocument, Document, Standard;"
