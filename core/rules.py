@@ -285,7 +285,7 @@ def save_item(item, user, data, bom, routing, version):
             {'component': 'fk', 'qty': 'number'}, 'bom', exclude=['parent'], unique=['component'])
         r_new, r_chg, r_del, e2 = collect_rows(
             routing, {r.pk: r for r in item.routing.all()}, lambda: RoutingStep(item=item),
-            {'seq': 'int', 'process': 'fk'}, 'routing', exclude=['item'], unique=['seq'])
+            {'seq': 'int', 'process': 'fk', 'equipment': 'fk', 'std_minutes': 'number'}, 'routing', exclude=['item'], unique=['seq'])
         errors.update(e2)
 
         perms = ['change_item']
@@ -316,11 +316,13 @@ def save_item(item, user, data, bom, routing, version):
         for r in b_del + r_del:
             r.delete()
         save_with_lock(item, user)
-        # shortcut: 순서를 맞바꾸는 저장은 DB 고유 제약에 걸려 오류로 돌려준다(줄을 임시 값으로 옮기지 않음). 필요해지면 두 단계로 저장한다.
         for key, rows, msg in (('bom', b_chg + b_new, '같은 자품번이 이미 있습니다.'),
-                               ('routing', r_chg + r_new, '순서를 맞바꿀 때는 두 번에 나눠 저장하세요.')):
+                               ('routing', r_chg + r_new, '같은 순서가 이미 있습니다.')):
             try:
                 with transaction.atomic():  # 오류 뒤에도 바깥 트랜잭션이 깨끗이 되돌아가도록 세이브포인트로 감싼다
+                    if key == 'routing':  # 블록을 끌어 순서를 맞바꿔도 고유 제약에 안 걸리게 고친 줄을 먼저 빈 순서로 옮긴다(이력 없이)
+                        for i, r in enumerate(r_chg):
+                            RoutingStep.objects.filter(pk=r.pk).update(seq=32767 - i)
                     for r in rows:
                         r.save()
             except IntegrityError:

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Input, Select, Typography, message } from 'antd'
+import { Alert, Input, Segmented, Select, Typography, message } from 'antd'
 import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { ApiError, api } from '../../api/client'
@@ -11,11 +11,12 @@ import AttachmentPanel from '../../components/AttachmentPanel'
 import RelationsPanel from '../../components/RelationsPanel'
 import RecordPage from '../../components/RecordPage'
 import SaveBar from '../../components/SaveBar'
+import RoutingBlocks from './RoutingBlocks'
 import RoutingTools, { replaceRouting } from './RoutingTools'
 import { addRecent } from '../../lib/recent'
 
 const BOM_FIELDS = ['component', 'qty']
-const ROUTING_FIELDS = ['seq', 'process']
+const ROUTING_FIELDS = ['seq', 'process', 'equipment', 'std_minutes']
 const norm = (v: unknown) => String(v ?? '')
 const errText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback)
 
@@ -26,9 +27,11 @@ const bomColumns = (d: ItemDetail): GridColumn[] => [
 const routingColumns = (d: ItemDetail): GridColumn[] => [
   { key: 'seq', label: '순서', kind: 'number', width: 100 },
   { key: 'process', label: '공정', kind: 'select', options: d.process_options },
+  { key: 'equipment', label: '설비', kind: 'select', options: d.equipment_options },
+  { key: 'std_minutes', label: '표준시간(분)', kind: 'number', width: 130 },
 ]
 const bomRows = (d: ItemDetail): GridRow[] => d.bom.map((b) => ({ _key: `b${b.id}`, id: b.id, component: b.component, qty: b.qty }))
-const routingRows = (d: ItemDetail): GridRow[] => d.routing.map((r) => ({ _key: `r${r.id}`, id: r.id, seq: r.seq, process: r.process }))
+const routingRows = (d: ItemDetail): GridRow[] => d.routing.map((r) => ({ _key: `r${r.id}`, id: r.id, seq: r.seq, process: r.process, equipment: r.equipment, std_minutes: r.std_minutes }))
 
 // 줄을 고르는 방식이 SpecPage 와 같다: 바뀐 줄만 보내고, 오류 키의 줄 번호(보낸 배열 기준)를 화면 줄 번호로 되돌린다.
 function useTable(columns: GridColumn[], fields: string[], base: Map<number, Record<string, unknown>>) {
@@ -60,6 +63,7 @@ export default function ItemPage() {
   const [project, setProject] = useState<number | null>(null)
   const [bom, setBom] = useState<GridRow[]>([])
   const [routing, setRouting] = useState<GridRow[]>([])
+  const [view, setView] = useState(() => localStorage.getItem('routing-view') === '블록' ? '블록' : '표')
   const [errors, setErrors] = useState<Record<string, string[]>>({})
   const [saveErr, setSaveErr] = useState('')
   const [conflict, setConflict] = useState('')
@@ -180,8 +184,12 @@ export default function ItemPage() {
         <h3>BOM</h3>
         <EditGrid columns={bc} rows={bom} onChange={setBom} readOnly={readOnly} errors={errors} errorPrefix="bom" canDelete={d.can_delete_rows.bom} />
         <h3 style={{ marginTop: 24 }}>라우팅</h3>
+        <Segmented size="small" style={{ marginBottom: 8, marginRight: 8 }} options={['표', '블록']} value={view}
+          onChange={(v) => { setView(v); localStorage.setItem('routing-view', v) }} />
         {!readOnly && <RoutingTools d={d} routing={routing} onApply={(steps) => setRouting(withTail(replaceRouting(routing, steps), rc))} />}
-        <EditGrid columns={rc} rows={routing} onChange={setRouting} readOnly={readOnly} errors={errors} errorPrefix="routing" canDelete={d.can_delete_rows.routing} />
+        {view === '블록'
+          ? <RoutingBlocks d={d} rows={routing} onChange={(r) => setRouting(withTail(r, rc, readOnly))} readOnly={readOnly} errors={errors} canDelete={d.can_delete_rows.routing} />
+          : <EditGrid columns={rc} rows={routing} onChange={setRouting} readOnly={readOnly} errors={errors} errorPrefix="routing" canDelete={d.can_delete_rows.routing} />}
         <h3 style={{ marginTop: 24 }}>공정 흐름 · 검사</h3>
         <ItemFlow id={id} />
       </RecordPage>

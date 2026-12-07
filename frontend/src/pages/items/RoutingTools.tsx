@@ -7,7 +7,7 @@ import type { ItemDetail } from '../../api/master'
 import type { GridRow } from '../../components/EditGrid'
 
 /** 라우팅 표 위의 「공정 템플릿」·「다른 품목에서 복사」. 표만 채우고 저장은 화면 아래 저장 띠가 한다(서버 규칙 그대로) */
-type Step = { seq: number; process: number }
+type Step = { seq: number; process: number; equipment?: number | null; std_minutes?: string | null }
 interface Template { id: number; name: string; note: string; steps: (Step & { label: string })[] }
 type Msg = { type: 'success' | 'error' | 'warning'; text: React.ReactNode } | null
 const errText = (e: unknown, f: string) => (e instanceof Error ? e.message : f)
@@ -15,7 +15,7 @@ const errText = (e: unknown, f: string) => (e instanceof Error ? e.message : f)
 /** 저장된 줄은 지움 표시, 새 줄은 버리고, 받은 단계를 새 줄로 붙인다 */
 export function replaceRouting(rows: GridRow[], steps: Step[]): GridRow[] {
   const kept = rows.filter((r) => r.id !== null).map((r) => ({ ...r, delete: true }))
-  return [...kept, ...steps.map((s, i) => ({ _key: `t${Date.now()}_${i}`, id: null, seq: s.seq, process: s.process }))]
+  return [...kept, ...steps.map((s, i) => ({ _key: `t${Date.now()}_${i}`, id: null, seq: s.seq, process: s.process, equipment: s.equipment ?? null, std_minutes: s.std_minutes ?? null }))]
 }
 
 export default function RoutingTools({ d, routing, onApply }: { d: ItemDetail; routing: GridRow[]; onApply: (steps: Step[]) => void }) {
@@ -96,7 +96,7 @@ function CopyModal({ d, blocked, onApply, onClose }: { d: ItemDetail; blocked: b
       try {
         const s = await api<ItemDetail>(`/api/core/items/${src}/`)
         if (s.routing.length) {
-          onApply(s.routing.map((r) => ({ seq: r.seq, process: r.process })))
+          onApply(s.routing.map((r) => ({ seq: r.seq, process: r.process, equipment: r.equipment, std_minutes: r.std_minutes })))
           out.push({ type: 'success', text: `라우팅 ${s.routing.length}줄을 표에 채웠습니다. 아래 「저장」을 눌러야 반영됩니다.` })
         } else out.push({ type: 'warning', text: '원본 품목에 라우팅이 없습니다.' })
       } catch (e) { out.push({ type: 'error', text: errText(e, '라우팅을 읽지 못했습니다.') }) }

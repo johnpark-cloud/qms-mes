@@ -8,7 +8,8 @@ from openpyxl import load_workbook
 from rest_framework.test import APIClient
 
 from core.tests_import_log import temp_imports
-from core.models import BomLine, CodeValue, ImportProfile, Item, NumberRule, Partner, Process, Project, RoutingStep
+from core.models import (BomLine, CodeValue, Equipment, ImportProfile, Item, NumberRule, Partner, Process, Project, RoutingStep,
+                         RoutingTemplate, RoutingTemplateStep)
 
 
 def grant(user, *codes):
@@ -74,15 +75,61 @@ class ItemApiTest(TestCase):
         self.fin.refresh_from_db()
         self.assertEqual(self.fin.name, '셀')
 
-    def test_routing_swap_rejected_cleanly(self):
+    def test_routing_swap_saves(self):
+        """블록을 끌어 순서를 맞바꿔도 한 번에 저장된다(임시 순서로 옮긴 뒤 제자리)."""
         a = RoutingStep.objects.create(item=self.fin, seq=10, process=self.p1)
         b = RoutingStep.objects.create(item=self.fin, seq=20, process=self.p2)
-        r = self.put(self.fin, name='바뀜', routing=[{'id': a.pk, 'seq': 20, 'process': self.p1.pk},
-                                                    {'id': b.pk, 'seq': 10, 'process': self.p2.pk}])
+        r = self.put(self.fin, routing=[{'id': a.pk, 'seq': 20, 'process': self.p1.pk},
+                                        {'id': b.pk, 'seq': 10, 'process': self.p2.pk},
+                                        {'seq': 30, 'process': self.p1.pk}])
+        self.assertEqual(r.status_code, 200, r.content)
+        a.refresh_from_db(), b.refresh_from_db()
+        self.assertEqual((a.seq, b.seq), (20, 10))
+        self.assertEqual(RoutingStep.objects.filter(item=self.fin).count(), 3)
+        # 같은 순서 두 번은 여전히 막는다
+        r = self.put(self.fin, routing=[{'id': a.pk, 'seq': 10, 'process': self.p1.pk}])
         self.assertEqual(r.status_code, 400)
-        self.assertIn('순서를 맞바꿀 때는 두 번에 나눠 저장하세요.', r.json()['fields']['routing'])
-        a.refresh_from_db(), b.refresh_from_db(), self.fin.refresh_from_db()
-        self.assertEqual((a.seq, b.seq, self.fin.name), (10, 20, '셀'))
+
+    def test_routing_equipment_time_and_checks(self):
+        from qms.models import ControlPlan, ControlPlanLine
+        eq = Equipment.objects.create(code='EQ1', name='코터', process=self.p1)
+        r = self.put(self.fin, routing=[{'seq': 10, 'process': self.p1.pk, 'equipment': eq.pk, 'std_minutes': '1.5'},
+                                        {'seq': 20, 'process': self.p2.pk, 'equipment': '', 'std_minutes': ''}])
+        self.assertEqual(r.status_code, 200, r.content)
+        rows = r.json()['routing']
+        self.assertEqual([(x['equipment'], x['std_minutes']) for x in rows], [(eq.pk, '1.5'), (None, '')])
+        self.assertEqual(r.json()['equipment_options'], [{'value': eq.pk, 'label': str(eq), 'process': self.p1.pk}])
+        self.assertEqual(self.put(self.fin, routing=[{'id': rows[0]['id'], 'std_minutes': 'x'}]).status_code, 400)
+        plan = ControlPlan.objects.create(item=self.fin)
+        ControlPlanLine.objects.create(plan=plan, process=self.p1, characteristic='두께')
+        ControlPlanLine.objects.create(plan=plan, characteristic='외관')  # 공정 없는 줄은 블록에 붙지 않는다
+        d = self.client.get(f'/api/core/items/{self.fin.pk}/').json()
+        self.assertEqual(d['checks'], {str(self.p1.pk): [{'plan': plan.pk, 'characteristic': '두께', 'special': ''}]})
+
+    def test_project_template_on_create(self):
+        t = RoutingTemplate.objects.create(name='라인')
+        RoutingTemplateStep.objects.create(template=t, seq=10, process=self.p1)
+        RoutingTemplateStep.objects.create(template=t, seq=20, process=self.p2)
+        cust = Partner.objects.create(name='고객', is_customer=True)
+        pj = Project.objects.create(name='PJ', customer=cust, routing_template=t)
+        bare = Project.objects.create(name='빈 PJ', customer=cust)
+        r = self.client.post('/api/core/items/', {'code': 'N1', 'name': '팩', 'item_type': 'FIN', 'project': pj.pk}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual([(x['seq'], x['process']) for x in r.json()['routing']], [(10, self.p1.pk), (20, self.p2.pk)])
+        r = self.client.post('/api/core/items/', {'code': 'N2', 'name': '팩', 'item_type': 'FIN', 'project': bare.pk}, format='json')
+        self.assertEqual(r.json()['routing'], [])
+        r = self.client.post('/api/core/items/', {'name': '자동', 'item_type': '', 'project': pj.pk,
+                                                  'auto': {'rule': NumberRule.objects.get(name='제품코드').pk, 'values': ['1', 'V', 'DC']}},
+                             format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(len(r.json()['routing']), 2)
+        # 라우팅 추가 권한이 없으면 품목만 만든다
+        u = User.objects.create_user('e', password='x', is_staff=True)
+        grant(u, 'add_item', 'view_item')
+        self.client.force_login(u)
+        r = self.client.post('/api/core/items/', {'code': 'N3', 'name': '팩', 'item_type': 'FIN', 'project': pj.pk}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(RoutingStep.objects.filter(item__code='N3').count(), 0)
 
     def test_stale_version(self):
         old = self.client.get(f'/api/core/items/{self.fin.pk}/').json()['version']

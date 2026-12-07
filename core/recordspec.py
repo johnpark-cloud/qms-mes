@@ -860,15 +860,15 @@ SPECS = {
         create=('name', 'is_customer', 'is_supplier', 'is_outsource', 'is_calibrator', 'contacts', 'note'),  # 코드는 모델이 매긴다
         groups=(('구분', ('is_customer', 'is_supplier', 'is_outsource', 'is_calibrator')),)),
     'core.project': Spec(
-        fields=('code', 'name', 'customer', 'program', 'status', 'start_date', 'end_date', 'active', 'note'),
+        fields=('code', 'name', 'customer', 'program', 'status', 'start_date', 'end_date', 'routing_template', 'active', 'note'),
         columns=('code', 'name', 'customer', 'program', 'status', 'start_date', 'end_date'),
         search=('code', 'name', 'program', 'customer__name'),
         tabs=(('open', '진행 중', lambda qs: qs.exclude(status='closed').filter(active=True)), ALL,
               ('closed', '종료', lambda qs: qs.filter(status='closed'))),
         children=(Child('items', '품목', ('code', 'name', 'item_type'), ('code',)),),
         order=('code',),
-        edit=('name', 'customer', 'program', 'status', 'start_date', 'end_date', 'active', 'note'),
-        create=('name', 'customer', 'program', 'status', 'start_date', 'end_date', 'note')),  # 코드는 모델이 매긴다
+        edit=('name', 'customer', 'program', 'status', 'start_date', 'end_date', 'routing_template', 'active', 'note'),
+        create=('name', 'customer', 'program', 'status', 'start_date', 'end_date', 'routing_template', 'note')),  # 코드는 모델이 매긴다
     'core.department': Spec(
         fields=('code', 'name', 'parent', 'manager', 'sort', 'active', 'note'),
         columns=('code', 'name', 'parent', 'manager', 'active'),

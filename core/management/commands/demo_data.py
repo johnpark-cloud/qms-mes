@@ -167,6 +167,10 @@ class Command(BaseCommand):
         tpl = self.get(RoutingTemplate, {'name': '예시 용접·조립 라인'}, note='용접 → 조립 → 최종검사')
         for seq, pc in ((10, 'EX-P20'), (20, 'EX-P30'), (30, 'EX-P40')):
             self.get(RoutingTemplateStep, {'template': tpl, 'seq': seq}, process=self.p[pc])
+        # 프로젝트 기본 공정: EX-PJ1로 새 품목을 만들면 위 템플릿이 라우팅에 들어간다
+        Project.objects.filter(code='EX-PJ1', routing_template__isnull=True).update(routing_template=tpl)
+        for seq, minutes in ((10, '2.5'), (20, '4'), (30, '1.5')):  # 라우팅 블록에 보이는 표준시간 예시
+            RoutingStep.objects.filter(item=self.f300, seq=seq, std_minutes__isnull=True).update(std_minutes=D(minutes))
 
     # ---------- 계측기·교정·검사원 자격 ----------
     def gauges(self):

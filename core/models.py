@@ -492,6 +492,9 @@ class RoutingStep(models.Model):
     item = models.ForeignKey(Item, on_delete=models.CASCADE, related_name='routing', verbose_name='품목')
     seq = models.PositiveSmallIntegerField('순서', help_text='10, 20, 30처럼 띄워 두면 중간에 공정을 넣기 쉽다')
     process = models.ForeignKey(Process, on_delete=models.PROTECT, verbose_name='공정')
+    equipment = models.ForeignKey(Equipment, on_delete=models.SET_NULL, null=True, blank=True, related_name='+', verbose_name='설비')
+    std_minutes = models.DecimalField('표준시간(분)', max_digits=8, decimal_places=2, null=True, blank=True,
+                                      help_text='한 개(또는 한 번) 작업에 드는 표준 시간')
     history = HistoricalRecords()
 
     class Meta:
@@ -1464,6 +1467,9 @@ class Project(MasterModel):
     start_date = models.DateField('시작일', null=True, blank=True)
     end_date = models.DateField('종료일', null=True, blank=True)
     status = models.CharField('진행 상태', max_length=8, choices=STATUS_CHOICES, default=PLAN)
+    routing_template = models.ForeignKey(RoutingTemplate, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+                                         verbose_name='기본 공정 템플릿',
+                                         help_text='이 프로젝트로 새 품목을 만들면 이 공정 순서가 라우팅에 들어간다.')
 
     class Meta:
         verbose_name = verbose_name_plural = '프로젝트'

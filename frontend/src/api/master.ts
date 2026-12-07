@@ -27,7 +27,9 @@ export interface ItemDetail {
   editable: boolean
   can_delete_rows: { bom: boolean; routing: boolean }
   bom: { id: number; component: number; qty: string }[]
-  routing: { id: number; seq: number; process: number }[]
+  routing: { id: number; seq: number; process: number; equipment: number | null; std_minutes: string }[]
+  equipment_options: (Option & { process: number | null })[]
+  checks: Record<string, { plan: number; characteristic: string; special: string }[]> // 공정 id → 관리계획서 검사 항목
   item_options: Option[]
   process_options: Option[]
   type_options: Option[]

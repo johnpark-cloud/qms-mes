@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 
+from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.core.management import CommandError, call_command
@@ -21,8 +22,8 @@ from core.importer import (guide, headers, preview_import, run_import, standard_
 from core.modules import active, module_of_model
 from core import renumber
 from core.number_presets import install
-from core.models import (CodeValue, ImportLog, code_groups, ImportProfile, Item, NumberRule, Process, Project, RoutingTemplate,
-                         RoutingTemplateStep)
+from core.models import (CodeValue, Equipment, ImportLog, code_groups, ImportProfile, Item, NumberRule, Process, Project,
+                         RoutingStep, RoutingTemplate, RoutingTemplateStep)
 from core.numbering import (NumberingError, candidates, codebook, default_item_type, describe_text, fields,
                             next_number, parse_pattern, plate, rulebook, sample, _table)
 from core.grid import record_version, table_version
@@ -71,6 +72,27 @@ def _row(i, book, rules):
             'code_parts': describe_text(i.code, NumberRule.ITEM, book, rules)}
 
 
+def _checks(item):
+    """공정별 검사 항목: 단계마다 최신 개정 관리계획서의 공정이 정해진 줄. 라우팅 블록에 붙인다."""
+    ControlPlan = apps.get_model('qms', 'ControlPlan')
+    latest = {}
+    for p in ControlPlan.objects.filter(item=item).order_by('stage', '-revision'):
+        latest.setdefault(p.stage, p)
+    out = {}
+    for ln in apps.get_model('qms', 'ControlPlanLine').objects.filter(plan__in=latest.values(), process__isnull=False).order_by('plan', 'pk'):
+        out.setdefault(str(ln.process_id), []).append({'plan': ln.plan_id, 'characteristic': ln.characteristic, 'special': ln.special})
+    return out
+
+
+def _apply_project_template(item, user):
+    """프로젝트에 기본 공정 템플릿이 있으면 새 품목 라우팅을 채운다. 라우팅 추가 권한이 없으면 건너뛴다."""
+    t = item.project.routing_template if item.project_id else None
+    if t is None or not user.has_perm('core.add_routingstep'):
+        return
+    for s in t.steps.all():
+        RoutingStep.objects.create(item=item, seq=s.seq, process_id=s.process_id)  # 하나씩 저장해 변경 이력을 남긴다
+
+
 def _detail(item, user):
     return {
         'id': item.pk, 'title': str(item), 'code': item.code, 'name': item.name, 'item_type': item.item_type,
@@ -80,7 +102,13 @@ def _detail(item, user):
         'editable': user.has_perm('core.change_item'),
         'can_delete_rows': {'bom': user.has_perm('core.delete_bomline'), 'routing': user.has_perm('core.delete_routingstep')},
         'bom': [{'id': b.pk, 'component': b.component_id, 'qty': _num(b.qty)} for b in item.bom_lines.order_by('pk')],
-        'routing': [{'id': r.pk, 'seq': r.seq, 'process': r.process_id} for r in item.routing.all()],
+        'routing': [{'id': r.pk, 'seq': r.seq, 'process': r.process_id, 'equipment': r.equipment_id, 'std_minutes': _num(r.std_minutes)}
+                    for r in item.routing.all()],
+        # 폐기 설비는 이미 고른 것만 보인다
+        'equipment_options': [{'value': e.pk, 'label': str(e), 'process': e.process_id} for e in
+                              Equipment.objects.exclude(Q(status=Equipment.SCRAPPED) & ~Q(pk__in=item.routing.values('equipment')))
+                              .order_by('code')],
+        'checks': _checks(item),
         'item_options': [{'value': i.pk, 'label': str(i)} for i in Item.objects.exclude(pk=item.pk).order_by('code')],
         'process_options': [{'value': p.pk, 'label': str(p)} for p in Process.objects.order_by('code')],
         'type_options': [{'value': v, 'label': label} for v, label in Item.TYPES],
@@ -130,7 +158,9 @@ class ItemListView(APIView):
         item = Item(**{k: v.strip() for k, v in vals.items()}, project_id=project)
         if auto is None:
             item.full_clean()  # 검증 오류는 API 예외 처리가 400 fields로 바꾼다
-            item.save()
+            with transaction.atomic():
+                item.save()
+                _apply_project_template(item, request.user)
             return Response(_detail(item, request.user), status=201)
         rule = NumberRule.objects.filter(pk=auto['rule'], target=NumberRule.ITEM).first()
         if rule is None or _hides_docs(rule, request.user):
@@ -149,6 +179,7 @@ class ItemListView(APIView):
                         return _bad(retry, 'code')
                     raise
                 item.save()
+                _apply_project_template(item, request.user)
         except NumberingError as e:
             return _bad(str(e))
         except IntegrityError:

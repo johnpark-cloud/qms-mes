@@ -2,7 +2,7 @@
 시스템 Python의 Playwright가 필요하다: python scripts\\e2e_browser.py
 """
 import re
-import os, subprocess, sys, tempfile, time, urllib.request
+import json, os, subprocess, sys, tempfile, time, urllib.request
 
 from playwright.sync_api import sync_playwright
 
@@ -655,6 +655,24 @@ try:
             check('공정 템플릿 저장·불러오기', [r['seq'] for r in rt] == [10], str(rt))
         except Exception as e:
             check('공정 템플릿 저장·불러오기', False, str(e)[:120])
+
+        try:  # 블록 보기: 공정 블록을 더하고 끌어서 순서를 바꾼 뒤 저장
+            opts = api_get(page, f'/api/core/items/{item_id}/')['process_options']
+            page.get_by_text('블록', exact=True).click()
+            page.get_by_role('button', name='+ 공정').click()
+            blocks = page.locator('[data-block]')
+            blocks.nth(1).get_by_label('공정').click()
+            page.locator('.ant-select-dropdown:visible').get_by_title(opts[-1]['label'], exact=True).click()
+            blocks.nth(1).get_by_label('표준시간').fill('7')  # 공정이 하나뿐일 수 있어 표준시간으로 줄을 구별한다
+            blocks.nth(1).drag_to(blocks.nth(0))
+            page.keyboard.press('Control+s')
+            page.get_by_text(re.compile(r'^변경 \d+건')).wait_for(state='hidden', timeout=5000)  # 앞 단계 저장 알림이 남아 있어 변경 띠로 기다린다
+            rt = api_get(page, f'/api/core/items/{item_id}/')['routing']
+            check('라우팅 블록 끌어 순서 바꾸기', [(r['seq'], r['std_minutes']) for r in rt] == [(10, '7'), (20, '')], str(rt))
+        except Exception as e:
+            check('라우팅 블록 끌어 순서 바꾸기', False, str(e)[:120])
+        finally:
+            page.evaluate("localStorage.removeItem('routing-view')")
 
         # 규칙 기반 자동 품번: 제품코드 → 도면 품번
         import re
