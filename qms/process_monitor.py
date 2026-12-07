@@ -73,3 +73,48 @@ def board(with_spc=True):
     for wo in WorkOrder.objects.filter(status=WorkOrder.RUNNING).select_related('item').order_by('item__code', 'number'):
         groups.setdefault(wo.item, []).append(wo)
     return [item_board(item, orders, with_spc) for item, orders in groups.items()]
+
+
+RECENT_ROWS = 20  # 상세 창에 보이는 최근 실적·검사·부적합 줄 수
+
+
+def _at(v):
+    return v and v.isoformat()
+
+
+def step_detail(item, step, user):
+    """공정 카드 상세: 이 공정의 최근 실적, 공정에 붙은 특성의 관리도·최근 측정값, 이 공정을 거친 LOT의 검사·부적합.
+    측정·검사·부적합은 볼 권한이 있을 때만 싣는다(없으면 None)."""
+    from core.models import Nonconformance
+    from qms.models import Inspection
+    results = (WorkResult.objects.filter(step=step).select_related('work_order', 'lot', 'operator', 'equipment')
+               .order_by('-started_at', '-pk')[:RECENT_ROWS])
+    lots = WorkResult.objects.filter(step=step, lot__isnull=False).values('lot_id')
+    chars = None
+    if user.has_perm('qms.view_measurement'):
+        chars = []
+        for c in _chars(item):
+            if c.plan_line and c.plan_line.process_id == step.process_id:
+                recent = [{'inspection_id': insp.pk, 'lot': str(insp.lot), 'lot_id': insp.lot_id, 'at': _at(insp.inspected_at),
+                           'values': [_f(v) for v in vals]} for insp, vals in reversed(c.spc_series(limit=10))]
+                chars.append({**char_status(c), 'recent': recent})
+    inspections = None
+    if user.has_perm('qms.view_inspection'):
+        inspections = [{'id': i.pk, 'at': _at(i.inspected_at), 'lot': str(i.lot), 'lot_id': i.lot_id,
+                        'type': i.spec.get_inspection_type_display(), 'result': i.get_result_display() or '판정 전',
+                        'inspector': str(i.inspector or ''), 'nc_id': i.nonconformance_id}
+                       for i in Inspection.objects.filter(lot__in=lots).select_related('lot', 'spec', 'inspector')
+                       .order_by('-inspected_at', '-pk')[:RECENT_ROWS]]
+    ncs = None
+    if user.has_perm('core.view_nonconformance'):
+        from django.db.models import Q
+        qs = Nonconformance.objects.filter(Q(lot__in=lots) | Q(process=step.process, lot__item=item))
+        ncs = [{'id': n.pk, 'number': n.number, 'at': _at(n.detected_at), 'lot': str(n.lot), 'lot_id': n.lot_id,
+                'description': n.description[:80], 'disposition': n.get_disposition_display() or '처분 전'}
+               for n in qs.select_related('lot').order_by('-detected_at', '-pk')[:RECENT_ROWS]]
+    return {'item': {'id': item.pk, 'code': item.code, 'name': item.name}, 'seq': step.seq, 'process': str(step.process),
+            'results': [{'id': r.pk, 'wo': r.work_order.number, 'wo_id': r.work_order_id, 'lot': str(r.lot or ''),
+                         'lot_id': r.lot_id, 'input': _f(r.input_qty), 'good': _f(r.good_qty), 'defect': _f(r.defect_qty),
+                         'operator': str(r.operator or ''), 'equipment': str(r.equipment or ''), 'shift': r.get_shift_display(),
+                         'started_at': _at(r.started_at), 'ended_at': _at(r.ended_at)} for r in results],
+            'chars': chars, 'inspections': inspections, 'ncs': ncs}

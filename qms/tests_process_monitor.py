@@ -68,3 +68,36 @@ class ProcessMonitorTest(TestCase):
         self.assertEqual(self.board(), [])
         self.client.force_login(User.objects.create_user('plain', is_staff=True))
         self.assertEqual(self.client.get(URL).status_code, 403)
+
+
+class ProcessStepDetailTest(TestCase):
+    """공정 카드를 누르면 그 공정의 최근 실적·특성별 측정값·검사·부적합을 본다."""
+    setUp_base, new_lot, inspect, setUp = (ProcessMonitorTest.setUp_base, ProcessMonitorTest.new_lot,
+                                           ProcessMonitorTest.inspect, ProcessMonitorTest.setUp)
+
+    def url(self, seq=10):
+        return f'{URL}{self.raw_item.pk}/{seq}/'
+
+    def test_results_chars_inspections_ncs_of_step(self):
+        from core.models import Nonconformance
+        for v in ('10.0', '10.02') * 7:
+            self.inspect(v, lot=self.new_lot())
+        fail = self.inspect('11.0')  # RAW-1(이 공정 실적 LOT) 불합격 → 부적합 자동 등록
+        other = Nonconformance.objects.create(lot=self.new_lot(), process=self.p10, description='코팅 들뜸')
+        r = self.client.get(self.url())
+        self.assertEqual(r.status_code, 200, r.content)
+        d = r.json()
+        self.assertEqual((d['seq'], d['process'], d['item']['code']), (10, 'P10 코팅', 'R1'))
+        [res] = d['results']
+        self.assertEqual((res['wo'], res['lot'], res['input'], res['good'], res['defect']), ('WO-1', 'RAW-1', 10, 9, 1))
+        [thk] = d['chars']
+        self.assertEqual(thk['name'], '두께')
+        self.assertEqual(thk['recent'][0]['values'], [11.0])  # 최근 측정이 먼저
+        self.assertEqual(thk['recent'][0]['lot'], 'RAW-1')
+        self.assertEqual([i['id'] for i in d['inspections']], [fail.pk])  # 이 공정을 거친 LOT의 검사만
+        self.assertEqual({n['id'] for n in d['ncs']}, {fail.nonconformance_id, other.pk})
+
+    def test_unknown_step_404_and_permission(self):
+        self.assertEqual(self.client.get(self.url(99)).status_code, 404)
+        self.client.force_login(User.objects.create_user('plain', is_staff=True))
+        self.assertEqual(self.client.get(self.url()).status_code, 403)

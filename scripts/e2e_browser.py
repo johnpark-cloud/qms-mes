@@ -1404,6 +1404,12 @@ try:
             page.get_by_role('heading', name='공정 현황').wait_for(timeout=5000)
             page.locator('section[data-item], .ant-empty').first.wait_for(timeout=5000)
             ok, page_err = True, f"품목 {page.locator('section[data-item]').count()}개"
+            card = page.locator('[data-step]').first
+            if card.count():  # 공정 카드를 누르면 오른쪽 창에 그 공정의 최근 실적이 보인다
+                card.locator('.ant-card-head').click()
+                page.locator('.ant-drawer').get_by_text('최근 실적', exact=True).wait_for(timeout=8000)
+                page.keyboard.press('Escape')
+                page_err += ' · 공정 상세 창 열림'
         except Exception as e:
             ok, page_err = False, str(e)[:120]
         check('MES: 공정 현황', ok, page_err)

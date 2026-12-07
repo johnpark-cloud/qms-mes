@@ -8,7 +8,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.api.permissions import require_perm
-from core.models import ListColumns, Partner
+from core.models import ListColumns, Partner, RoutingStep
 from core.relations import record_url
 from qms import kpi, process_monitor, spc
 from qms.models import Characteristic, QualityObjective
@@ -151,3 +151,13 @@ class ProcessMonitorView(APIView):
     def get(self, request):
         require_perm(request.user, 'core.view_workorder')
         return Response({'items': process_monitor.board(with_spc=request.user.has_perm('qms.view_measurement'))})
+
+
+class ProcessStepView(APIView):
+    """공정 현황 카드 상세: 한 공정의 최근 실적·특성 측정값·검사·부적합(qms/process_monitor.py step_detail)."""
+    schema = None
+
+    def get(self, request, item_id, seq):
+        require_perm(request.user, 'core.view_workorder')
+        step = get_object_or_404(RoutingStep.objects.select_related('item', 'process'), item_id=item_id, seq=seq)
+        return Response(process_monitor.step_detail(step.item, step, request.user))

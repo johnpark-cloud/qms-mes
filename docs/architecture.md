@@ -71,7 +71,7 @@ docs/        구조·업무 규칙·테스트 문서, superpowers/ 설계·계�
 | `training.py` | 역량 매트릭스: 작업자·칸(공정 또는 기술)별 최신 평가 `latest_competencies`, 표 `matrix` (API `/api/qms/training/matrix/`, 화면 `/app/skills`) |
 | `due.py` | 기한·대기 항목 계산 (내 할 일과 `notify`가 공유). 역량 평가 만료 `expiring_competencies`. 수입검사 샘플링 조정 제안 `sampling_suggestions`, MSA 부적합 계측기 `msa_rejects`, 반복 부적합 묶음 `repeat_ncs`(부적합 기록 화면 안내 띠는 `core/api/records.py` `_notices`가 함수 안에서 불러 쓴다) |
 | `widgets.py` | 대시보드 위젯 목록·역할별 기본 배치·격자 자리 잡기(`place`) |
-| `process_monitor.py` | 공정 현황(`/api/qms/process-monitor/`, 작업지시 보기 권한): 진행 중 작업지시 품목별 라우팅 공정 순서대로 실적 합계와, 관리계획서 줄의 공정으로 붙인 검사 특성의 SPC 상태(최근 5점 경보 → 경보, Cpk 1.33 미만 → 주의). 측정값 보기 권한이 없으면 SPC는 빼고 보낸다. 화면은 `frontend/src/pages/ProcessMonitor.tsx` |
+| `process_monitor.py` | 공정 현황(`/api/qms/process-monitor/`, 작업지시 보기 권한): 진행 중 작업지시 품목별 라우팅 공정 순서대로 실적 합계와, 관리계획서 줄의 공정으로 붙인 검사 특성의 SPC 상태(최근 5점 경보 → 경보, Cpk 1.33 미만 → 주의). 측정값 보기 권한이 없으면 SPC는 빼고 보낸다. 카드 상세 `step_detail`(`/api/qms/process-monitor/<품목>/<공정 순서>/`)은 그 공정의 최근 실적 20건, 공정 특성의 관리도와 최근 측정값, 이 공정을 거친 LOT의 검사·부적합(발견 공정이 이 공정인 부적합 포함)을 보내고, 측정값·검사·부적합 보기 권한이 없으면 그 칸은 비운다(null). 화면은 `frontend/src/pages/ProcessMonitor.tsx` |
 | `spc.py`, `kpi.py`, `similar.py`, `memo.py`, `review.py` | 관리도·Cpk, KPI 집계(월별 KPI·납기 준수율 `otd`, 공급자·고객 성적표 `suppliers`·`customers`), 재발 방지 유사 사례, 메모 연결, 경영검토 입력 자동 요약(품질 성과·고객 피드백(만족도·OTD)·품질목표 달성·직전 조치·리스크·기회 등록부). `qms/api/analysis.py` `KpiView`는 올해 품질목표(`objectives`, 품질목표 보기 권한)도 내려 주고, 할 일·KPI 화면 맨 위 그래프(`frontend/src/components/KpiCharts.tsx`, 라이브러리 없이 SVG)가 쓴다 |
 | `management/commands/` | `collect`(CSV 측정값 자동 수집), `notify`(기한 알림 메일·Teams) |
 
