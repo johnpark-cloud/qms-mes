@@ -18,7 +18,7 @@ from core.number_presets import install
 from core.models import CodeValue, ImportLog, code_groups, ImportProfile, Item, NumberRule, Process, Project
 from core.numbering import (NumberingError, candidates, codebook, default_item_type, describe_text, fields,
                             next_number, parse_pattern, plate, rulebook, sample, _table)
-from core.grid import table_version
+from core.grid import record_version, table_version
 from core.rules import Stale, item_version, save_item, save_table
 
 PAGE_SIZE = 50
@@ -287,6 +287,41 @@ class NumberPresetsView(APIView):
         except ValidationError as e:
             return Response({'detail': ' '.join(e.messages)}, status=400)
         return Response({'made': made})
+
+
+class NumberRuleReplaceView(APIView):
+    """채번 화면 「고치기」. 규칙 잠금(NumberRule.clean)은 그대로: 이름·틀이 바뀌면 같은 대상·순서로 새 규칙을 만들고
+    옛 규칙은 사용 중지한다. 품목 구분만 바뀌면 그 규칙을 고친다. 둘 다 한 트랜잭션."""
+    schema = None
+
+    def post(self, request, pk):
+        for perm in ('core.add_numberrule', 'core.change_numberrule'):
+            require_perm(request.user, perm)
+        old = get_object_or_404(NumberRule, pk=pk)
+        if request.data.get('version') != record_version(old, ()):
+            return Response({'detail': str(Stale())}, status=409)
+        name = (request.data.get('name') or '').strip() or old.name
+        pattern = request.data.get('pattern') or ''
+        item_type = request.data.get('item_type') or ''
+        try:
+            with transaction.atomic():
+                if (name, pattern) == (old.name, old.pattern):
+                    rule = old
+                    rule.item_type = item_type
+                else:
+                    if name == old.name:  # 이름은 겹칠 수 없으니 「기본 LOT 2」처럼 붙인다
+                        n = 2
+                        while NumberRule.objects.filter(name=f'{old.name} {n}').exists():
+                            n += 1
+                        name = f'{old.name} {n}'
+                    rule = NumberRule(name=name, target=old.target, pattern=pattern, item_type=item_type, sort=old.sort)
+                    old.active = False
+                    old.save(update_fields=['active'])
+                rule.full_clean()
+                rule.save()
+        except ValidationError as e:
+            return Response(e.message_dict, status=400)
+        return Response({'id': rule.pk, 'name': rule.name, 'replaced': rule.pk != old.pk})
 
 
 class ProjectOptionsView(APIView):

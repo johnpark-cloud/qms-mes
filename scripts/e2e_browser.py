@@ -133,6 +133,10 @@ try:
             page.get_by_role('button', name=re.compile('^부서')).click()
             page.get_by_role('button', name='넣기', exact=True).click()
             page.get_by_role('button', name='날짜').click()
+            page.get_by_role('button', name='날짜').click()
+            tags = page.locator('.ant-tag', has_text='날짜 YYMMDD')
+            tags.nth(0).locator('.ant-tag-close-icon').click()  # 하나만 지운다(전에는 뒤 블록까지 숨었다)
+            check('채번 설정: 블록 하나만 지우기', tags.count() == 1 and page.locator('.ant-tag', has_text='부서').count() == 1, str(tags.count()))
             page.locator('[data-testid=number-plate]').first.wait_for()
             example = page.locator('.number-next b').first.inner_text()
             page.get_by_label('규칙 이름').fill('E2E LOT')
@@ -148,6 +152,16 @@ try:
             check('채번 설정: 기본 규칙 넣기', True)
         except Exception as e:
             check('채번 설정: 기본 규칙 넣기', False, str(e)[:80])
+        try:  # 지금 규칙 「고치기」 → 위 칸에 블록으로 불러와 이름을 바꿔 저장
+            page.locator('div', has=page.get_by_role('link', name='E2E LOT', exact=True)).last.get_by_role('button', name='고치기').click()
+            page.get_by_text('규칙 고치기').wait_for()
+            page.get_by_label('규칙 이름').fill('E2E LOT 고침')
+            page.get_by_role('button', name='고친 규칙 저장').click()
+            page.get_by_text('새 규칙 "E2E LOT 고침"으로 바꾸고 옛 규칙 "E2E LOT"은 사용 중지', exact=False).wait_for()
+            page.get_by_role('link', name='E2E LOT 고침', exact=True).wait_for()
+            check('채번 설정: 규칙 고치기(새 규칙 + 옛 규칙 사용 중지)', page.get_by_role('link', name='E2E LOT', exact=True).count() == 0)
+        except Exception as e:
+            check('채번 설정: 규칙 고치기(새 규칙 + 옛 규칙 사용 중지)', False, str(e)[:80])
 
         manage('shell', '-c', "from core.models import Item, Lot; i=Item.objects.create(code='E2E-R1', name='E2E 양극재', item_type='RAW'); Lot.objects.create(number='RAW-2611-001', item=i)")
         page.goto('/app/todo')

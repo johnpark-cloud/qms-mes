@@ -41,3 +41,41 @@ class NumberPresetsTest(TestCase):
         r = self.client.post('/api/core/numbering/presets/')
         self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual(r.json()['made'], [])
+
+
+class NumberRuleReplaceTest(TestCase):
+    """「고치기」: 틀·이름이 바뀌면 새 규칙을 만들고 옛 규칙을 사용 중지한다(규칙 잠금 유지)."""
+
+    def setUp(self):
+        install()
+        self.client.force_login(User.objects.create_superuser('boss', password='x'))
+        self.old = NumberRule.objects.get(name='기본 LOT')
+
+    def post(self, **values):
+        from core.grid import record_version
+        body = {'name': self.old.name, 'pattern': self.old.pattern, 'item_type': self.old.item_type,
+                'version': record_version(self.old, ()), **values}
+        return self.client.post(f'/api/core/numbering/{self.old.pk}/replace/', body, content_type='application/json')
+
+    def test_new_pattern_makes_new_rule_and_stops_old(self):
+        r = self.post(pattern='{LOT구분}-{날짜}-{일련3}')
+        self.assertEqual(r.status_code, 200, r.content)
+        new = NumberRule.objects.get(pk=r.json()['id'])
+        self.old.refresh_from_db()
+        self.assertFalse(self.old.active)
+        self.assertEqual(self.old.pattern, '{LOT구분}{날짜}{일련3}')  # 옛 규칙 틀은 그대로
+        self.assertEqual((new.name, new.target, new.sort, new.active), ('기본 LOT 2', 'LOT', self.old.sort, True))
+
+    def test_only_item_type_edits_in_place(self):
+        r = self.post(item_type='RAW')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()['id'], self.old.pk)
+        self.old.refresh_from_db()
+        self.assertEqual((self.old.item_type, self.old.active), ('RAW', True))
+
+    def test_bad_pattern_stale_and_permission(self):
+        self.assertEqual(self.post(pattern='{없는묶음}{일련3}').status_code, 400)
+        self.assertTrue(NumberRule.objects.get(pk=self.old.pk).active)  # 실패하면 옛 규칙도 그대로
+        self.assertEqual(self.post(pattern='{날짜}{일련3}', version=-1).status_code, 409)
+        self.client.force_login(User.objects.create_user('nope', password='x', is_staff=True))
+        self.assertEqual(self.post(pattern='{날짜}{일련3}').status_code, 403)
