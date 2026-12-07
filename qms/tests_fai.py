@@ -128,3 +128,100 @@ class FaiTest(TestCase):
         self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual(fresh.characteristics.count(), 2)
         self.assertEqual(api.post(f'/api/records/qms.faireport/{fresh.pk}/action/delete/', {}, format='json').status_code, 404)
+
+
+class FaiInlineTest(TestCase):
+    """양식 3 표 바로 입력: 측정 결과·판정·계측기를 여러 줄 한 번에 저장(모두 저장되거나 하나도 안 됨)."""
+    report, char = FaiTest.report, FaiTest.char
+
+    def setUp(self):
+        FaiTest.setUp(self)
+        self.api = APIClient()
+        self.api.force_authenticate(self.root)
+        self.fai = self.report()
+        self.c1 = self.char(self.fai, 1, lsl=Decimal('9.9'), usl=Decimal('10.1'))
+        self.c2 = self.char(self.fai, 2, requirement='외관 찍힘 없음')
+
+    def url(self):
+        return f'/api/records/qms.faireport/{self.fai.pk}/children/characteristics/'
+
+    def table(self):
+        d = self.api.get(f'/api/records/qms.faireport/{self.fai.pk}/').json()
+        return next(c for c in d['children'] if c['key'] == 'characteristics')
+
+    def rows(self, *changes):
+        by = {r['id']: r for r in self.table()['rows']}
+        return {'rows': [{'id': pk, 'version': by[pk]['version'], 'values': v} for pk, v in changes]}
+
+    def test_detail_offers_inline_fields(self):
+        t = self.table()
+        self.assertEqual([e['key'] for e in t['inline']], ['result_value', 'ok', 'gauge'])
+        self.assertIn(str(self.gauge.pk), [c['value'] for c in t['inline'][2]['choices']])
+        self.assertEqual(t['rows'][0]['values'], {'result_value': '', 'ok': None, 'gauge': None})
+
+    def test_save_many_rows_at_once(self):
+        r = self.api.post(self.url(), self.rows((self.c1.pk, {'result_value': '10.0', 'gauge': str(self.gauge.pk)}),
+                                                (self.c2.pk, {'ok': True})), format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.c1.refresh_from_db()
+        self.c2.refresh_from_db()
+        self.assertEqual((self.c1.result_value, self.c1.ok, self.c1.gauge), ('10.0', True, self.gauge))
+        self.assertTrue(self.c2.ok)
+        self.assertEqual(self.fai.result, 'PASS')
+
+    def test_one_bad_row_saves_nothing(self):
+        self.gauge.last_calibrated = self.today - datetime.timedelta(days=400)
+        self.gauge.save()
+        r = self.api.post(self.url(), self.rows((self.c2.pk, {'ok': True}),
+                                                (self.c1.pk, {'result_value': '10.5', 'gauge': str(self.gauge.pk)})), format='json')
+        self.assertEqual(r.status_code, 400, r.content)
+        self.assertIn(str(self.c1.pk), r.json()['rows'])
+        self.c2.refresh_from_db()
+        self.assertIsNone(self.c2.ok)
+        self.assertFalse(Nonconformance.objects.exists())
+
+    def test_fail_creates_nc(self):
+        r = self.api.post(self.url(), self.rows((self.c1.pk, {'result_value': '10.5'})), format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.c1.refresh_from_db()
+        self.assertIs(self.c1.ok, False)
+        self.assertIsNotNone(self.c1.nonconformance)
+
+    def test_only_inline_fields(self):
+        r = self.api.post(self.url(), self.rows((self.c1.pk, {'requirement': '바꿈'})), format='json')
+        self.assertEqual(r.status_code, 400)
+
+    def test_stale_version_refused(self):
+        body = self.rows((self.c2.pk, {'ok': True}), (self.c1.pk, {'result_value': '10.0'}))
+        self.char(self.fai, 3)  # 다른 줄 추가는 상관없다
+        FaiCharacteristic.objects.get(pk=self.c1.pk).save()  # 이 줄을 누가 먼저 고침
+        self.assertEqual(self.api.post(self.url(), body, format='json').status_code, 409)
+        self.c2.refresh_from_db()
+        self.assertIsNone(self.c2.ok)  # 앞줄도 저장 안 됨
+
+    def test_row_of_other_report_refused(self):
+        other = self.char(self.report(), 1)
+        r = self.api.post(self.url(), {'rows': [{'id': other.pk, 'version': 0, 'values': {'ok': True}}]}, format='json')
+        self.assertEqual(r.status_code, 404)
+
+    def test_locked_parent_refused(self):
+        self.c1.result_value = '10.0'
+        self.c1.save()
+        self.c2.ok = True
+        self.c2.save()
+        rules.approve(self.fai, self.root, 'pw')
+        self.assertNotIn('inline', self.table())
+        r = self.api.post(self.url(), {'rows': [{'id': self.c2.pk, 'version': 0, 'values': {'ok': False}}]}, format='json')
+        self.assertEqual(r.status_code, 409)
+
+    def test_needs_change_permission(self):
+        viewer = User.objects.create_user('v', password='pw', is_staff=True)
+        from django.contrib.auth.models import Permission
+        viewer.user_permissions.add(*Permission.objects.filter(codename__in=['view_faireport', 'view_faicharacteristic']))
+        api = APIClient()
+        api.force_authenticate(viewer)
+        r = api.get(f'/api/records/qms.faireport/{self.fai.pk}/')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertNotIn('inline', r.json()['children'][1])
+        body = self.rows((self.c2.pk, {'ok': True}))
+        self.assertEqual(api.post(self.url(), body, format='json').status_code, 403)

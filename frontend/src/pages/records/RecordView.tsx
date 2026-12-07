@@ -22,8 +22,12 @@ interface Field { key: string; label: string; value: string; url: string | null;
 interface Row {
   id: number; url: string | null; status: string | null; cells: Record<string, string>
   sheets?: { label: string; url: string }[] // 증적(PPAP 요소·심사 증적)에 이어진 문서·기록 양식지
+  values?: Record<string, Value>; version?: number // 표 바로 입력(Child.inline)일 때만
 }
-interface Child { key: string; label: string; columns: { key: string; label: string }[]; rows: Row[]; add_url: string | null }
+interface Child {
+  key: string; label: string; columns: { key: string; label: string }[]; rows: Row[]; add_url: string | null
+  inline?: Edit[] // 표에서 바로 고칠 칸. 있으면 「결과 저장」으로 여러 줄을 한 번에 저장(core/api/records.py RecordChildrenView)
+}
 type Value = string | number | boolean | null | Record<string, string>[] | string[] | Section[]
 export interface Edit {
   key: string; label: string; type: 'str' | 'text' | 'int' | 'date' | 'datetime' | 'bool' | 'choice' | 'rows' | 'tags' | 'json' | 'file' | 'sections'; value: Value; required: boolean
@@ -261,6 +265,109 @@ function DisposeModal({ open, fields, onClose, onSubmit }: {
   )
 }
 
+/** 하위 표. inline 칸이 있으면 그 칸을 입력 상자로 그리고, 고친 줄만 모아 한 번에 저장한다(한 줄이라도 틀리면 아무것도 저장 안 됨). */
+function ChildTable({ c, base, onSaved }: { c: Child; base: string; onSaved: (d: Detail) => void }) {
+  const [draft, setDraft] = useState<Record<number, Record<string, Value>>>({})
+  const [errs, setErrs] = useState<Record<string, Record<string, string[]>>>({})
+  const [saving, setSaving] = useState(false)
+  const inline = new Map((c.inline ?? []).map((e) => [e.key, e]))
+  const changed = c.rows.filter((r) => draft[r.id])
+  const valueOf = (r: Row, k: string) => (draft[r.id] && k in draft[r.id] ? draft[r.id][k] : r.values?.[k] ?? null)
+  const set = (r: Row, k: string, v: Value) => setDraft((p) => ({ ...p, [r.id]: { ...p[r.id], [k]: v } }))
+  const save = async () => {
+    setSaving(true)
+    try {
+      const rows = changed.map((r) => ({ id: r.id, version: r.version, values: draft[r.id] }))
+      onSaved(await api<Detail>(`${base}children/${c.key}/`, { method: 'POST', body: JSON.stringify({ rows }) }))
+      setDraft({})
+      setErrs({})
+      message.success(`${rows.length}줄을 저장했습니다.`)
+    } catch (e) {
+      setErrs(e instanceof ApiError && e.body?.rows ? e.body.rows : {})
+      message.error(e instanceof Error ? e.message : '저장하지 못했습니다.')
+    } finally {
+      setSaving(false)
+    }
+  }
+  const input = (r: Row, e: Edit) => {
+    const v = valueOf(r, e.key)
+    if (e.type === 'choice') {
+      // 선택지 값이 true/false(판정)일 수 있어 글자로 바꿔 고르고, 보낼 때 원래 값으로 되돌린다
+      return (
+        <Select
+          allowClear showSearch optionFilterProp="label" placeholder="—" style={{ width: e.choices && e.choices.length > 3 ? 180 : 100 }}
+          value={v === null || v === '' ? undefined : String(v)}
+          options={(e.choices ?? []).map((o) => ({ value: String(o.value), label: o.label }))}
+          onChange={(s?: string) => set(r, e.key, s === undefined ? null : (e.choices ?? []).find((o) => String(o.value) === s)?.value ?? s)}
+        />
+      )
+    }
+    if (e.type === 'bool') return <Checkbox checked={!!v} onChange={(x) => set(r, e.key, x.target.checked)} />
+    return <Input style={{ width: 110 }} value={(v as string | number | null) ?? ''} onChange={(x) => set(r, e.key, x.target.value)} />
+  }
+  return (
+    <section style={{ marginBottom: 24 }}>
+      <h3>
+        {c.label}
+        {c.add_url && (
+          <Link to={c.add_url.slice(4)} style={{ marginLeft: 12, fontSize: 14, fontWeight: 'normal' }}>
+            추가
+          </Link>
+        )}
+      </h3>
+      {c.inline && c.rows.length > 0 && (
+        <Space style={{ marginBottom: 8 }} wrap>
+          <Button type="primary" disabled={!changed.length} loading={saving} onClick={save}>
+            결과 저장{changed.length ? ` (${changed.length}줄)` : ''}
+          </Button>
+          <Typography.Text type="secondary">
+            표에서 바로 입력합니다. 숫자 측정 결과는 규격으로 자동 판정하고, 불합격이면 부적합이 등록되어 LOT이 보류됩니다.
+          </Typography.Text>
+        </Space>
+      )}
+      <Table<Row>
+        className="child-table"
+        size="small"
+        pagination={false}
+        rowKey="id"
+        dataSource={c.rows}
+        columns={[
+          ...c.columns.map((col, i) => ({
+            title: col.label,
+            key: col.key,
+            render: (_: unknown, r: Row) => {
+              const e = inline.get(col.key)
+              if (!e) return i === 0 ? <Go url={r.url}>{r.cells[col.key] || '—'}</Go> : r.cells[col.key]
+              // 표에 입력 상자가 없는 칸의 오류(줄 전체 규칙 등)는 첫 입력 칸 아래에 모은다
+              const mine = Object.entries(errs[String(r.id)] ?? {}).filter(([k]) => k === col.key || (col.key === c.inline?.[0].key && !inline.has(k)))
+              const err = mine.length ? mine.flatMap(([, m]) => m) : null
+              return (
+                <>
+                  {input(r, e)}
+                  {err && <Typography.Text type="danger" style={{ display: 'block', fontSize: 12 }}>{err.join(' ')}</Typography.Text>}
+                </>
+              )
+            },
+          })),
+          ...(c.rows.some((r) => r.sheets?.length)
+            ? [{
+                title: '양식지',
+                key: 'sheets',
+                render: (_: unknown, r: Row) => (
+                  <Space size={12} style={{ whiteSpace: 'nowrap' }}>
+                    {r.sheets?.map((s) => (
+                      <a key={s.url} href={s.url} target="_blank" rel="noreferrer">{s.label.replace(' 양식지', '')}</a>
+                    ))}
+                  </Space>
+                ),
+              }]
+            : []),
+        ]}
+      />
+    </section>
+  )
+}
+
 export default function RecordView() {
   const { app, model, id } = useParams()
   const label = `${app}.${model}`
@@ -475,45 +582,7 @@ export default function RecordView() {
       >
         {d.content && <ContentSection content={d.content} own={editable.get('sections')} editing={editing} />}
         {d.body && <BodySection body={d.body} editing={editing && editable.has('body')} />}
-        {d.children.map((c) => (
-          <section key={c.key} style={{ marginBottom: 24 }}>
-            <h3>
-              {c.label}
-              {c.add_url && (
-                <Link to={c.add_url.slice(4)} style={{ marginLeft: 12, fontSize: 14, fontWeight: 'normal' }}>
-                  추가
-                </Link>
-              )}
-            </h3>
-            <Table<Row>
-              className="child-table"
-              size="small"
-              pagination={false}
-              rowKey="id"
-              dataSource={c.rows}
-              columns={[
-                ...c.columns.map((col, i) => ({
-                  title: col.label,
-                  key: col.key,
-                  render: (_: unknown, r: Row) => (i === 0 ? <Go url={r.url}>{r.cells[col.key] || '—'}</Go> : r.cells[col.key]),
-                })),
-                ...(c.rows.some((r) => r.sheets?.length)
-                  ? [{
-                      title: '양식지',
-                      key: 'sheets',
-                      render: (_: unknown, r: Row) => (
-                        <Space size={12} style={{ whiteSpace: 'nowrap' }}>
-                          {r.sheets?.map((s) => (
-                            <a key={s.url} href={s.url} target="_blank" rel="noreferrer">{s.label.replace(' 양식지', '')}</a>
-                          ))}
-                        </Space>
-                      ),
-                    }]
-                  : []),
-              ]}
-            />
-          </section>
-        ))}
+        {d.children.map((c) => <ChildTable key={c.key} c={c} base={base} onSaved={fresh} />)}
       </RecordPage>
     </Form>
   )

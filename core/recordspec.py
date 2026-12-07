@@ -23,6 +23,7 @@ class Child(NamedTuple):
     label: str
     fields: tuple
     order: tuple = ('-pk',)
+    inline: tuple = ()  # 표에서 바로 고치는 칸(하위 기록 설명서 edit의 일부). 「결과 저장」으로 여러 줄을 한 번에 저장
 
 
 class Spec(NamedTuple):
@@ -574,7 +575,7 @@ SPECS = {
         children=(Child('materials', '양식 2 자재·특수공정·기능시험', ('kind', 'name', 'spec_no', 'partner', 'cert_no'), ('pk',)),
                   Child('characteristics', '양식 3 특성 검사 결과',
                         ('char_no', 'location', 'designator', 'requirement', 'lsl', 'usl', 'result_value', 'ok', 'gauge', 'nonconformance'),
-                        ('char_no', 'pk'))),
+                        ('char_no', 'pk'), inline=('result_value', 'ok', 'gauge'))),
         edit=('item_rev', 'reason', 'kind', 'supplier', 'baseline', 'inspected_on', 'note'),
         create=('item', 'lot', 'reason', 'kind', 'supplier', 'baseline', 'item_rev', 'inspected_on', 'note'),
         actions=(('load_spec_characteristics', '검사기준 특성 불러오기'),)),

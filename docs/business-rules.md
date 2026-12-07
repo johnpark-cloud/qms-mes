@@ -85,6 +85,7 @@
 | 초도품 검사(FAI, AS9102): 부분 FAI는 같은 품목의 승인된 FAI를 기준으로 골라야 한다. 특성이 없거나 판정(합격·불합격)이 빈 특성이 있으면 승인할 수 없다. 결과는 계산값이다(불합격 하나라도 → 불합격, 특성이 있고 모두 합격 → 합격, 그 밖은 빈칸). | `qms/models.py` `FaiReport.clean`, `FaiReport.result` |
 | FAI 승인 후에는 보고서와 양식 2(`FaiMaterial`)·양식 3(`FaiCharacteristic`) 줄의 추가·수정·삭제를 모두 거부한다. 기록 화면에서는 하위 표가 `lock_parent='fai'`로 잠긴다. | `qms/models.py` `Approvable.save`, `_fai_child_lock`, `core/recordspec.py` |
 | FAI 특성: 교정 기한이 지난 계측기는 거부하고(측정값과 같은 문구), 검사기준 항목이 이어져 있으면 계측기 측정 범위(`fits`)도 검사한다. 하한·상한과 숫자 측정값이 있으면 판정을 자동으로 정한다. 불합격이면 부적합(LOT = 보고서 LOT)을 한 번만 자동 등록해 LOT·하위 계보를 보류한다. | `qms/models.py` `FaiCharacteristic.clean`/`save` |
+| 양식 3 표 바로 입력(`Child.inline`: 측정 결과·판정·계측기): `POST /api/records/qms.faireport/<id>/children/characteristics/`는 그 보고서의 줄만, 하위 기록 수정 권한·잠금·줄별 동시 수정(version) 검사 뒤 한 거래로 저장한다. 한 줄이라도 검증에 걸리면 전부 되돌린다(불합격 부적합 자동 등록 포함). inline 밖 칸은 거부한다. | `core/api/records.py` `RecordChildrenView` |
 | 「검사기준 특성 불러오기」는 미승인이고 특성이 없는 FAI에서만 된다(품목의 승인된 최신 검사기준서). 서버 동작 `POST /api/records/qms.faireport/<id>/action/load_spec_characteristics/`는 설명서 `Spec.actions`에 있는 이름만, 수정 권한과 잠금 검사 뒤 실행한다(그 밖은 404). | `qms/models.py` `FaiReport.load_spec_characteristics`, `core/api/records.py` `RecordActionView` |
 | 검사 입력 화면의 "판정"은 전부 저장되거나 아무것도 저장되지 않는다. | `qms/rules.py` `submit_inspection`(뷰 `inspect_submit`이 호출), `Inspection.finalize`(`transaction.atomic`) |
 

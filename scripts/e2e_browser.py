@@ -1374,6 +1374,25 @@ try:
             ok, page_err = False, str(e)[:120]
         check('설계변경(ECO): 승인 후 초품 미확인 경고 띠 + 승인 시점 BOM', ok, page.url if ok else page_err)
 
+        # FAI 양식 3 표 바로 입력: 측정 결과를 넣고 「결과 저장」 → 규격으로 자동 판정
+        fai_pk = manage('shell', '-c', (
+            "from decimal import Decimal; from core.models import Item, Lot, WorkOrder; from qms.models import FaiReport, FaiCharacteristic;"
+            "i = Item.objects.create(code='E2E-FAI-I', name='E2E FAI 품목', item_type=Item.FINISHED);"
+            "l = Lot.objects.create(number='E2E-FAI-L', item=i, work_order=WorkOrder.objects.create(number='E2E-FAI-WO', item=i, planned_qty=1));"
+            "f = FaiReport.objects.create(item=i, lot=l, reason='NEW', kind='FULL');"
+            "FaiCharacteristic.objects.create(fai=f, char_no=1, requirement='E2E 길이', lsl=Decimal('9.9'), usl=Decimal('10.1'));"
+            "print(f.pk)")).stdout.decode().split()[-1]
+        try:
+            page.goto(f'/app/r/qms/faireport/{fai_pk}')
+            page.locator('.child-table input.ant-input').first.fill('10.0')
+            page.get_by_role('button', name='결과 저장 (1줄)').click()
+            page.get_by_text('1줄을 저장했습니다', exact=False).first.wait_for(timeout=5000)
+            saved = manage('shell', '-c', f"from qms.models import FaiCharacteristic as C; c = C.objects.get(fai_id={fai_pk}); print(c.result_value, c.ok)").stdout.decode().split()
+            ok, page_err = saved[-2:] == ['10.0', 'True'], ' '.join(saved[-2:])
+        except Exception as e:
+            ok, page_err = False, str(e)[:120]
+        check('FAI 양식 3: 표에서 측정 결과 입력 → 결과 저장 → 자동 합격', ok, page_err)
+
         # FMEA 조치(K1): 기한 지난 조치 → 지연 탭 목록 + 기록 화면 조치 전 AP
         fa_pk = manage('shell', '-c', (
             "import datetime; from django.contrib.auth.models import User; from django.utils import timezone; from core.models import Item, Process;"

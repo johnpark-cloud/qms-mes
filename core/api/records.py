@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 from django.apps import apps
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
 from django.db.models import Q
 from django.forms import modelform_factory
 from django.http import Http404
@@ -309,6 +310,15 @@ def _child_add_url(rel, parent, user):
     return f'/app/r/{model._meta.app_label}/{model._meta.model_name}/new?{urlencode({fk.name: parent.pk})}'
 
 
+def _inline_value(obj, name):
+    """표 바로 입력 칸의 지금 값. 외래키는 선택지 목록을 만들지 않고 pk만(editor는 줄마다 500개를 읽는다)."""
+    f = obj._meta.get_field(name)
+    if f.is_relation:
+        pk = getattr(obj, f.attname)
+        return None if pk is None else str(pk)
+    return recordspec.editor(obj, name)['value']
+
+
 def _parent_locked(obj, spec):
     return bool(spec.lock_parent) and is_locked(getattr(obj, spec.lock_parent))
 
@@ -331,9 +341,16 @@ def _detail(obj, spec, user):
     children = []
     for c in spec.children:
         rel = getattr(obj, c.accessor)
-        children.append({'key': c.accessor, 'label': c.label, 'columns': _columns(rel.model, c.fields),
-                         'rows': [_row(o, c.fields) for o in rel.all().order_by(*c.order)],
-                         'add_url': None if locked else _child_add_url(rel, obj, user)})
+        objs = list(rel.all().order_by(*c.order))
+        child = {'key': c.accessor, 'label': c.label, 'columns': _columns(rel.model, c.fields),
+                 'rows': [_row(o, c.fields) for o in objs],
+                 'add_url': None if locked else _child_add_url(rel, obj, user)}
+        if c.inline and not locked and _perm(user, rel.model, 'change'):
+            child['inline'] = [recordspec.editor(rel.model(), n) for n in c.inline]
+            for row, o in zip(child['rows'], objs):
+                row['values'] = {n: _inline_value(o, n) for n in c.inline}
+                row['version'] = record_version(o, ())
+        children.append(child)
     return {'ct': meta.label_lower, 'id': obj.pk, 'title': str(obj), 'kind': str(meta.verbose_name),
             'status': status_of(obj), 'fields': fields, 'children': children, 'side': [s for s in spec.side if s == 'history' or is_registered(meta.label_lower)],
             'groups': recordspec.groups_of(spec), 'body': _body(obj, spec), 'content': _content(obj, spec),
@@ -509,6 +526,49 @@ class RecordDetailView(APIView):
         rules.save_edit(obj, spec.edit, request.user, values)
         obj = model.objects.get(pk=obj.pk)
         return Response(_detail(obj, spec, request.user))
+
+
+class RecordChildrenView(APIView):
+    schema = None
+
+    def post(self, request, label, pk, key):
+        """하위 표 바로 입력(Child.inline): {rows: [{id, version, values}]}를 한 거래로 저장한다. 한 줄이라도 틀리면 아무것도
+        저장하지 않고(불합격 → 부적합 자동 등록도 되돌림) 줄별 오류를 돌려준다. 칸·잠금·권한·동시 수정 규칙은 기록 PATCH와 같다."""
+        model, spec = _model(request.user, label)
+        c = next((c for c in spec.children if c.accessor == key and c.inline), None)
+        if c is None:
+            raise Http404
+        parent = get_object_or_404(model, pk=pk)
+        rel = getattr(parent, key)
+        child_spec = recordspec.SPECS[rel.model._meta.label_lower]
+        require_perm(request.user, f'{rel.model._meta.app_label}.change_{rel.model._meta.model_name}')
+        rows = request.data.get('rows')
+        if not isinstance(rows, list) or not all(isinstance(r, dict) and isinstance(r.get('values'), dict) for r in rows):
+            raise ValidationError('rows가 필요합니다.')
+        objs = {o.pk: o for o in rel.filter(pk__in=[r.get('id') for r in rows])}
+        if len(objs) != len(rows):
+            raise Http404
+        errors = {str(r['id']): {k: ['이 표에서 바꿀 수 없는 칸입니다.'] for k in r['values'] if k not in c.inline} for r in rows}
+        errors = {k: v for k, v in errors.items() if v}
+        if errors:
+            return Response({'detail': '이 표에서 바꿀 수 없는 칸이 있습니다.', 'rows': errors}, status=400)
+        for r in rows:  # 저장 전에 모두 검사: 중간에 멈추면 앞줄만 저장되는 일이 없게
+            o = objs[r['id']]
+            rules.assert_editable(o, request.user, child_spec.lock_parent)
+            if r.get('version') != record_version(o, ()):
+                return Response({'detail': f'{o}: {rules.Stale()}'}, status=409)
+        with transaction.atomic():
+            for r in rows:
+                o = objs[r['id']]
+                try:
+                    with transaction.atomic():
+                        rules.save_edit(o, child_spec.edit, request.user, r['values'])
+                except ValidationError as e:
+                    errors[str(o.pk)] = e.message_dict if hasattr(e, 'error_dict') else {'__all__': e.messages}
+            if errors:
+                transaction.set_rollback(True)
+                return Response({'detail': '저장하지 못한 줄이 있습니다. 아무것도 저장하지 않았습니다.', 'rows': errors}, status=400)
+        return Response(_detail(model.objects.get(pk=pk), spec, request.user))
 
 
 class RecordApproveView(APIView):
